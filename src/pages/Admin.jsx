@@ -219,7 +219,7 @@ function Riders({ db }) {
         <Stat icon="🟢" label="Online now" value={db.partners.filter((p) => p.online && p.approved).length} tone="green" />
         <Stat icon="⏳" label="Waiting approval" value={db.partners.filter((p) => !p.approved).length} />
       </div>
-      {list.length === 0 && <div className="empty">No riders yet. Share https://mana-bazar-rho.vercel.app/delivery with delivery boys to join.</div>}
+      {list.length === 0 && <div className="empty">No riders yet. Share www.meebazar.shop/delivery with delivery boys to join.</div>}
       <div className="table-wrap">
         <table>
           <thead><tr><th>Rider</th><th>Vehicle</th><th>Status</th><th>Deliveries</th><th>Action</th></tr></thead>

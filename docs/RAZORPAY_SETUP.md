@@ -38,7 +38,7 @@ Live mode ki mee website lo ee pages undali:
 - Pricing details (delivery fee, commission vivaralu)
 
 ✅ **Ready:** /contact, /terms, /privacy, /refund, /shipping on
-https://mana-bazar-rho.vercel.app (delivery fee & commission are in Terms and Shipping).
+https://www.meebazar.shop (delivery fee & commission are in Terms and Shipping).
 
 ## Part D — Test keys teesukondi (KYC approve avvakamunde cheyyochu)
 
@@ -83,7 +83,7 @@ Vercel → mana-bazar project → **Settings → Environment Variables** → ee 
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase → Project Settings → API Keys → `service_role` / secret key (⚠️ secret) |
 | `SUPABASE_URL` | `https://lnuptsingyembirjzjzr.supabase.co` |
 
-Webhook URL: `https://mana-bazar-rho.vercel.app/api/razorpay-webhook`
+Webhook URL: `https://www.meebazar.shop/api/razorpay-webhook`
 Events: `payment.captured`, `order.paid`, `payment.failed`
 
 Keys pettina ventane cart lo **"💳 Pay online (UPI / Card / Netbanking)"** option automatic ga vastundi.

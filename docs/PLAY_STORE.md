@@ -60,7 +60,7 @@ Support: pavan.mynam@gmail.com · +91 96661 83665
 **Category:** Shopping  ·  **Tags:** Grocery, Delivery
 
 **Contact details:** email `pavan.mynam@gmail.com`, phone `+91 9666183665`,
-website `https://mana-bazar-rho.vercel.app`
+website `https://www.meebazar.shop`
 
 **Graphics:**
 - App icon 512×512: `docs/play/icon-512.png`
@@ -71,7 +71,7 @@ website `https://mana-bazar-rho.vercel.app`
 
 | Form | Answer |
 |---|---|
-| Privacy policy | `https://mana-bazar-rho.vercel.app/privacy` |
+| Privacy policy | `https://www.meebazar.shop/privacy` |
 | App access | "All or some functionality is restricted" → give a test customer login (phone + password) and a test shop-owner login |
 | Ads | No ads |
 | Content rating | Questionnaire → category "Shopping / Utility", answer No to violence etc. |
@@ -81,7 +81,7 @@ website `https://mana-bazar-rho.vercel.app`
 | Government app | No |
 | Financial features | None |
 | Health | None (medicines are sold by licensed shops; app is not a health app) |
-| Account deletion URL | `https://mana-bazar-rho.vercel.app/delete-account` |
+| Account deletion URL | `https://www.meebazar.shop/delete-account` |
 
 ### Data safety answers
 - Collects data: **Yes**. Encrypted in transit: **Yes**. Users can request deletion: **Yes**.

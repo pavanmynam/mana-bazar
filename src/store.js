@@ -496,7 +496,7 @@ export function cartTotals(cart, settings) {
 // ---------- online payments (Razorpay) ----------
 // The server functions live in /api on Vercel. Inside the Android app the
 // page runs on https://localhost, so calls go to the public website.
-const apiBase = () => (window.location.hostname === 'localhost' && !window.location.port ? 'https://mana-bazar-rho.vercel.app' : '')
+const apiBase = () => (window.location.hostname === 'localhost' && !window.location.port ? 'https://www.meebazar.shop' : '')
 
 export async function paymentsConfig() {
   try {
@@ -672,7 +672,7 @@ export function upiPayLink({ upiId, payeeName, amount, orderId }) {
 // Link a customer opens by scanning a shop's QR poster.
 // Inside the Android app the page runs on https://localhost, so QR links always
 // point at the public website (which also opens the app's shop page).
-export const SITE_URL = 'https://mana-bazar-rho.vercel.app'
+export const SITE_URL = 'https://www.meebazar.shop'
 export function shopLink(shopId) {
   const origin = window.location.hostname === 'localhost' ? SITE_URL : window.location.origin
   return `${origin}/?shop=${shopId}`

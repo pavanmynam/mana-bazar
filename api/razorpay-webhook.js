@@ -1,5 +1,5 @@
 // Razorpay -> Mee Bazar. Set this URL in Razorpay Dashboard -> Webhooks:
-//   https://mana-bazar-rho.vercel.app/api/razorpay-webhook
+//   https://www.meebazar.shop/api/razorpay-webhook
 // Events: payment.captured, order.paid, payment.failed
 import { db, env, hmac, json, markPaid, sameSig } from './_lib/server.js'
 
