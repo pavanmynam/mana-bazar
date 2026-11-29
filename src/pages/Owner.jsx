@@ -1,9 +1,9 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL,
   shopLink, upiQrImage,
 } from '../store'
-import { StatusBadge, BottomNav, Stat } from './ui'
+import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Scanner, { lookupBarcode } from './Scanner'
 import { LegalLinks } from './Legal'
 import { DeleteMyAccount, ChangePassword, FxSettings } from './Customer'
@@ -153,8 +153,14 @@ export const PRODUCT_TYPES = {
 }
 
 function Products({ db, shop }) {
-  const products = db.products.filter((p) => p.shopId === shop.id)
+  const products = useMemo(() => db.products.filter((p) => p.shopId === shop.id), [db.products, shop.id])
   const [edit, setEdit] = useState(null)
+  const [find, setFind] = useState('')
+  const fq = find.trim().toLowerCase()
+  const listed = fq
+    ? products.filter((p) => p.name.toLowerCase().includes(fq) || (p.type || '').toLowerCase().includes(fq) || p.barcode === find.trim())
+    : products
+  const [limit, sentinel, more] = useShowMore(40, fq)
   const [scan, setScan] = useState(null) // null | 'find' (open/add product) | 'field' (fill barcode in form)
   const [hint, setHint] = useState('')
 
@@ -240,8 +246,11 @@ function Products({ db, shop }) {
           </div>
         </form>
       )}
+      {products.length > 20 && (
+        <div className="search"><span>🔍</span><input value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search your products" />{find && <button onClick={() => setFind('')}>✕</button>}</div>
+      )}
       <div className="products">
-        {products.map((p) => (
+        {listed.slice(0, limit).map((p) => (
           <div key={p.id} className={'product' + (p.inStock ? '' : ' oos')}>
             {p.images[0] ? <img className="p-img" src={p.images[0]} alt="" loading="lazy" /> : <div className="p-emoji">{p.emoji}</div>}
             <div className="p-info">
@@ -263,6 +272,7 @@ function Products({ db, shop }) {
           </div>
         ))}
       </div>
+      <ShowMore shown={Math.min(limit, listed.length)} total={listed.length} sentinel={sentinel} more={more} />
     </>
   )
 }

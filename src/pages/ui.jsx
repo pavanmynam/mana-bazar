@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { ORDER_STEPS, STATUS_LABEL } from '../store'
 
 // Browser geolocation, asked for once and cached in memory for the session.
@@ -67,6 +67,34 @@ export function Stat({ icon, label, value, tone }) {
     <div className={'stat ' + (tone || '')}>
       <span>{icon}</span>
       <div><b>{value}</b><small>{label}</small></div>
+    </div>
+  )
+}
+
+// Long lists (a shop can have thousands of products): draw only the first
+// `step` items, and add more as the user scrolls near the end. Drawing every
+// item at once is what makes phones freeze.
+export function useShowMore(step = 40, resetKey) {
+  const [limit, setLimit] = useState(step)
+  const ref = useRef(null)
+  useEffect(() => { setLimit(step) }, [resetKey, step])
+  useEffect(() => {
+    const el = ref.current
+    if (!el || typeof IntersectionObserver === 'undefined') return
+    const io = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting) setLimit((l) => l + step)
+    }, { rootMargin: '800px' })
+    io.observe(el)
+    return () => io.disconnect()
+  })
+  return [limit, ref, () => setLimit((l) => l + step)]
+}
+
+export function ShowMore({ shown, total, sentinel, more }) {
+  if (shown >= total) return null
+  return (
+    <div ref={sentinel} style={{ textAlign: 'center', padding: '12px 0' }}>
+      <button className="btn sm" onClick={more}>Show more ({total - shown} left)</button>
     </div>
   )
 }

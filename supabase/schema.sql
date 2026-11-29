@@ -845,7 +845,7 @@ grant execute on function public.admin_exists() to anon, authenticated;
 -- 17. PASSWORD RESET BY ADMIN
 -- ---------------------------------------------------------------------
 -- Admin resets a customer / shop owner / delivery partner password
--- (there is no SMS or email login, so "forgot password" goes through support).
+-- (fallback when SMS OTP is not set up, or the user gets no SMS).
 create or replace function public.admin_set_password(p_user_id uuid, p_password text)
 returns void language plpgsql security definer set search_path = public, extensions as $$
 begin
@@ -861,6 +861,27 @@ begin
 end $$;
 revoke all on function public.admin_set_password(uuid, text) from public, anon;
 grant execute on function public.admin_set_password(uuid, text) to authenticated;
+
+-- Self-service "Forgot password" (SMS OTP). The browser proves the phone
+-- number with a Firebase OTP; the server (/api/reset-password, service role)
+-- checks that proof and then calls this. Never callable from the browser.
+create or replace function public.reset_password_by_login(p_email text, p_password text)
+returns boolean language plpgsql security definer set search_path = public, extensions as $$
+declare uid uuid;
+begin
+  if p_password is null or length(p_password) < 6 then raise exception 'Password must be at least 6 characters'; end if;
+  select id into uid from auth.users where lower(email) = lower(p_email);
+  if uid is null then return false; end if;
+  if exists (select 1 from public.profiles where id = uid and role = 'admin') then
+    raise exception 'Admin passwords cannot be reset here';
+  end if;
+  update auth.users
+     set encrypted_password = extensions.crypt(p_password, extensions.gen_salt('bf')), updated_at = now()
+   where id = uid;
+  return true;
+end $$;
+revoke all on function public.reset_password_by_login(text, text) from public, anon, authenticated;
+grant execute on function public.reset_password_by_login(text, text) to service_role;
 -- ---------------------------------------------------------------------
 -- 18. SHOP PROFILE, KYC DOCUMENTS, ADMIN CHECKLIST, PRODUCT PHOTOS
 -- ---------------------------------------------------------------------

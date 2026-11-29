@@ -75,10 +75,10 @@ function mapPartner(r) {
   }
 }
 
-function mapProfile(r, shops) {
+function mapProfile(r, shops) { // shops: Map ownerId -> shop id
   return {
     id: r.id, role: r.role, name: r.name || '', phone: r.phone, address: r.address, active: r.active, lat: r.lat, lng: r.lng,
-    shopId: shops.find((s) => s.ownerId === r.id)?.id,
+    shopId: shops.get(r.id),
   }
 }
 
@@ -87,8 +87,9 @@ const emptyDb = { users: [], partners: [], shops: [], products: [], orders: [], 
 let db = emptyDb
 let session = { userId: null, cart: loadCart() }
 let ready = false
+let loadFailed = false // signed in, but the profile could not be loaded (offline)
 let adminExists = true
-let state = { db, session, ready, adminExists }
+let state = { db, session, ready, adminExists, loadFailed }
 const listeners = new Set()
 
 function loadCart() {
@@ -96,7 +97,7 @@ function loadCart() {
 }
 function emit() {
   try { localStorage.setItem(CART_KEY, JSON.stringify(session.cart)) } catch { /* ignore */ }
-  state = { db, session, ready, adminExists }
+  state = { db, session, ready, adminExists, loadFailed }
   listeners.forEach((l) => l())
 }
 
@@ -115,20 +116,27 @@ function report(error) {
 
 // Load everything this user is allowed to see (RLS filters it on the server).
 let loading = null
-// Supabase returns at most 1000 rows per request, so read products page by page.
+// Supabase returns at most 1000 rows per request, so read products page by
+// page — several pages at the same time, so big catalogues load fast.
 async function fetchAllProducts() {
-  const PAGE = 1000
+  const PAGE = 1000, PARALLEL = 6
+  const { count, error: cErr } = await supabase.from('products').select('id', { count: 'estimated', head: true })
+  if (cErr) return { data: [], error: cErr }
+  const pages = Math.ceil((count || 0) / PAGE) + 1 // +1 in case the estimate is low
   const all = []
-  for (let from = 0; from < 50000; from += PAGE) {
-    const { data, error } = await supabase.from('products').select('*').order('id').range(from, from + PAGE - 1)
-    if (error) return { data: all, error }
-    all.push(...data)
-    if (data.length < PAGE) break
+  for (let start = 0; start < pages && start < 200; start += PARALLEL) {
+    const batch = []
+    for (let i = start; i < Math.min(start + PARALLEL, pages); i++) {
+      batch.push(supabase.from('products').select('*').order('id').range(i * PAGE, i * PAGE + PAGE - 1))
+    }
+    const res = await Promise.all(batch)
+    for (const r of res) { if (r.error) return { data: all, error: r.error }; all.push(...r.data) }
+    if (res[res.length - 1].data.length < PAGE) return { data: all, error: null }
   }
   return { data: all, error: null }
 }
 
-async function refresh() {
+export async function refresh() {
   if (loading) return loading
   loading = (async () => {
     const signedIn = !!session.userId
@@ -146,38 +154,126 @@ async function refresh() {
     if (cats.data?.length) {
       CATEGORIES = cats.data.map((c) => ({ id: c.id, name: c.name, te: c.name_te, icon: c.icon, color: c.color, group: c.group_name, kind: c.kind }))
     }
-    const mappedShops = (shops.data || []).map(mapShop)
+    // If the phone is offline / the network blips, keep what we already had
+    // instead of wiping it (wiping the profile made logged-in users look
+    // logged out until they reopened the app).
+    const mappedShops = shops.error ? db.shops : (shops.data || []).map(mapShop)
+    const shopOwners = new Map(mappedShops.map((s) => [s.ownerId, s.id]))
     db = {
       shops: mappedShops,
-      products: (products.data || []).map(mapProduct),
-      orders: (orders.data || []).map(mapOrder),
-      users: (profiles.data || []).map((p) => mapProfile(p, mappedShops)),
-      partners: (partners.data || []).map(mapPartner),
-      settings: cfg.data
+      products: products.error ? db.products : (products.data || []).map(mapProduct),
+      orders: orders.error ? db.orders : (orders.data || []).map(mapOrder),
+      users: profiles.error ? db.users : (profiles.data || []).map((p) => mapProfile(p, shopOwners)),
+      partners: partners.error ? db.partners : (partners.data || []).map(mapPartner),
+      settings: cfg.error ? db.settings : cfg.data
         ? { deliveryFee: num(cfg.data.delivery_fee), freeDeliveryAbove: num(cfg.data.free_delivery_above), commission: num(cfg.data.commission_percent) }
         : emptyDb.settings,
     }
     if (!adm.error) adminExists = !!adm.data
+    loadFailed = !!(session.userId && profiles.error)
     ready = true
     emit()
   })()
   try { await loading } finally { loading = null }
 }
 
-// Real-time: when orders / shops / products change anywhere, reload.
+// Real-time: when an order / shop / product changes anywhere, patch just that
+// one row in the cache. (Reloading the whole catalogue on every change made
+// every phone download all products again whenever any shop edited one item —
+// that is what makes apps hang once there are many shops.)
 let channel = null
 let refreshTimer = null
 function scheduleRefresh() {
   clearTimeout(refreshTimer)
   refreshTimer = setTimeout(refresh, 300)
 }
+const MAPPERS = { orders: mapOrder, shops: mapShop, products: mapProduct }
+// Realtime messages can leave out big columns that did not change (order
+// items, photos…), so for those rows — and always for orders, which must be
+// exactly right for tracking — we re-read the row from the database.
+const BIG_COLS = { products: ['images', 'description'], shops: ['kyc_docs', 'admin_checklist', 'description'] }
+let pending = [] // realtime changes waiting to be applied together
+let pendingTimer = null
+function queueChange(table, payload) {
+  pending.push([table, payload])
+  if (!pendingTimer) pendingTimer = setTimeout(applyChanges, 250)
+}
+async function applyChanges() {
+  pendingTimer = null
+  const changes = pending
+  pending = []
+  if (!ready) return scheduleRefresh()
+  const upserts = { shops: new Map(), products: new Map(), orders: new Map() }
+  const deletes = { shops: new Set(), products: new Set(), orders: new Set() }
+  const refetch = { shops: new Set(), products: new Set(), orders: new Set() }
+  for (const [table, p] of changes) {
+    if (p.eventType === 'DELETE') { if (p.old?.id) deletes[table].add(p.old.id); continue }
+    const row = p.new
+    if (!row?.id) continue
+    if (table === 'orders' || (BIG_COLS[table] || []).some((k) => !(k in row))) refetch[table].add(row.id)
+    else upserts[table].set(row.id, MAPPERS[table](row))
+  }
+  try {
+    await Promise.all(Object.keys(refetch).map(async (table) => {
+      const ids = [...refetch[table]]
+      if (!ids.length) return
+      const { data, error } = await supabase.from(table).select('*').in('id', ids)
+      if (error) throw error
+      const got = new Set()
+      for (const r of data) { got.add(r.id); upserts[table].set(r.id, MAPPERS[table](r)) }
+      for (const id of ids) if (!got.has(id)) deletes[table].add(id) // no longer visible to this user
+    }))
+  } catch (e) {
+    console.error(e)
+    return scheduleRefresh()
+  }
+  // People on new/changed orders (rider who just accepted, a new customer for
+  // a shop owner) must be loaded too, or their name/phone would be missing.
+  const knownUsers = new Set(db.users.map((u) => u.id))
+  const needUsers = new Set(), needPartners = new Set()
+  for (const o of upserts.orders.values()) {
+    for (const id of [o.customerId, o.partnerId]) if (id && !knownUsers.has(id)) needUsers.add(id)
+    if (o.partnerId && !db.partners.some((x) => x.id === o.partnerId)) needPartners.add(o.partnerId)
+  }
+  for (const sh of upserts.shops.values()) if (sh.ownerId && !knownUsers.has(sh.ownerId)) needUsers.add(sh.ownerId)
+  const [profs, parts] = await Promise.all([
+    needUsers.size ? supabase.from('profiles').select('*').in('id', [...needUsers]) : { data: [] },
+    needPartners.size ? supabase.from('delivery_partners').select('*').in('id', [...needPartners]) : { data: [] },
+  ])
+  // Apply to the CURRENT cache (it may have changed while we were reading).
+  const next = { ...db }
+  for (const table of ['shops', 'products', 'orders']) {
+    if (!upserts[table].size && !deletes[table].size) continue
+    const byId = new Map(next[table].map((r) => [r.id, r]))
+    for (const id of deletes[table]) byId.delete(id)
+    for (const [id, r] of upserts[table]) byId.set(id, r)
+    let rows = [...byId.values()]
+    if (table === 'orders') rows = rows.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))
+    next[table] = rows
+  }
+  const shopOf = new Map(next.shops.map((sh) => [sh.ownerId, sh.id]))
+  const users = new Map(next.users.map((u) => [u.id, u]))
+  for (const r of profs.data || []) users.set(r.id, mapProfile(r, shopOf))
+  next.users = [...users.values()].map((u) => (u.shopId === shopOf.get(u.id) ? u : { ...u, shopId: shopOf.get(u.id) }))
+  if (parts.data?.length) {
+    const ps = new Map(next.partners.map((x) => [x.id, x]))
+    for (const r of parts.data) ps.set(r.id, mapPartner(r))
+    next.partners = [...ps.values()]
+  }
+  db = next
+  emit()
+}
 function subscribe() {
   if (channel) supabase.removeChannel(channel)
   channel = supabase.channel('mana-bazar-live')
   for (const table of ['orders', 'shops', 'products']) {
-    channel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleRefresh)
+    channel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => queueChange(table, payload))
   }
-  channel.subscribe()
+  let first = true
+  channel.subscribe((status) => {
+    // Reconnected after a dropped connection: we may have missed changes, reload once.
+    if (status === 'SUBSCRIBED') { if (!first && ready) scheduleRefresh(); first = false }
+  })
 }
 
 if (typeof window !== 'undefined') {
@@ -193,7 +289,12 @@ if (typeof window !== 'undefined') {
     }
   })
   // Phones often sleep the tab; reload fresh data when the user comes back.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleRefresh() })
+  let hiddenAt = 0
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return }
+    if (Date.now() - hiddenAt > 60 * 1000) scheduleRefresh() // only after a real break
+  })
+  window.addEventListener('online', scheduleRefresh)
 }
 
 // ---------- auth ----------
@@ -535,7 +636,7 @@ export async function payOnline(orderId) {
       const rz = new window.Razorpay({
         key: o.keyId, order_id: o.razorpayOrderId, amount: o.amount, currency: 'INR',
         name: 'Mee Bazar', description: `Order #${o.code}`,
-        prefill: { name: o.name, contact: o.phone }, theme: { color: '#ff5722' },
+        prefill: { name: o.name, contact: o.phone }, theme: { color: '#3B2A8C' },
         handler: async (resp) => {
           const v = await fetch(`${apiBase()}/api/razorpay-verify`, {
             method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderId, ...resp }),
@@ -715,4 +816,21 @@ export const timeAgo = (t) => {
   const h = Math.round(m / 60)
   if (h < 24) return h + ' hr ago'
   return new Date(t).toLocaleDateString('en-IN')
+}
+
+// ---------- forgot password (SMS OTP) ----------
+// `idToken` comes from src/otp.js after the user types the right OTP.
+export async function resetPasswordWithOtp({ idToken, role, password }) {
+  const bad = checkPassword(password)
+  if (bad) return bad
+  try {
+    const r = await fetch(`${apiBase()}/api/reset-password`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ idToken, role, password }),
+    })
+    const out = await r.json().catch(() => ({}))
+    return r.ok && out.ok ? null : (out.error || 'Could not reset password, please try again')
+  } catch {
+    return 'Network problem, please try again'
+  }
 }

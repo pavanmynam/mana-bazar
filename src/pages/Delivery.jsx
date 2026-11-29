@@ -36,6 +36,16 @@ function useRiderGps(active) {
     )
     return () => navigator.geolocation.clearWatch(id)
   }, [active])
+  // Phones stop GPS when the screen turns off, and the customer's map would
+  // freeze. While online, keep the screen awake (like Google Maps navigation).
+  useEffect(() => {
+    if (!active || !navigator.wakeLock) return
+    let lock = null, dead = false
+    const grab = () => { if (!document.hidden) navigator.wakeLock.request('screen').then((l) => { if (dead) l.release(); else lock = l }).catch(() => {}) }
+    grab()
+    document.addEventListener('visibilitychange', grab)
+    return () => { dead = true; document.removeEventListener('visibilitychange', grab); lock?.release().catch(() => {}) }
+  }, [active])
   return { pos, err }
 }
 
@@ -78,7 +88,7 @@ export default function Delivery({ user }) {
         <div className={'card rider-status ' + (online ? 'on' : 'off')}>
           <div>
             <b>{online ? '🟢 You are online' : '⚪ You are offline'}</b>
-            <small>{online ? (err || (pos ? 'Sharing live location with customers' : 'Getting GPS…')) : 'Go online to receive delivery orders'}</small>
+            <small>{online ? (err || (pos ? 'Sharing live location with customers · keep Mee Bazar open while delivering' : 'Getting GPS…')) : 'Go online to receive delivery orders'}</small>
           </div>
           <button className={'btn ' + (online ? 'ghost' : 'primary')} onClick={() => {
             if (!online && navigator.geolocation) {
