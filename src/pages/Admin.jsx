@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from 'react'
-import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved } from '../store'
+import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
 import { StatusBadge, BottomNav, Stat } from './ui'
 
@@ -16,10 +16,11 @@ export default function Admin() {
         {tab === 'orders' && <AllOrders db={db} />}
         {tab === 'users' && <Users db={db} />}
         {tab === 'riders' && <Riders db={db} />}
+        {tab === 'help' && <HelpDesk db={db} />}
         {tab === 'settings' && <Settings db={db} />}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
-        ['dashboard', '📊', 'Dashboard'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['settings', '⚙️', 'Settings'],
+        ['dashboard', '📊', 'Dashboard'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['settings', '⚙️', 'Settings'],
       ]} />
     </>
   )
@@ -299,6 +300,49 @@ function Settings({ db }) {
         </div>
         <button className="btn primary" onClick={() => { updateSettings(f); setSaved(true); setTimeout(() => setSaved(false), 1500) }}>{saved ? 'Saved ✓' : 'Save'}</button>
       </div>
+    </>
+  )
+}
+
+// Help desk: requests from the in-app help chat (customers and riders).
+function HelpDesk({ db }) {
+  const [list, setList] = useState(null)
+  const [show, setShow] = useState('open')
+  const [draft, setDraft] = useState({})
+  const load = () => fetchAllTickets().then(setList)
+  useEffect(() => { load() }, [])
+  async function save(tk, status) {
+    const err = await replyTicket(tk.id, { reply: draft[tk.id] ?? tk.admin_reply ?? '', status })
+    if (err) return alert(err)
+    load()
+  }
+  const rows = (list || []).filter((tk) => show === 'all' || (show === 'open' ? tk.status !== 'resolved' : tk.status === 'resolved'))
+  return (
+    <>
+      <div className="row"><h2 className="page-title">Help requests</h2><button className="btn sm" onClick={load}>↻ Refresh</button></div>
+      <div className="chips">
+        {[['open', 'Open'], ['resolved', 'Resolved'], ['all', 'All']].map(([k, l]) => <button key={k} className={show === k ? 'active' : ''} onClick={() => setShow(k)}>{l}</button>)}
+      </div>
+      {list === null && <div className="empty">Loading…</div>}
+      {list && !rows.length && <div className="empty">No requests here 🎉</div>}
+      {rows.map((tk) => {
+        const u = db.users.find((x) => x.id === tk.user_id)
+        const o = tk.order_id ? db.orders.find((x) => x.id === tk.order_id) : null
+        return (
+          <div key={tk.id} className="card">
+            <div className="row"><b>{tk.subject}</b><small className={'tk-' + tk.status}>{tk.status.replace('_', ' ')}</small></div>
+            <small className="muted">#{ticketCode(tk.id)} · {timeAgo(Date.parse(tk.created_at))} · {u ? `${u.name} (${u.role}) · ${u.phone}` : 'User'}{o ? ` · Order #${o.code} · ${money(o.total)}` : ''}</small>
+            <p style={{ whiteSpace: 'pre-line' }}>{tk.body}</p>
+            <label>Reply (customer sees this in the app)
+              <textarea rows={2} value={draft[tk.id] ?? tk.admin_reply ?? ''} onChange={(e) => setDraft({ ...draft, [tk.id]: e.target.value })} placeholder="e.g. Sorry! Refund of ₹40 started, reaches in 5–7 days." />
+            </label>
+            <div className="actions">
+              <button className="btn sm" onClick={() => save(tk, 'in_progress')}>Reply · keep open</button>
+              <button className="btn primary sm" onClick={() => save(tk, 'resolved')}>Reply &amp; resolve</button>
+            </div>
+          </div>
+        )
+      })}
     </>
   )
 }

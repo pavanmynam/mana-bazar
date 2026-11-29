@@ -4,7 +4,7 @@ import {
   money, timeAgo, distanceKm, STATUS_LABEL,
 } from '../store'
 import { BottomNav, StatusBadge, Stat } from './ui'
-import { ChangePassword, DeleteMyAccount, FxSettings } from './Customer'
+import { ChangePassword, DeleteMyAccount, FxSettings, HelpChat } from './Customer'
 import { LegalLinks } from './Legal'
 import { sfx } from '../fx'
 
@@ -190,6 +190,8 @@ function ActiveDelivery({ o, db, pos }) {
   const s = db.shops.find((x) => x.id === o.shopId)
   const c = db.users.find((u) => u.id === o.customerId)
   const atShop = ['accepted', 'packed'].includes(o.status)
+  const [help, setHelp] = useState(false)
+  const receiverPhone = /Receiver:[^·]*?([6-9]\d{9})/.exec(o.note || '')?.[1]
   const step = async (status, msg) => {
     if (msg && !confirm(msg)) return
     await setOrderStatus(o.id, status)
@@ -208,12 +210,13 @@ function ActiveDelivery({ o, db, pos }) {
         <div className="actions">
           <a className="btn" href={navUrl(target.lat, target.lng, target.address)} target="_blank" rel="noreferrer">🧭 Navigate</a>
           <a className="btn" href={`tel:${atShop ? s?.phone : c?.phone}`}>📞 Call {atShop ? 'shop' : 'customer'}</a>
+          {!atShop && receiverPhone && <a className="btn" href={`tel:${receiverPhone}`}>📞 Call receiver</a>}
         </div>
       </div>
+      {o.note && <div className="rider-note">📝 <b>Customer note:</b> {o.note}</div>}
       <details>
         <summary>{o.items.reduce((n, i) => n + i.qty, 0)} items · {money(o.total)}</summary>
         {o.items.map((i) => <div key={i.productId} className="row"><small>{i.name} × {i.qty}</small><small>{money(i.price * i.qty)}</small></div>)}
-        {o.note && <p className="muted">📝 {o.note}</p>}
       </details>
       {o.payment === 'COD' && o.status !== 'delivered' && <div className="warn">💵 Collect <b>{money(o.total)}</b> cash from the customer</div>}
       {atShop && o.status === 'accepted' && <small className="muted">Shop is packing. You can pick up once it's ready.</small>}
@@ -224,7 +227,8 @@ function ActiveDelivery({ o, db, pos }) {
           🎉 Mark delivered
         </button>
       )}
-      <small className="muted">{STATUS_LABEL[o.status]}</small>
+      <small className="muted">{STATUS_LABEL[o.status]} · Problem? <a onClick={() => setHelp(true)}>💬 Message Mee Bazar</a></small>
+      {help && <HelpChat order={o} shop={s} onClose={() => setHelp(false)} />}
     </div>
   )
 }
