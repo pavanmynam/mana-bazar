@@ -87,8 +87,9 @@ const emptyDb = { users: [], partners: [], shops: [], products: [], orders: [], 
 let db = emptyDb
 let session = { userId: null, cart: loadCart() }
 let ready = false
+let loadFailed = false // signed in, but the profile could not be loaded (offline)
 let adminExists = true
-let state = { db, session, ready, adminExists }
+let state = { db, session, ready, adminExists, loadFailed }
 const listeners = new Set()
 
 function loadCart() {
@@ -96,7 +97,7 @@ function loadCart() {
 }
 function emit() {
   try { localStorage.setItem(CART_KEY, JSON.stringify(session.cart)) } catch { /* ignore */ }
-  state = { db, session, ready, adminExists }
+  state = { db, session, ready, adminExists, loadFailed }
   listeners.forEach((l) => l())
 }
 
@@ -128,7 +129,7 @@ async function fetchAllProducts() {
   return { data: all, error: null }
 }
 
-async function refresh() {
+export async function refresh() {
   if (loading) return loading
   loading = (async () => {
     const signedIn = !!session.userId
@@ -146,18 +147,22 @@ async function refresh() {
     if (cats.data?.length) {
       CATEGORIES = cats.data.map((c) => ({ id: c.id, name: c.name, te: c.name_te, icon: c.icon, color: c.color, group: c.group_name, kind: c.kind }))
     }
-    const mappedShops = (shops.data || []).map(mapShop)
+    // If the phone is offline / the network blips, keep what we already had
+    // instead of wiping it (wiping the profile made logged-in users look
+    // logged out until they reopened the app).
+    const mappedShops = shops.error ? db.shops : (shops.data || []).map(mapShop)
     db = {
       shops: mappedShops,
-      products: (products.data || []).map(mapProduct),
-      orders: (orders.data || []).map(mapOrder),
-      users: (profiles.data || []).map((p) => mapProfile(p, mappedShops)),
-      partners: (partners.data || []).map(mapPartner),
-      settings: cfg.data
+      products: products.error ? db.products : (products.data || []).map(mapProduct),
+      orders: orders.error ? db.orders : (orders.data || []).map(mapOrder),
+      users: profiles.error ? db.users : (profiles.data || []).map((p) => mapProfile(p, mappedShops)),
+      partners: partners.error ? db.partners : (partners.data || []).map(mapPartner),
+      settings: cfg.error ? db.settings : cfg.data
         ? { deliveryFee: num(cfg.data.delivery_fee), freeDeliveryAbove: num(cfg.data.free_delivery_above), commission: num(cfg.data.commission_percent) }
         : emptyDb.settings,
     }
     if (!adm.error) adminExists = !!adm.data
+    loadFailed = !!(session.userId && profiles.error)
     ready = true
     emit()
   })()
@@ -194,6 +199,7 @@ if (typeof window !== 'undefined') {
   })
   // Phones often sleep the tab; reload fresh data when the user comes back.
   document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleRefresh() })
+  window.addEventListener('online', scheduleRefresh)
 }
 
 // ---------- auth ----------
@@ -715,4 +721,21 @@ export const timeAgo = (t) => {
   const h = Math.round(m / 60)
   if (h < 24) return h + ' hr ago'
   return new Date(t).toLocaleDateString('en-IN')
+}
+
+// ---------- forgot password (SMS OTP) ----------
+// `idToken` comes from src/otp.js after the user types the right OTP.
+export async function resetPasswordWithOtp({ idToken, role, password }) {
+  const bad = checkPassword(password)
+  if (bad) return bad
+  try {
+    const r = await fetch(`${apiBase()}/api/reset-password`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ idToken, role, password }),
+    })
+    const out = await r.json().catch(() => ({}))
+    return r.ok && out.ok ? null : (out.error || 'Could not reset password, please try again')
+  } catch {
+    return 'Network problem, please try again'
+  }
 }

@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, createFirstAdmin, useStore } from '../store'
+import { useEffect, useState } from 'react'
+import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, createFirstAdmin, useStore, resetPasswordWithOtp } from '../store'
+import { otpEnabled, sendOtp, verifyOtp } from '../otp'
 import { LegalLinks, BUSINESS } from './Legal'
 
 const ROLES = [
@@ -61,6 +62,20 @@ export default function Auth() {
     }
     setBusy(false)
     if (msg) setErr(msg)
+  }
+
+  if (mode === 'forgot') {
+    return (
+      <div className="auth">
+        <div className={'auth-hero role-' + role}>
+          <div className="logo-big">🔑</div>
+          <h1>{HERO[role][1]}</h1>
+          <p>పాస్‌వర్డ్ మర్చిపోయారా? OTP తో కొత్తది పెట్టుకోండి</p>
+        </div>
+        <ForgotPassword role={role} initialPhone={f.phone.trim()} onDone={(phone) => { setF({ ...f, phone, password: '' }); setMode('login'); setErr('') }} />
+        <LegalLinks />
+      </div>
+    )
   }
 
   return (
@@ -139,9 +154,14 @@ export default function Auth() {
 
         {mode === 'login' && role !== 'admin' && (
           <p className="switch" style={{ marginTop: 4 }}>
-            <a href={`https://wa.me/${BUSINESS.phoneRaw}?text=${encodeURIComponent(`Hi Mee Bazar, I forgot my password. Please reset it.\nAccount type: ${role === 'owner' ? 'Shop owner' : role === 'delivery' ? 'Delivery partner' : 'Customer'}\nRegistered mobile: ${f.phone || ''}`)}`}
-              target="_blank" rel="noreferrer">Forgot password?</a>
-            <small className="muted" style={{ display: 'block' }}>We'll reset it on WhatsApp and send you a new password.</small>
+            {otpEnabled ? (
+              <a onClick={() => { setMode('forgot'); setErr('') }}>Forgot password?</a>
+            ) : (
+              <>
+                <a href={supportLink(role, f.phone)} target="_blank" rel="noreferrer">Forgot password?</a>
+                <small className="muted" style={{ display: 'block' }}>We'll reset it on WhatsApp and send you a new password.</small>
+              </>
+            )}
           </p>
         )}
         {role !== 'admin' && (
@@ -164,5 +184,120 @@ export default function Auth() {
       {role !== 'customer' && <a className="partner-cta" href="/">← Back to Mee Bazar shopping</a>}
       <LegalLinks />
     </div>
+  )
+}
+
+function supportLink(role, phone) {
+  const kind = role === 'owner' ? 'Shop owner' : role === 'delivery' ? 'Delivery partner' : 'Customer'
+  const text = `Hi Mee Bazar, I forgot my password. Please reset it.\nAccount type: ${kind}\nRegistered mobile: ${phone || ''}`
+  return `https://wa.me/${BUSINESS.phoneRaw}?text=${encodeURIComponent(text)}`
+}
+
+// Forgot password: mobile number -> SMS OTP -> new password. No admin needed.
+function ForgotPassword({ role, initialPhone, onDone }) {
+  const [step, setStep] = useState('phone') // phone -> otp -> done
+  const [phone, setPhone] = useState(/^[6-9]\d{9}$/.test(initialPhone) ? initialPhone : '')
+  const [otp, setOtp] = useState('')
+  const [pw, setPw] = useState('')
+  const [pw2, setPw2] = useState('')
+  const [showPw, setShowPw] = useState(false)
+  const [conf, setConf] = useState(null)
+  const [token, setToken] = useState(null) // OTP proof, reused if only the password step fails
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [wait, setWait] = useState(0) // seconds until "Resend OTP"
+
+  useEffect(() => {
+    if (wait <= 0) return
+    const t = setTimeout(() => setWait(wait - 1), 1000)
+    return () => clearTimeout(t)
+  }, [wait])
+
+  async function send(e) {
+    e?.preventDefault()
+    if (busy) return
+    const p = phone.trim()
+    if (!/^[6-9]\d{9}$/.test(p)) return setErr('Enter a valid 10-digit mobile number')
+    setErr(''); setBusy(true)
+    try {
+      setConf(await sendOtp(p, 'otp-recaptcha'))
+      setToken(null)
+      setStep('otp'); setOtp(''); setWait(30)
+    } catch (ex) { setErr(ex.message) }
+    setBusy(false)
+  }
+
+  async function reset(e) {
+    e.preventDefault()
+    if (busy) return
+    if (!/^\d{6}$/.test(otp.trim())) return setErr('Enter the 6-digit OTP from the SMS')
+    if (pw.length < 6) return setErr('Password must be at least 6 characters')
+    if (pw !== pw2) return setErr('Passwords do not match — please type the same password twice')
+    setErr(''); setBusy(true)
+    try {
+      const idToken = token || await verifyOtp(conf, otp.trim())
+      setToken(idToken)
+      const msg = await resetPasswordWithOtp({ idToken, role, password: pw })
+      if (msg) setErr(msg)
+      else setStep('done')
+    } catch (ex) { setErr(ex.message) }
+    setBusy(false)
+  }
+
+  if (step === 'done') {
+    return (
+      <div className="card auth-card center">
+        <h2>✅ Password changed</h2>
+        <p>Now login with your mobile number <b>{phone}</b> and the new password.</p>
+        <button className="btn primary block" onClick={() => onDone(phone)}>Go to Login</button>
+      </div>
+    )
+  }
+
+  return (
+    <form className="card auth-card" onSubmit={step === 'phone' ? send : reset}>
+      <h2>Forgot password</h2>
+      {step === 'phone' ? (
+        <>
+          <p className="muted" style={{ marginTop: -4 }}>Enter your registered mobile number. We will send a 6-digit OTP by SMS.</p>
+          <label>Mobile Number
+            <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel" />
+          </label>
+        </>
+      ) : (
+        <>
+          <p className="muted" style={{ marginTop: -4 }}>OTP sent to <b>+91 {phone}</b>. <a onClick={() => { setStep('phone'); setErr('') }}>Change number</a></p>
+          <label>OTP
+            <input value={otp} onChange={(e) => setOtp(e.target.value)} placeholder="6-digit OTP" inputMode="numeric" autoComplete="one-time-code" maxLength={6} />
+          </label>
+          <label>New Password
+            <span className="pw-row">
+              <input type={showPw ? 'text' : 'password'} value={pw} onChange={(e) => setPw(e.target.value)} placeholder="min 6 characters" autoComplete="new-password" />
+              <button type="button" className="pw-eye" onClick={() => setShowPw(!showPw)} aria-label={showPw ? 'Hide password' : 'Show password'}>{showPw ? '🙈' : '👁️'}</button>
+            </span>
+          </label>
+          <label>Confirm New Password
+            <input type={showPw ? 'text' : 'password'} value={pw2} onChange={(e) => setPw2(e.target.value)} placeholder="type the same password again" autoComplete="new-password" />
+          </label>
+        </>
+      )}
+
+      {err && <div className="error">{err}</div>}
+      <button className="btn primary block" disabled={busy}>
+        {busy ? 'Please wait…' : step === 'phone' ? 'Send OTP' : 'Reset Password'}
+      </button>
+      {step === 'otp' && (
+        <p className="switch" style={{ marginTop: 4 }}>
+          {wait > 0 ? <span className="muted">Resend OTP in {wait}s</span> : <a onClick={() => send()}>Resend OTP</a>}
+        </p>
+      )}
+      <div id="otp-recaptcha" />
+      <p className="switch">
+        <a onClick={() => onDone(phone)}>← Back to Login</a>
+      </p>
+      <p className="muted" style={{ fontSize: 12, textAlign: 'center' }}>
+        No SMS? <a href={supportLink(role, phone)} target="_blank" rel="noreferrer">Contact support on WhatsApp</a>
+      </p>
+    </form>
   )
 }

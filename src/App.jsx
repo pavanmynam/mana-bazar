@@ -1,4 +1,4 @@
-import { useStore, logout } from './store'
+import { useStore, logout, refresh } from './store'
 import Auth, { roleFromPath, ROLE_PATHS } from './pages/Auth'
 import Customer from './pages/Customer'
 import Owner from './pages/Owner'
@@ -13,9 +13,22 @@ export default function App() {
 }
 
 function MainApp() {
-  const { db, session, ready } = useStore()
+  const { db, session, ready, loadFailed } = useStore()
   const user = db.users.find((u) => u.id === session.userId)
 
+  // Still logged in, but no internet right now: don't look logged out.
+  if (ready && session.userId && !user && loadFailed) {
+    return (
+      <div className="auth">
+        <div className="auth-hero"><div className="logo-big">📶</div><h1>Mee Bazar</h1><p>ఇంటర్నెట్ కనెక్షన్ లేదు</p></div>
+        <div className="card auth-card center">
+          <h2>No internet connection</h2>
+          <p>You are still logged in. Please check your internet and try again.</p>
+          <button className="btn primary block" onClick={() => refresh()}>Try again</button>
+        </div>
+      </div>
+    )
+  }
   if (!ready || (session.userId && !user)) {
     return <div className="auth"><div className="auth-hero"><div className="logo-big">🛍️</div><h1>Mee Bazar</h1><p>Loading…</p></div></div>
   }
