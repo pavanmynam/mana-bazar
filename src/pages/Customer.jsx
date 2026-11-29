@@ -10,7 +10,8 @@ import LiveMap from './LiveMap'
 import { useDeliveryLocation, LocationSheet, useNow, gpsFix, reverseGeocode, saveLocation } from '../location'
 import Scanner from './Scanner'
 import { sfx, fxPrefs, setFxPref } from '../fx'
-import { buildIndex, searchProducts, shopMatches } from '../search'
+import { buildIndex, searchProducts, shopMatches, parseQuery } from '../search'
+import { VOICE_LANGS, savedVoiceLang, saveVoiceLang, voiceSupported, listen, cleanSpoken } from '../voice'
 import { LegalLinks, deletionRequestLinks } from './Legal'
 
 // A shop QR poster opens the site as /?shop=<id>.
@@ -85,6 +86,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop }) {
   const shops = useMemo(() => db.shops.filter((s) => s.status === 'approved'), [db.shops])
   const [scanning, setScanning] = useState(false)
   const [showAll, setShowAll] = useState(false)
+  const [voice, setVoice] = useState(false)
   const dq = useDeferredValue(q)
   const query = dq.trim()
   const openIds = useMemo(() => new Set(shops.map((s) => s.id)), [shops])
@@ -138,9 +140,11 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop }) {
         <span>🔍</span>
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search rice, బియ్యం, pappu, medicines, shop name…" />
         {q && <button onClick={() => setQ('')}>✕</button>}
+        {voiceSupported() && <button onClick={() => setVoice(true)} aria-label="Voice search" title="Voice search">🎤</button>}
         <button onClick={() => setScanning(true)} aria-label="Scan barcode or shop QR" title="Scan barcode or shop QR">📷</button>
       </div>
       {scanning && <Scanner title="Scan product barcode or shop QR" onResult={onScan} onClose={() => setScanning(false)} />}
+      {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
 
       {!query && !cat && (
         <div className="banner">
@@ -851,3 +855,47 @@ export function DeleteMyAccount({ phone }) {
   )
 }
 
+
+// Of the speech engine's guesses, use the first one that finds products.
+function bestSpoken(alts, index) {
+  const cleaned = alts.map(cleanSpoken).filter(Boolean)
+  return cleaned.find((t) => parseQuery(t).length && searchProducts(index, t, { limit: 1 }).length) || cleaned[0] || ''
+}
+
+function VoiceSheet({ onClose, onResult, pick }) {
+  const [lang, setLang] = useState(savedVoiceLang())
+  const [state, setState] = useState('listening') // listening | error | nothing
+  const [heard, setHeard] = useState('')
+  const [err, setErr] = useState('')
+  const [run, setRun] = useState(0)
+  useEffect(() => {
+    let alive = true
+    setState('listening'); setHeard(''); setErr('')
+    listen(lang, (t) => alive && setHeard(t))
+      .then((alts) => {
+        if (!alive) return
+        const text = pick(alts)
+        if (text) onResult(text)
+        else setState('nothing')
+      })
+      .catch((e) => { if (alive) { setErr(e.message || 'Voice search failed'); setState('error') } })
+    return () => { alive = false; listen.stop?.() }
+  }, [lang, run]) // eslint-disable-line react-hooks/exhaustive-deps
+  const choose = (code) => { saveVoiceLang(code); setLang(code) }
+  const hint = { 'te-IN': 'ఉదా: "బియ్యం", "పాలు", "జ్వరం మందు"', 'hi-IN': 'जैसे: "चावल", "दूध", "टमाटर"', 'en-IN': 'e.g. "rice", "milk", "paracetamol"' }[lang] || ''
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet voice-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="chips scroll" style={{ justifyContent: 'center' }}>
+          {VOICE_LANGS.map((l) => <button key={l.code} className={l.code === lang ? 'active' : ''} onClick={() => choose(l.code)}>{l.label}</button>)}
+        </div>
+        <button className={'voice-mic' + (state === 'listening' ? ' on' : '')} onClick={() => setRun(run + 1)} aria-label="Speak again">🎤</button>
+        {state === 'listening' && <p className="voice-text">{heard || 'Listening… మాట్లాడండి'}</p>}
+        {state === 'nothing' && <p className="voice-text">Didn't catch that. Tap the mic and try again.</p>}
+        {state === 'error' && <p className="voice-text error">{err}</p>}
+        <small className="muted" style={{ display: 'block', textAlign: 'center' }}>{hint}</small>
+        <button className="btn ghost block" style={{ marginTop: 12 }} onClick={onClose}>Cancel</button>
+      </div>
+    </div>
+  )
+}

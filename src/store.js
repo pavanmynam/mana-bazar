@@ -188,34 +188,77 @@ function scheduleRefresh() {
   refreshTimer = setTimeout(refresh, 300)
 }
 const MAPPERS = { orders: mapOrder, shops: mapShop, products: mapProduct }
+// Realtime messages can leave out big columns that did not change (order
+// items, photos…), so for those rows — and always for orders, which must be
+// exactly right for tracking — we re-read the row from the database.
+const BIG_COLS = { products: ['images', 'description'], shops: ['kyc_docs', 'admin_checklist', 'description'] }
 let pending = [] // realtime changes waiting to be applied together
 let pendingTimer = null
 function queueChange(table, payload) {
   pending.push([table, payload])
   if (!pendingTimer) pendingTimer = setTimeout(applyChanges, 250)
 }
-function applyChanges() {
+async function applyChanges() {
   pendingTimer = null
   const changes = pending
   pending = []
   if (!ready) return scheduleRefresh()
+  const upserts = { shops: new Map(), products: new Map(), orders: new Map() }
+  const deletes = { shops: new Set(), products: new Set(), orders: new Set() }
+  const refetch = { shops: new Set(), products: new Set(), orders: new Set() }
+  for (const [table, p] of changes) {
+    if (p.eventType === 'DELETE') { if (p.old?.id) deletes[table].add(p.old.id); continue }
+    const row = p.new
+    if (!row?.id) continue
+    if (table === 'orders' || (BIG_COLS[table] || []).some((k) => !(k in row))) refetch[table].add(row.id)
+    else upserts[table].set(row.id, MAPPERS[table](row))
+  }
+  try {
+    await Promise.all(Object.keys(refetch).map(async (table) => {
+      const ids = [...refetch[table]]
+      if (!ids.length) return
+      const { data, error } = await supabase.from(table).select('*').in('id', ids)
+      if (error) throw error
+      const got = new Set()
+      for (const r of data) { got.add(r.id); upserts[table].set(r.id, MAPPERS[table](r)) }
+      for (const id of ids) if (!got.has(id)) deletes[table].add(id) // no longer visible to this user
+    }))
+  } catch (e) {
+    console.error(e)
+    return scheduleRefresh()
+  }
+  // People on new/changed orders (rider who just accepted, a new customer for
+  // a shop owner) must be loaded too, or their name/phone would be missing.
+  const knownUsers = new Set(db.users.map((u) => u.id))
+  const needUsers = new Set(), needPartners = new Set()
+  for (const o of upserts.orders.values()) {
+    for (const id of [o.customerId, o.partnerId]) if (id && !knownUsers.has(id)) needUsers.add(id)
+    if (o.partnerId && !db.partners.some((x) => x.id === o.partnerId)) needPartners.add(o.partnerId)
+  }
+  for (const sh of upserts.shops.values()) if (sh.ownerId && !knownUsers.has(sh.ownerId)) needUsers.add(sh.ownerId)
+  const [profs, parts] = await Promise.all([
+    needUsers.size ? supabase.from('profiles').select('*').in('id', [...needUsers]) : { data: [] },
+    needPartners.size ? supabase.from('delivery_partners').select('*').in('id', [...needPartners]) : { data: [] },
+  ])
+  // Apply to the CURRENT cache (it may have changed while we were reading).
   const next = { ...db }
   for (const table of ['shops', 'products', 'orders']) {
-    const mine = changes.filter(([t]) => t === table)
-    if (!mine.length) continue
+    if (!upserts[table].size && !deletes[table].size) continue
     const byId = new Map(next[table].map((r) => [r.id, r]))
-    for (const [, p] of mine) {
-      if (p.eventType === 'DELETE') byId.delete(p.old?.id)
-      else if (p.new?.id) byId.set(p.new.id, MAPPERS[table](p.new))
-    }
+    for (const id of deletes[table]) byId.delete(id)
+    for (const [id, r] of upserts[table]) byId.set(id, r)
     let rows = [...byId.values()]
     if (table === 'orders') rows = rows.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))
     next[table] = rows
   }
-  // users carry their shop's id, so a new/removed shop updates its owner too
-  if (changes.some(([t]) => t === 'shops')) {
-    const shopOf = new Map(next.shops.map((s) => [s.ownerId, s.id]))
-    next.users = next.users.map((u) => (u.shopId === shopOf.get(u.id) ? u : { ...u, shopId: shopOf.get(u.id) }))
+  const shopOf = new Map(next.shops.map((sh) => [sh.ownerId, sh.id]))
+  const users = new Map(next.users.map((u) => [u.id, u]))
+  for (const r of profs.data || []) users.set(r.id, mapProfile(r, shopOf))
+  next.users = [...users.values()].map((u) => (u.shopId === shopOf.get(u.id) ? u : { ...u, shopId: shopOf.get(u.id) }))
+  if (parts.data?.length) {
+    const ps = new Map(next.partners.map((x) => [x.id, x]))
+    for (const r of parts.data) ps.set(r.id, mapPartner(r))
+    next.partners = [...ps.values()]
   }
   db = next
   emit()

@@ -76,9 +76,30 @@ const ALIASES = {
   'డాక్టర్': 'consultation doctor', doctor: 'consultation', 'టెస్ట్': 'test', 'రక్త పరీక్ష': 'blood test', 'ఎక్స్‌రే': 'x-ray', xray: 'x-ray', scan: 'scan ultrasound',
 }
 
-const TELUGU = /[ఀ-౿]/
+// Words in other Indian scripts (what voice search returns for Hindi, Urdu,
+// Tamil, Kannada, Marathi speakers) → English words used in product names.
+Object.assign(ALIASES, {
+  // Hindi / Marathi (Devanagari)
+  'चावल': 'rice', 'बासमती': 'basmati rice', 'आटा': 'atta', 'गेहूं': 'wheat atta', 'मैदा': 'maida', 'सूजी': 'rava', 'रवा': 'rava', 'बेसन': 'besan', 'पोहा': 'poha',
+  'दाल': 'dal', 'तूर दाल': 'toor dal', 'अरहर': 'toor', 'मूंग': 'moong', 'उड़द': 'urad', 'चना': 'chana', 'मसूर': 'masoor', 'राजमा': 'rajma',
+  'तेल': 'oil', 'सरसों का तेल': 'mustard oil', 'मूंगफली': 'groundnut', 'घी': 'ghee', 'मक्खन': 'butter',
+  'नमक': 'salt', 'चीनी': 'sugar', 'शक्कर': 'sugar', 'गुड़': 'jaggery', 'हल्दी': 'turmeric', 'मिर्च': 'chilli', 'लाल मिर्च': 'chilli powder', 'धनिया': 'coriander', 'जीरा': 'cumin jeera', 'इमली': 'tamarind', 'राई': 'mustard',
+  'चाय': 'tea', 'कॉफी': 'coffee', 'बिस्कुट': 'biscuit', 'नमकीन': 'namkeen', 'अचार': 'pickle',
+  'दूध': 'milk', 'दही': 'curd', 'छाछ': 'buttermilk', 'पनीर': 'paneer', 'अंडा': 'eggs', 'अंडे': 'eggs', 'ब्रेड': 'bread', 'केक': 'cake',
+  'सब्जी': 'vegetables', 'सब्ज़ी': 'vegetables', 'फल': 'fruits', 'केला': 'banana', 'केले': 'banana', 'सेब': 'apple', 'आम': 'mango', 'अंगूर': 'grapes', 'संतरा': 'orange', 'पपीता': 'papaya', 'अनार': 'pomegranate', 'तरबूज': 'watermelon',
+  'टमाटर': 'tomato', 'प्याज': 'onion', 'प्याज़': 'onion', 'आलू': 'potato', 'लहसुन': 'garlic', 'अदरक': 'ginger', 'भिंडी': 'okra bhindi', 'बैंगन': 'brinjal', 'गोभी': 'cabbage cauliflower', 'पालक': 'spinach', 'नींबू': 'lemon', 'हरी मिर्च': 'green chilli', 'गाजर': 'carrot', 'खीरा': 'cucumber',
+  'साबुन': 'soap', 'शैम्पू': 'shampoo', 'टूथपेस्ट': 'toothpaste', 'डिटर्जेंट': 'detergent', 'दवा': 'medicine', 'दवाई': 'medicine', 'बुखार': 'fever paracetamol', 'सिरदर्द': 'headache', 'बल्ब': 'bulb', 'बैटरी': 'battery',
+  // Urdu
+  'چاول': 'rice', 'دودھ': 'milk', 'آٹا': 'atta', 'دال': 'dal', 'تیل': 'oil', 'چینی': 'sugar', 'نمک': 'salt', 'انڈے': 'eggs', 'ٹماٹر': 'tomato', 'پیاز': 'onion', 'آلو': 'potato', 'دوا': 'medicine', 'روٹی': 'bread',
+  // Tamil
+  'அரிசி': 'rice', 'பால்': 'milk', 'எண்ணெய்': 'oil', 'சர்க்கரை': 'sugar', 'உப்பு': 'salt', 'பருப்பு': 'dal', 'முட்டை': 'eggs', 'தக்காளி': 'tomato', 'வெங்காயம்': 'onion', 'உருளைக்கிழங்கு': 'potato', 'மருந்து': 'medicine', 'வாழைப்பழம்': 'banana',
+  // Kannada
+  'ಅಕ್ಕಿ': 'rice', 'ಹಾಲು': 'milk', 'ಎಣ್ಣೆ': 'oil', 'ಸಕ್ಕರೆ': 'sugar', 'ಉಪ್ಪು': 'salt', 'ಬೇಳೆ': 'dal', 'ಮೊಟ್ಟೆ': 'eggs', 'ಟೊಮೆಟೊ': 'tomato', 'ಈರುಳ್ಳಿ': 'onion', 'ಆಲೂಗಡ್ಡೆ': 'potato', 'ಔಷಧಿ': 'medicine', 'ಬಾಳೆಹಣ್ಣು': 'banana',
+})
+
+const TELUGU = /[؀-ۿऀ-ॿ஀-௿ఀ-೿]/ // any non-Latin Indian script
 export function norm(s) {
-  return String(s || '').toLowerCase().replace(/[^ఀ-౿a-z0-9]+/g, ' ').trim()
+  return String(s || '').toLowerCase().normalize('NFC').replace(/[^\u0600-\u06ff\u0900-\u097f\u0b80-\u0bff\u0c00-\u0cffa-z0-9]+/g, ' ').trim()
 }
 const ALIAS_KEYS = Object.keys(ALIASES).map((k) => [norm(k), ALIASES[k]]).sort((a, b) => b[0].length - a[0].length)
 
