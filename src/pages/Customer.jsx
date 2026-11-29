@@ -2,8 +2,8 @@ import { useState, useEffect, useMemo, useDeferredValue } from 'react'
 import {
   useStore, CATEGORIES, addToCart, cartTotals, placeOrder, setOrderStatus, updateUser,
   availablePromos, checkPromo, paymentsConfig, payOnline, fetchShopReviews, fetchOrderReview, submitReview, changeMyPassword,
-  money, timeAgo, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
-  fetchRiderPosition,
+  money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
+  fetchRiderPosition, createTicket, fetchMyTickets, ticketCode,
 } from '../store'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
@@ -871,6 +871,7 @@ function Profile({ user }) {
           {saved ? 'Saved ✓' : 'Save'}
         </button>
       </div>
+      <MyHelpRequests />
       <FxSettings />
       <ChangePassword />
       <DeleteMyAccount phone={user.phone} />
@@ -1014,33 +1015,153 @@ function QuickActions({ db, user, cart, t, goTab, scan }) {
     if (!added) return alert('Items from your last order are not available now.')
     goTab('cart')
   }
-  const help = `https://wa.me/${BUSINESS.phoneRaw}?text=${encodeURIComponent('Hi Mee Bazar, I need help with my order.')}`
+  const [chat, setChat] = useState(false)
   return (
     <div className="gm-quick">
       {last && <button onClick={reorder}><span>🔁</span>{t.reorder}</button>}
       <button onClick={scan}><span>📷</span>{t.scan}</button>
       <button onClick={() => goTab('orders')}><span>📦</span>{t.orders}</button>
-      <a href={help} target="_blank" rel="noreferrer"><span>💬</span>{t.help}</a>
+      <button onClick={() => setChat(true)}><span>💬</span>{t.help}</button>
+      {chat && <HelpChat onClose={() => setChat(false)} />}
     </div>
   )
 }
 
-// "Any problem with this order?" — numbers to call, during and after delivery.
-// The rider's number stays available for 24 hours after delivery.
+// Order help: during delivery the customer can call the rider and the shop;
+// everything else (and every problem after delivery) goes through the help
+// chat, so Mee Bazar gets a written ticket instead of phone calls.
 function OrderHelp({ o, shop, rider }) {
-  const deliveredAt = o.deliveredAt || o.history?.find((h) => h.status === 'delivered')?.at
-  const riderOk = rider?.phone && (ACTIVE.includes(o.status) || (o.status === 'delivered' && deliveredAt && Date.now() - deliveredAt < 24 * 3600 * 1000))
-  const wa = `https://wa.me/${BUSINESS.phoneRaw}?text=${encodeURIComponent(`Hi Mee Bazar, I need help with order #${o.code}.`)}`
+  const [chat, setChat] = useState(false)
+  const active = ACTIVE.includes(o.status)
+  const mail = `mailto:${BUSINESS.email}?subject=${encodeURIComponent(`Order #${o.code} – help`)}&body=${encodeURIComponent(`Order #${o.code}\nShop: ${shop?.name || ''}\n\nProblem:\n`)}`
   return (
     <div className="card order-help">
       <b>{o.status === 'delivered' ? 'Any problem with this order?' : 'Need help?'}</b>
-      <small className="muted">Missing item, wrong item, payment or delivery issue — call us.</small>
+      <small className="muted">{active ? 'Call the rider or shop for delivery questions. For other problems, chat with us.' : 'Missing item, wrong item, refund or anything else — chat with us. We reply here in the app.'}</small>
       <div className="help-grid">
-        {riderOk && <a className="btn" href={`tel:${rider.phone}`}>🛵 Call rider<small>{rider.name}</small></a>}
-        {shop?.phone && <a className="btn" href={`tel:${shop.phone}`}>🏪 Call shop<small>{shop.name}</small></a>}
-        <a className="btn" href={`tel:+${BUSINESS.phoneRaw}`}>📞 Mee Bazar<small>{BUSINESS.phone}</small></a>
-        <a className="btn" href={wa} target="_blank" rel="noreferrer">💬 WhatsApp<small>Support</small></a>
+        {active && rider?.phone && <a className="btn" href={`tel:${rider.phone}`}>🛵 Call rider<small>{rider.name}</small></a>}
+        {active && shop?.phone && <a className="btn" href={`tel:${shop.phone}`}>🏪 Call shop<small>{shop.name}</small></a>}
+        <button className="btn primary-soft" onClick={() => setChat(true)}>💬 Chat with us<small>Quick help</small></button>
+        <a className="btn" href={mail}>✉️ Email<small>{BUSINESS.email}</small></a>
       </div>
+      {chat && <HelpChat order={o} shop={shop} onClose={() => setChat(false)} />}
+    </div>
+  )
+}
+
+// ---------- Help chat (guided "robo" chat → support ticket) ----------
+const ORDER_TOPICS = [
+  ['missing', '📦 Item missing', 'ఐటమ్ రాలేదు'], ['wrong', '🔄 Wrong / damaged item', 'తప్పు / పాడైన ఐటమ్'],
+  ['payment', '💳 Payment / refund', 'పేమెంట్ / రీఫండ్'], ['late', '⏰ Late delivery', 'ఆలస్యం'],
+  ['rider', '🛵 Delivery partner', 'డెలివరీ పార్ట్నర్'], ['other', '✍️ Something else', 'ఇంకేదైనా'],
+]
+const GENERAL_TOPICS = [
+  ['account', '🔐 Login / account', 'లాగిన్ / అకౌంట్'], ['payment', '💳 Payment / refund', 'పేమెంట్ / రీఫండ్'],
+  ['shop', '🏪 Shop / product', 'షాపు / ప్రొడక్ట్'], ['app', '📱 App problem', 'యాప్ సమస్య'], ['other', '✍️ Something else', 'ఇంకేదైనా'],
+]
+
+export function HelpChat({ order = null, shop = null, onClose }) {
+  const { db, session } = useStore()
+  const me = db.users.find((u) => u.id === session.userId)
+  const topics = order ? ORDER_TOPICS : GENERAL_TOPICS
+  const [topic, setTopic] = useState(null)
+  const [picked, setPicked] = useState([])
+  const [text, setText] = useState('')
+  const [step, setStep] = useState('topic') // topic | items | details | done
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [ticket, setTicket] = useState(null)
+  const [old, setOld] = useState([])
+  useEffect(() => { fetchMyTickets().then((all) => setOld(order ? all.filter((x) => x.order_id === order.id) : all.slice(0, 3))) }, [order])
+
+  function chooseTopic(tp) {
+    setTopic(tp)
+    setStep(order && ['missing', 'wrong'].includes(tp[0]) ? 'items' : 'details')
+  }
+  async function send() {
+    if (busy) return
+    if (topic[0] === 'other' && !text.trim()) return setErr('Please tell us what happened')
+    setBusy(true); setErr('')
+    const lines = []
+    if (order) lines.push(`Order #${order.code} · ${shop?.name || ''} · ${STATUS_LABEL[order.status] || order.status}`)
+    if (picked.length) lines.push('Items: ' + picked.join(', '))
+    if (text.trim()) lines.push(text.trim())
+    const r = await createTicket({ orderId: order?.id, subject: topic[1].replace(/^\S+\s/, ''), body: lines.join('\n') || topic[1] })
+    setBusy(false)
+    if (r.error) return setErr(r.error)
+    setTicket(ticketCode(r.id)); setStep('done')
+  }
+  const mail = `mailto:${BUSINESS.email}?subject=${encodeURIComponent(order ? `Order #${order.code} – help` : 'Mee Bazar help')}`
+  return (
+    <div className="sheet-backdrop" onClick={onClose}>
+      <div className="sheet help-chat" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Help chat">
+        <button className="sheet-close" onClick={onClose} aria-label="Close">✕</button>
+        <h3>💬 Mee Bazar Help</h3>
+        <div className="chat">
+          {old.map((tk) => (
+            <div key={tk.id} className="chat-old">
+              <div className="bubble me">{tk.subject} <small>#{ticketCode(tk.id)} · {timeAgo(Date.parse(tk.created_at))}</small></div>
+              {tk.admin_reply
+                ? <div className="bubble bot">{tk.admin_reply} <small>{tk.status === 'resolved' ? '✅ Resolved' : 'Mee Bazar team'}</small></div>
+                : <div className="bubble bot muted-b">We have your request and will reply here soon.</div>}
+            </div>
+          ))}
+          <div className="bubble bot">Hi {me?.name?.split(' ')[0] || ''} 👋 {order ? `What went wrong with order #${order.code}?` : 'How can we help you?'}<small>ఏం సమస్య? కింద ఎంచుకోండి</small></div>
+          {step === 'topic' && (
+            <div className="chat-options">
+              {topics.map((tp) => <button key={tp[0]} onClick={() => chooseTopic(tp)}>{tp[1]}<small>{tp[2]}</small></button>)}
+            </div>
+          )}
+          {topic && <div className="bubble me">{topic[1]}</div>}
+          {step === 'items' && (
+            <>
+              <div className="bubble bot">Which items? Tick all that apply.</div>
+              <div className="chat-items">
+                {order.items.map((it) => (
+                  <label key={it.productId} className="check-row">
+                    <input type="checkbox" checked={picked.includes(it.name)} onChange={(e) => setPicked(e.target.checked ? [...picked, it.name] : picked.filter((x) => x !== it.name))} />
+                    {it.name} × {it.qty}
+                  </label>
+                ))}
+              </div>
+              <button className="btn primary block" disabled={!picked.length} onClick={() => setStep('details')}>Next</button>
+            </>
+          )}
+          {step === 'details' && (
+            <>
+              {picked.length > 0 && <div className="bubble me">{picked.join(', ')}</div>}
+              <div className="bubble bot">Anything else we should know? {topic[0] === 'other' ? '' : '(optional)'}</div>
+              <textarea rows={3} maxLength={1000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type here… Telugu or English" />
+              {err && <div className="error">{err}</div>}
+              <button className="btn primary block" disabled={busy} onClick={send}>{busy ? 'Sending…' : 'Send to Mee Bazar'}</button>
+            </>
+          )}
+          {step === 'done' && (
+            <div className="bubble bot">✅ Done! Your request <b>#{ticket}</b> is with our team. We will reply here — open Help again (or Profile → Help requests) to see the reply.<small>మీ సమస్య మా టీమ్‌కి చేరింది</small></div>
+          )}
+        </div>
+        <a className="help-mail" href={mail}>Prefer email? ✉️ {BUSINESS.email}</a>
+      </div>
+    </div>
+  )
+}
+
+function MyHelpRequests() {
+  const [list, setList] = useState(null)
+  const [chat, setChat] = useState(false)
+  useEffect(() => { fetchMyTickets().then(setList) }, [chat])
+  return (
+    <div className="card">
+      <div className="row"><h3>💬 Help requests</h3><button className="btn sm" onClick={() => setChat(true)}>New</button></div>
+      {list && !list.length && <small className="muted">No requests yet. Tap New if you need help.</small>}
+      {(list || []).map((tk) => (
+        <div key={tk.id} className="ticket-row">
+          <div className="row"><b>{tk.subject}</b><small className={'tk-' + tk.status}>{tk.status.replace('_', ' ')}</small></div>
+          <small className="muted">#{ticketCode(tk.id)} · {timeAgo(Date.parse(tk.created_at))}</small>
+          {tk.admin_reply && <p className="tk-reply">💬 {tk.admin_reply}</p>}
+        </div>
+      ))}
+      {chat && <HelpChat onClose={() => setChat(false)} />}
     </div>
   )
 }

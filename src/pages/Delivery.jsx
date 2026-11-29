@@ -4,8 +4,8 @@ import {
   money, timeAgo, distanceKm, STATUS_LABEL,
 } from '../store'
 import { BottomNav, StatusBadge, Stat } from './ui'
-import { ChangePassword, DeleteMyAccount, FxSettings } from './Customer'
-import { LegalLinks, BUSINESS } from './Legal'
+import { ChangePassword, DeleteMyAccount, FxSettings, HelpChat } from './Customer'
+import { LegalLinks } from './Legal'
 import { sfx } from '../fx'
 
 // Rider app (Mee Bazar Delivery): go online → see packed orders nearby →
@@ -190,6 +190,7 @@ function ActiveDelivery({ o, db, pos }) {
   const s = db.shops.find((x) => x.id === o.shopId)
   const c = db.users.find((u) => u.id === o.customerId)
   const atShop = ['accepted', 'packed'].includes(o.status)
+  const [help, setHelp] = useState(false)
   const receiverPhone = /Receiver:[^·]*?([6-9]\d{9})/.exec(o.note || '')?.[1]
   const step = async (status, msg) => {
     if (msg && !confirm(msg)) return
@@ -226,7 +227,8 @@ function ActiveDelivery({ o, db, pos }) {
           🎉 Mark delivered
         </button>
       )}
-      <small className="muted">{STATUS_LABEL[o.status]} · Problem? <a href={`tel:+${BUSINESS.phoneRaw}`}>📞 Mee Bazar support {BUSINESS.phone}</a></small>
+      <small className="muted">{STATUS_LABEL[o.status]} · Problem? <a onClick={() => setHelp(true)}>💬 Message Mee Bazar</a></small>
+      {help && <HelpChat order={o} shop={s} onClose={() => setHelp(false)} />}
     </div>
   )
 }

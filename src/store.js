@@ -834,3 +834,26 @@ export async function resetPasswordWithOtp({ idToken, role, password }) {
     return 'Network problem, please try again'
   }
 }
+
+// ---------- help chat (support tickets) ----------
+export const ticketCode = (id) => String(id || '').replace(/-/g, '').slice(0, 6).toUpperCase()
+export async function createTicket({ orderId, subject, body }) {
+  const { data, error } = await supabase.from('support_tickets')
+    .insert({ order_id: orderId || null, subject, body }).select('id').single()
+  return error ? { error: fail(error) } : { id: data.id }
+}
+export async function fetchMyTickets() {
+  if (!session.userId) return []
+  const { data, error } = await supabase.from('support_tickets').select('*').eq('user_id', session.userId).order('created_at', { ascending: false }).limit(50)
+  if (error) console.error(error)
+  return data || []
+}
+export async function fetchAllTickets() {
+  const { data, error } = await supabase.from('support_tickets').select('*').order('created_at', { ascending: false }).limit(300)
+  if (error) console.error(error)
+  return data || []
+}
+export async function replyTicket(id, { reply, status }) {
+  const { error } = await supabase.from('support_tickets').update({ admin_reply: reply || null, status }).eq('id', id)
+  return error ? fail(error) : null
+}
