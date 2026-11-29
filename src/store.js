@@ -136,8 +136,17 @@ async function fetchAllProducts() {
   return { data: all, error: null }
 }
 
+// A refresh that is already running may have started BEFORE the change the
+// caller just made (e.g. a new shop right after sign-up). So a caller that
+// arrives mid-refresh waits for it and then gets one more, fresh read.
+let again = null
+let patchCount = 0 // realtime patches applied; a refresh that overlaps one re-reads
 export async function refresh() {
-  if (loading) return loading
+  if (loading) {
+    if (!again) again = loading.catch(() => {}).then(() => { again = null; return refresh() })
+    return again
+  }
+  const patchesAtStart = patchCount
   loading = (async () => {
     const signedIn = !!session.userId
     const [cats, cfg, shops, products, orders, profiles, adm, partners] = await Promise.all([
@@ -175,6 +184,8 @@ export async function refresh() {
     emit()
   })()
   try { await loading } finally { loading = null }
+  // A live change landed while we were reading: our snapshot may have undone it.
+  if (patchCount !== patchesAtStart) scheduleRefresh()
 }
 
 // Real-time: when an order / shop / product changes anywhere, patch just that
@@ -261,6 +272,7 @@ async function applyChanges() {
     next.partners = [...ps.values()]
   }
   db = next
+  patchCount++
   emit()
 }
 function subscribe() {
