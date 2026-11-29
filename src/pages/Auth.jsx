@@ -81,7 +81,7 @@ export default function Auth() {
   return (
     <div className="auth">
       <div className={'auth-hero role-' + role}>
-        <div className="logo-big">{HERO[role][0]}</div>
+        {role === 'customer' ? <img className="logo-img-big" src="/logo.svg" alt="" /> : <div className="logo-big">{HERO[role][0]}</div>}
         <h1>{HERO[role][1]}</h1>
         <p>{HERO[role][2]}</p>
         {role === 'customer' && <div className="hero-cats">{CATEGORIES.map((c) => <span key={c.id} title={c.name}>{c.icon}</span>)}</div>}

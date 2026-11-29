@@ -312,7 +312,7 @@ function ShopPage({ db, cart, shopId, back }) {
       {shownGroups.map(([g, list, total]) => (
         <section key={g || 'all'}>
           {g && <h3 className="section-title">{g} <small className="muted">({total})</small></h3>}
-          <div className="products">
+          <div className="products grid-cards">
             {list.map((p) => (
               <div key={p.id} className={'product tap' + (p.inStock ? '' : ' oos')} onClick={() => setDetail(p)}>
                 {p.images[0] ? <img className="p-img" src={p.images[0]} alt="" loading="lazy" /> : <div className="p-emoji">{p.emoji || '📦'}</div>}

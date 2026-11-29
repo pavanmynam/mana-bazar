@@ -30,7 +30,7 @@ function MainApp() {
     )
   }
   if (!ready || (session.userId && !user)) {
-    return <div className="auth"><div className="auth-hero"><div className="logo-big">🛍️</div><h1>Mee Bazar</h1><p>Loading…</p></div></div>
+    return <div className="auth"><div className="auth-hero"><img className="logo-img-big" src="/logo.svg" alt="" /><h1>Mee Bazar</h1><p>Loading…</p></div></div>
   }
   if (!user) return <Auth />
   // Logged in but opened another role's link (e.g. admin opening /delivery on

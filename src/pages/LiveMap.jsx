@@ -55,7 +55,7 @@ export default function LiveMap({ shop, home, status, progress = 0, rider = null
         maxZoom: 19, attribution: '© OpenStreetMap',
       }).addTo(m)
       const a = [shop.lat, shop.lng], b = [home.lat, home.lng]
-      L.polyline([a, b], { color: '#ff5722', weight: 4, dashArray: '8 8', opacity: 0.8 }).addTo(m)
+      L.polyline([a, b], { color: '#3B2A8C', weight: 4, dashArray: '8 8', opacity: 0.8 }).addTo(m)
       L.marker(a, { icon: pin(L, shop.icon || '🏪', 'shop') }).addTo(m).bindTooltip(shop.name)
       L.marker(b, { icon: pin(L, '🏠', 'home') }).addTo(m).bindTooltip('Your location')
       m.fitBounds(L.latLngBounds([a, b]).pad(0.35))

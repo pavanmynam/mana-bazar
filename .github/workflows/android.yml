@@ -55,7 +55,7 @@ jobs:
           grep -E "versionCode|versionName" android/app/build.gradle
 
       - name: App icon and splash screen
-        run: npx capacitor-assets generate --android --iconBackgroundColor '#ff5722' --splashBackgroundColor '#ff5722'
+        run: npx capacitor-assets generate --android --iconBackgroundColor '#3B2A8C' --splashBackgroundColor '#3B2A8C'
 
       - name: Copy website into the app
         run: npx cap sync android

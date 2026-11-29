@@ -593,7 +593,7 @@ export async function payOnline(orderId) {
       const rz = new window.Razorpay({
         key: o.keyId, order_id: o.razorpayOrderId, amount: o.amount, currency: 'INR',
         name: 'Mee Bazar', description: `Order #${o.code}`,
-        prefill: { name: o.name, contact: o.phone }, theme: { color: '#ff5722' },
+        prefill: { name: o.name, contact: o.phone }, theme: { color: '#3B2A8C' },
         handler: async (resp) => {
           const v = await fetch(`${apiBase()}/api/razorpay-verify`, {
             method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderId, ...resp }),
