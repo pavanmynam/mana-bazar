@@ -75,10 +75,10 @@ function mapPartner(r) {
   }
 }
 
-function mapProfile(r, shops) {
+function mapProfile(r, shops) { // shops: Map ownerId -> shop id
   return {
     id: r.id, role: r.role, name: r.name || '', phone: r.phone, address: r.address, active: r.active, lat: r.lat, lng: r.lng,
-    shopId: shops.find((s) => s.ownerId === r.id)?.id,
+    shopId: shops.get(r.id),
   }
 }
 
@@ -116,15 +116,22 @@ function report(error) {
 
 // Load everything this user is allowed to see (RLS filters it on the server).
 let loading = null
-// Supabase returns at most 1000 rows per request, so read products page by page.
+// Supabase returns at most 1000 rows per request, so read products page by
+// page — several pages at the same time, so big catalogues load fast.
 async function fetchAllProducts() {
-  const PAGE = 1000
+  const PAGE = 1000, PARALLEL = 6
+  const { count, error: cErr } = await supabase.from('products').select('id', { count: 'estimated', head: true })
+  if (cErr) return { data: [], error: cErr }
+  const pages = Math.ceil((count || 0) / PAGE) + 1 // +1 in case the estimate is low
   const all = []
-  for (let from = 0; from < 50000; from += PAGE) {
-    const { data, error } = await supabase.from('products').select('*').order('id').range(from, from + PAGE - 1)
-    if (error) return { data: all, error }
-    all.push(...data)
-    if (data.length < PAGE) break
+  for (let start = 0; start < pages && start < 200; start += PARALLEL) {
+    const batch = []
+    for (let i = start; i < Math.min(start + PARALLEL, pages); i++) {
+      batch.push(supabase.from('products').select('*').order('id').range(i * PAGE, i * PAGE + PAGE - 1))
+    }
+    const res = await Promise.all(batch)
+    for (const r of res) { if (r.error) return { data: all, error: r.error }; all.push(...r.data) }
+    if (res[res.length - 1].data.length < PAGE) return { data: all, error: null }
   }
   return { data: all, error: null }
 }
@@ -151,11 +158,12 @@ export async function refresh() {
     // instead of wiping it (wiping the profile made logged-in users look
     // logged out until they reopened the app).
     const mappedShops = shops.error ? db.shops : (shops.data || []).map(mapShop)
+    const shopOwners = new Map(mappedShops.map((s) => [s.ownerId, s.id]))
     db = {
       shops: mappedShops,
       products: products.error ? db.products : (products.data || []).map(mapProduct),
       orders: orders.error ? db.orders : (orders.data || []).map(mapOrder),
-      users: profiles.error ? db.users : (profiles.data || []).map((p) => mapProfile(p, mappedShops)),
+      users: profiles.error ? db.users : (profiles.data || []).map((p) => mapProfile(p, shopOwners)),
       partners: partners.error ? db.partners : (partners.data || []).map(mapPartner),
       settings: cfg.error ? db.settings : cfg.data
         ? { deliveryFee: num(cfg.data.delivery_fee), freeDeliveryAbove: num(cfg.data.free_delivery_above), commission: num(cfg.data.commission_percent) }
@@ -169,20 +177,60 @@ export async function refresh() {
   try { await loading } finally { loading = null }
 }
 
-// Real-time: when orders / shops / products change anywhere, reload.
+// Real-time: when an order / shop / product changes anywhere, patch just that
+// one row in the cache. (Reloading the whole catalogue on every change made
+// every phone download all products again whenever any shop edited one item —
+// that is what makes apps hang once there are many shops.)
 let channel = null
 let refreshTimer = null
 function scheduleRefresh() {
   clearTimeout(refreshTimer)
   refreshTimer = setTimeout(refresh, 300)
 }
+const MAPPERS = { orders: mapOrder, shops: mapShop, products: mapProduct }
+let pending = [] // realtime changes waiting to be applied together
+let pendingTimer = null
+function queueChange(table, payload) {
+  pending.push([table, payload])
+  if (!pendingTimer) pendingTimer = setTimeout(applyChanges, 250)
+}
+function applyChanges() {
+  pendingTimer = null
+  const changes = pending
+  pending = []
+  if (!ready) return scheduleRefresh()
+  const next = { ...db }
+  for (const table of ['shops', 'products', 'orders']) {
+    const mine = changes.filter(([t]) => t === table)
+    if (!mine.length) continue
+    const byId = new Map(next[table].map((r) => [r.id, r]))
+    for (const [, p] of mine) {
+      if (p.eventType === 'DELETE') byId.delete(p.old?.id)
+      else if (p.new?.id) byId.set(p.new.id, MAPPERS[table](p.new))
+    }
+    let rows = [...byId.values()]
+    if (table === 'orders') rows = rows.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))
+    next[table] = rows
+  }
+  // users carry their shop's id, so a new/removed shop updates its owner too
+  if (changes.some(([t]) => t === 'shops')) {
+    const shopOf = new Map(next.shops.map((s) => [s.ownerId, s.id]))
+    next.users = next.users.map((u) => (u.shopId === shopOf.get(u.id) ? u : { ...u, shopId: shopOf.get(u.id) }))
+  }
+  db = next
+  emit()
+}
 function subscribe() {
   if (channel) supabase.removeChannel(channel)
   channel = supabase.channel('mana-bazar-live')
   for (const table of ['orders', 'shops', 'products']) {
-    channel.on('postgres_changes', { event: '*', schema: 'public', table }, scheduleRefresh)
+    channel.on('postgres_changes', { event: '*', schema: 'public', table }, (payload) => queueChange(table, payload))
   }
-  channel.subscribe()
+  let first = true
+  channel.subscribe((status) => {
+    // Reconnected after a dropped connection: we may have missed changes, reload once.
+    if (status === 'SUBSCRIBED') { if (!first && ready) scheduleRefresh(); first = false }
+  })
 }
 
 if (typeof window !== 'undefined') {
@@ -198,7 +246,11 @@ if (typeof window !== 'undefined') {
     }
   })
   // Phones often sleep the tab; reload fresh data when the user comes back.
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleRefresh() })
+  let hiddenAt = 0
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hiddenAt = Date.now(); return }
+    if (Date.now() - hiddenAt > 60 * 1000) scheduleRefresh() // only after a real break
+  })
   window.addEventListener('online', scheduleRefresh)
 }
 

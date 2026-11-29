@@ -5,7 +5,7 @@ import {
   money, timeAgo, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
   fetchRiderPosition,
 } from '../store'
-import { StatusBadge, Tracker, BottomNav } from './ui'
+import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
 import { useDeliveryLocation, LocationSheet, useNow, gpsFix, reverseGeocode, saveLocation } from '../location'
 import Scanner from './Scanner'
@@ -247,8 +247,9 @@ function ShopPage({ db, cart, shopId, back }) {
   const [q, setQ] = useState('')
   const [type, setType] = useState('')
   const [detail, setDetail] = useState(null)
+  const [limit, sentinel, more] = useShowMore(40, `${shopId}|${type}|${q}`)
+  const all = useMemo(() => db.products.filter((p) => p.shopId === shopId), [db.products, shopId])
   if (!shop) return <><button className="back" onClick={back}>← Back</button><div className="empty">Shop not found</div></>
-  const all = db.products.filter((p) => p.shopId === shopId)
   const types = [...new Set(all.map((p) => p.type).filter(Boolean))]
   const query = q.trim().toLowerCase()
   const products = all.filter((p) => (!type || p.type === type) &&
@@ -259,6 +260,15 @@ function ShopPage({ db, cart, shopId, back }) {
   const groups = types.length && !type && !query
     ? [...types.map((t) => [t, products.filter((p) => p.type === t)]), ['Other', products.filter((p) => !p.type)]].filter(([, l]) => l.length)
     : [['', products]]
+  // Draw only `limit` products in total (more load while scrolling).
+  let budget = limit
+  const shownGroups = []
+  for (const [g, l] of groups) {
+    if (budget <= 0) break
+    shownGroups.push([g, l.slice(0, budget), l.length])
+    budget -= l.length
+  }
+  const shownCount = Math.min(limit, products.length)
 
   const addControls = (p) => {
     const n = qty(p.id)
@@ -299,9 +309,9 @@ function ShopPage({ db, cart, shopId, back }) {
         </div>
       )}
       {products.length === 0 && <div className="empty">No products found</div>}
-      {groups.map(([g, list]) => (
+      {shownGroups.map(([g, list, total]) => (
         <section key={g || 'all'}>
-          {g && <h3 className="section-title">{g} <small className="muted">({list.length})</small></h3>}
+          {g && <h3 className="section-title">{g} <small className="muted">({total})</small></h3>}
           <div className="products">
             {list.map((p) => (
               <div key={p.id} className={'product tap' + (p.inStock ? '' : ' oos')} onClick={() => setDetail(p)}>
@@ -321,6 +331,7 @@ function ShopPage({ db, cart, shopId, back }) {
           </div>
         </section>
       ))}
+      <ShowMore shown={shownCount} total={products.length} sentinel={sentinel} more={more} />
       {detail && <ProductDetail p={db.products.find((x) => x.id === detail.id) || detail} controls={addControls} onClose={() => setDetail(null)} />}
       <ShopReviews shopId={shopId} count={shop.ratingCount} />
       {cart?.shopId === shopId && <div style={{ height: 60 }} />}
