@@ -398,6 +398,10 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   const [address, setAddress] = useState(user.address || '')
   const [payment, setPayment] = useState('COD')
   const [note, setNote] = useState('')
+  const [where, setWhere] = useState('mine') // 'mine' = my saved address, 'other' = deliver somewhere else
+  const [receiver, setReceiver] = useState({ name: '', phone: '' })
+  const [saveAddr, setSaveAddr] = useState(true)
+  const [locOpen, setLocOpen] = useState(false)
   const [upiConfirmed, setUpiConfirmed] = useState(false)
   const [placing, setPlacing] = useState(false)
   const [promo, setPromo] = useState(null) // { code, discount, description }
@@ -421,8 +425,12 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
     if (!shop.open) return alert('Shop is closed now')
     if (payment === 'UPI' && !upiConfirmed) return alert("Please confirm you've completed the UPI payment first")
     setPlacing(true)
-    if (!user.address) updateUser(user.id, { address })
-    const res = await placeOrder({ address, payment, note, promoCode: promo?.code, lat: dloc?.lat ?? user.lat, lng: dloc?.lng ?? user.lng })
+    if (where === 'other' && receiver.phone && !/^[6-9]\d{9}$/.test(receiver.phone.trim())) return alert("Please enter the receiver's 10-digit mobile number")
+    if (where === 'mine' && (saveAddr || !user.address) && address.trim() !== (user.address || '')) updateUser(user.id, { address: address.trim() })
+    const who = where === 'other' && (receiver.name.trim() || receiver.phone.trim())
+      ? `Receiver: ${[receiver.name.trim(), receiver.phone.trim()].filter(Boolean).join(' ')}` : ''
+    const fullNote = [note.trim(), who].filter(Boolean).join(' · ')
+    const res = await placeOrder({ address: address.trim(), payment, note: fullNote, promoCode: promo?.code, lat: dloc?.lat ?? user.lat, lng: dloc?.lng ?? user.lng })
     setPlacing(false)
     if (res.error) {
       if (/promo/i.test(res.error)) setPromo(null)
@@ -453,8 +461,32 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
         })}
       </div>
       <div className="card">
-        <label>Delivery Address<textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} /></label>
-        <label>Note for shop (optional)<input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. less spicy, call before delivery" /></label>
+        <div className="deliver-box">
+          <span className="loc-pin">📍</span>
+          <span className="loc-text"><small>Delivering to</small><b>{dloc?.label || 'Set delivery location'}</b></span>
+          <button type="button" className="btn sm" onClick={() => setLocOpen(true)}>Change</button>
+        </div>
+        {locOpen && <LocationSheet userId={where === 'mine' ? user.id : null} onClose={() => setLocOpen(false)} />}
+        <div className="chips addr-choice">
+          <button type="button" className={where === 'mine' ? 'active' : ''} onClick={() => { setWhere('mine'); setAddress(user.address || ''); if (user.lat != null) saveLocation({ lat: user.lat, lng: user.lng, label: 'My address', source: 'profile' }, null) }}>🏠 My address</button>
+          <button type="button" className={where === 'other' ? 'active' : ''} onClick={() => { setWhere('other'); setAddress(''); setLocOpen(true) }}>📍 Different address</button>
+        </div>
+        <label>{where === 'other' ? 'Full address for this order' : 'Delivery Address'}
+          <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="House / flat no., street, area, landmark" />
+        </label>
+        {where === 'mine' && user.address && address.trim() !== user.address && (
+          <label className="check-row"><input type="checkbox" checked={saveAddr} onChange={(e) => setSaveAddr(e.target.checked)} /> Save this as my address</label>
+        )}
+        {where === 'other' && (
+          <div className="grid2">
+            <label>Receiver name (optional)<input value={receiver.name} onChange={(e) => setReceiver({ ...receiver, name: e.target.value })} placeholder="e.g. Amma" /></label>
+            <label>Receiver mobile (optional)<input value={receiver.phone} onChange={(e) => setReceiver({ ...receiver, phone: e.target.value })} inputMode="numeric" maxLength={10} placeholder="10-digit mobile" /></label>
+          </div>
+        )}
+        <label>Note for shop &amp; delivery partner (optional)
+          <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="e.g. call before coming, near temple, 2nd floor, less spicy" />
+        </label>
+        <small className="muted">The delivery partner sees this note and the address.</small>
         <div className="pay">
           {[['COD', '💵 Cash on Delivery'], ...(online ? [['RAZORPAY', '💳 Pay online (UPI / Card / Netbanking)']] : []), ['UPI', '📱 Pay shop directly by UPI']].map(([v, l]) => (
             <label key={v} className={'radio' + (payment === v ? ' active' : '')}>
@@ -691,6 +723,7 @@ function TrackOrder({ db, id, back }) {
         <p className="muted">📍 {o.address}</p>
         {o.note && <p className="muted">📝 {o.note}</p>}
       </div>
+      <OrderHelp o={o} shop={shop} rider={riderUser} />
       {o.status === 'delivered' && <ReviewBox order={o} shop={shop} />}
       {o.status === 'placed' && (
         <button className="btn danger block" onClick={() => confirm('Cancel this order?') && setOrderStatus(o.id, 'cancelled')}>Cancel Order</button>
@@ -988,6 +1021,26 @@ function QuickActions({ db, user, cart, t, goTab, scan }) {
       <button onClick={scan}><span>📷</span>{t.scan}</button>
       <button onClick={() => goTab('orders')}><span>📦</span>{t.orders}</button>
       <a href={help} target="_blank" rel="noreferrer"><span>💬</span>{t.help}</a>
+    </div>
+  )
+}
+
+// "Any problem with this order?" — numbers to call, during and after delivery.
+// The rider's number stays available for 24 hours after delivery.
+function OrderHelp({ o, shop, rider }) {
+  const deliveredAt = o.deliveredAt || o.history?.find((h) => h.status === 'delivered')?.at
+  const riderOk = rider?.phone && (ACTIVE.includes(o.status) || (o.status === 'delivered' && deliveredAt && Date.now() - deliveredAt < 24 * 3600 * 1000))
+  const wa = `https://wa.me/${BUSINESS.phoneRaw}?text=${encodeURIComponent(`Hi Mee Bazar, I need help with order #${o.code}.`)}`
+  return (
+    <div className="card order-help">
+      <b>{o.status === 'delivered' ? 'Any problem with this order?' : 'Need help?'}</b>
+      <small className="muted">Missing item, wrong item, payment or delivery issue — call us.</small>
+      <div className="help-grid">
+        {riderOk && <a className="btn" href={`tel:${rider.phone}`}>🛵 Call rider<small>{rider.name}</small></a>}
+        {shop?.phone && <a className="btn" href={`tel:${shop.phone}`}>🏪 Call shop<small>{shop.name}</small></a>}
+        <a className="btn" href={`tel:+${BUSINESS.phoneRaw}`}>📞 Mee Bazar<small>{BUSINESS.phone}</small></a>
+        <a className="btn" href={wa} target="_blank" rel="noreferrer">💬 WhatsApp<small>Support</small></a>
+      </div>
     </div>
   )
 }
