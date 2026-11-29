@@ -12,7 +12,7 @@ import Scanner from './Scanner'
 import { sfx, fxPrefs, setFxPref } from '../fx'
 import { buildIndex, searchProducts, shopMatches, parseQuery } from '../search'
 import { VOICE_LANGS, savedVoiceLang, saveVoiceLang, voiceSupported, listen, cleanSpoken } from '../voice'
-import { LegalLinks, deletionRequestLinks } from './Legal'
+import { LegalLinks, deletionRequestLinks, BUSINESS } from './Legal'
 
 // A shop QR poster opens the site as /?shop=<id>.
 function shopFromUrl() {
@@ -31,6 +31,8 @@ export default function Customer({ user }) {
   const [cat, setCat] = useState(null)
   const [q, setQ] = useState('')
   const [trackId, setTrackId] = useState(null)
+  const [lang, setLangState] = useState(() => { try { return localStorage.getItem('mb_lang') || 'en' } catch { return 'en' } })
+  const setLang = (l) => { setLangState(l); try { localStorage.setItem('mb_lang', l) } catch { /* ignore */ } }
 
   useEffect(() => { window.scrollTo(0, 0) }, [tab, shopId, trackId])
   // Tidy the ?shop= link out of the address bar once it has been used.
@@ -44,7 +46,8 @@ export default function Customer({ user }) {
   let body
   if (shopId) body = <ShopPage db={db} cart={session.cart} shopId={shopId} back={() => setShopId(null)} />
   else if (trackId) body = <TrackOrder db={db} id={trackId} back={() => setTrackId(null)} />
-  else if (tab === 'home') body = <Home db={db} user={user} cart={session.cart} cat={cat} setCat={setCat} q={q} setQ={setQ} openShop={setShopId} />
+  else if (tab === 'home') body = <Home db={db} user={user} cart={session.cart} cat={cat} setCat={setCat} q={q} setQ={setQ} openShop={setShopId}
+    lang={lang} setLang={setLang} openTrack={setTrackId} goTab={go} />
   else if (tab === 'cart') body = <Cart db={db} user={user} cart={session.cart} openShop={setShopId} onPlaced={(id) => { setTab('orders'); setTrackId(id) }} />
   else if (tab === 'orders') body = <MyOrders db={db} user={user} open={setTrackId} />
   else body = <Profile user={user} />
@@ -54,7 +57,8 @@ export default function Customer({ user }) {
       <main className="page">{body}</main>
       {cartCount > 0 && tab !== 'cart' && (
         <button className="cart-bar" onClick={() => go('cart')}>
-          <span>{cartCount} item{cartCount > 1 ? 's' : ''} · {money(cartTotals(session.cart, db.settings).itemTotal)}</span>
+          <span>{cartCount} item{cartCount > 1 ? 's' : ''} · {money(cartTotals(session.cart, db.settings).itemTotal)}
+            {(() => { const sv = cartSavings(session.cart, db.products); return sv > 0 ? <small className="cart-save">You save {money(sv)}</small> : null })()}</span>
           <b>View Cart →</b>
         </button>
       )}
@@ -65,7 +69,8 @@ export default function Customer({ user }) {
   )
 }
 
-function Home({ db, user, cart, cat, setCat, q, setQ, openShop }) {
+function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', setLang = () => {}, openTrack = () => {}, goTab = () => {} }) {
+  const t = HOME_TEXT[lang] || HOME_TEXT.en
   const loc = useDeliveryLocation()
   const here = loc || (user.lat != null ? { lat: user.lat, lng: user.lng, label: 'Saved location' } : null)
   const [locOpen, setLocOpen] = useState(false)
@@ -121,14 +126,30 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop }) {
 
   return (
     <>
-      <button className="deliver-to" onClick={() => setLocOpen(true)}>
-        <span className="loc-pin">📍</span>
-        <span className="loc-text">
-          <small>Deliver to</small>
-          <b>{locBusy ? 'Finding your location…' : here ? here.label : 'Set your location'}</b>
-        </span>
-        <span className="loc-change">{here ? 'Change' : 'Set'} ▾</span>
-      </button>
+      <div className="gm-hero">
+        <div className="gm-top">
+          <button className="deliver-to" onClick={() => setLocOpen(true)}>
+            <span className="loc-pin">📍</span>
+            <span className="loc-text">
+              <small>{t.deliver}</small>
+              <b>{locBusy ? 'Finding your location…' : here ? here.label : t.setLoc}</b>
+            </span>
+            <span className="loc-change">{here ? 'Change' : 'Set'} ▾</span>
+          </button>
+          <div className="lang-toggle" role="group" aria-label="Language">
+            <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
+            <button className={lang === 'te' ? 'on' : ''} onClick={() => setLang('te')}>తె</button>
+          </div>
+        </div>
+        <h2 className="gm-greet">{t.greet}</h2>
+        <div className="search">
+          <span>🔍</span>
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} />
+          {q && <button onClick={() => setQ('')}>✕</button>}
+          {voiceSupported() && <button onClick={() => setVoice(true)} aria-label="Voice search" title="Voice search">🎤</button>}
+          <button onClick={() => setScanning(true)} aria-label="Scan barcode or shop QR" title="Scan barcode or shop QR">📷</button>
+        </div>
+      </div>
       {!here && (
         <div className="warn loc-ask">
           <span>Set your delivery location to see the nearest shops first.</span>
@@ -136,13 +157,8 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop }) {
         </div>
       )}
       {locOpen && <LocationSheet userId={user.id} onClose={() => setLocOpen(false)} />}
-      <div className="search">
-        <span>🔍</span>
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search rice, బియ్యం, pappu, medicines, shop name…" />
-        {q && <button onClick={() => setQ('')}>✕</button>}
-        {voiceSupported() && <button onClick={() => setVoice(true)} aria-label="Voice search" title="Voice search">🎤</button>}
-        <button onClick={() => setScanning(true)} aria-label="Scan barcode or shop QR" title="Scan barcode or shop QR">📷</button>
-      </div>
+      {!query && <LiveOrderCard db={db} user={user} t={t} openTrack={openTrack} />}
+      {!query && !cat && <QuickActions db={db} user={user} cart={cart} t={t} goTab={goTab} scan={() => setScanning(true)} />}
       {scanning && <Scanner title="Scan product barcode or shop QR" onResult={onScan} onClose={() => setScanning(false)} />}
       {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
 
@@ -156,7 +172,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop }) {
         </div>
       )}
 
-      <h3 className="section-title">Shop by Category</h3>
+      <h3 className="section-title">{t.cats}</h3>
       <div className="cats">
         {CATEGORIES.map((c) => (
           <button key={c.id} className={'cat' + (cat === c.id ? ' active' : '')} style={{ background: c.color }} onClick={() => setCat(cat === c.id ? null : c.id)}>
@@ -190,7 +206,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop }) {
       })()}
 
       <h3 className="section-title">
-        {cat ? CATEGORIES.find((c) => c.id === cat).name + ' near you' : query ? `Shops for "${q}"` : 'All shops near you'}
+        {cat ? CATEGORIES.find((c) => c.id === cat).name + ' near you' : query ? `Shops for "${q}"` : t.shops}
         <small> · {list.length}</small>
       </h3>
       {list.length === 0 && <div className="empty">No shops found 😕</div>}
@@ -206,6 +222,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop }) {
                 <b>{s.name}</b>
                 <small>{c?.name} · {s.address}</small>
                 <div className="meta">
+                  {s.open && <span className="open-dot">{t.open}</span>}
                   <span className="rating">★ {s.rating}</span>
                   {s.km != null && <span>📍 {s.km < 1 ? Math.round(s.km * 1000) + ' m' : s.km.toFixed(1) + ' km'}</span>}
                   <span>🕒 by {slotLabel(etaWindow.max)}</span>
@@ -896,6 +913,81 @@ function VoiceSheet({ onClose, onResult, pick }) {
         <small className="muted" style={{ display: 'block', textAlign: 'center' }}>{hint}</small>
         <button className="btn ghost block" style={{ marginTop: 12 }} onClick={onClose}>Cancel</button>
       </div>
+    </div>
+  )
+}
+
+const HOME_TEXT = {
+  en: {
+    deliver: 'Deliver to', setLoc: 'Set your location', greet: 'Namaste! What do you need today?',
+    search: 'Search rice, బియ్యం, pappu, medicines, shop name…', cats: 'Shop by Category', shops: 'Shops on your street', open: 'Open',
+    reorder: 'Reorder', scan: 'Scan', orders: 'My orders', help: 'Help', live: 'Your order', mins: 'min',
+  },
+  te: {
+    deliver: 'డెలివరీ', setLoc: 'మీ లొకేషన్ పెట్టండి', greet: 'నమస్తే! ఈరోజు ఏం కావాలి?',
+    search: 'బియ్యం, పాలు, మందులు, షాపు పేరు వెతకండి…', cats: 'విభాగాలు', shops: 'మీ దగ్గర షాపులు', open: 'తెరిచి ఉంది',
+    reorder: 'మళ్ళీ ఆర్డర్', scan: 'స్కాన్', orders: 'నా ఆర్డర్లు', help: 'సహాయం', live: 'మీ ఆర్డర్', mins: 'నిమి',
+  },
+}
+
+// Money saved vs MRP for what is in the cart (MRP read from the live catalogue).
+function cartSavings(cart, products) {
+  if (!cart) return 0
+  const byId = new Map(products.map((p) => [p.id, p]))
+  return cart.items.reduce((s, x) => { const p = byId.get(x.productId); return s + (p && p.mrp > x.price ? (p.mrp - x.price) * x.qty : 0) }, 0)
+}
+
+const STATUS_PCT = { placed: 12, accepted: 32, packed: 52, picked_up: 72, out_for_delivery: 88 }
+
+// Home: the customer's running order, from the real order data (status +
+// the same ETA the tracking page shows). Tap to open live tracking.
+function LiveOrderCard({ db, user, t, openTrack }) {
+  const now = useNow(30000)
+  const o = db.orders.find((x) => x.customerId === user.id && ACTIVE.includes(x.status))
+  if (!o) return null
+  const shop = db.shops.find((s) => s.id === o.shopId)
+  const left = Math.round((orderEta(o, shop).due - now) / 60000)
+  const pct = STATUS_PCT[o.status] || 10
+  return (
+    <button className="gm-live" onClick={() => openTrack(o.id)}>
+      <div className="row">
+        <span className="gm-live-title"><i className="pulse-dot" />{t.live} · #{o.code}</span>
+        <b className="gm-live-eta">{left > 0 ? `${left} ${t.mins}` : 'Arriving'}</b>
+      </div>
+      <div className="gm-track"><i style={{ width: pct + '%' }} /><span style={{ left: `calc(${pct}% - 14px)` }}>🛵</span></div>
+      <small>{STEP_TEXT[o.status]} · {shop?.name}</small>
+    </button>
+  )
+}
+
+function QuickActions({ db, user, cart, t, goTab, scan }) {
+  const last = db.orders.find((o) => o.customerId === user.id && o.status === 'delivered')
+  function reorder() {
+    const byId = new Map(db.products.map((p) => [p.id, p]))
+    const shop = db.shops.find((s) => s.id === last.shopId)
+    if (!shop?.open) return alert(`${shop?.name || 'This shop'} is closed right now.`)
+    if (cart?.items.length && cart.shopId !== last.shopId) {
+      if (!confirm('Your cart has items from another shop. Clear it and reorder?')) return
+      addToCart({ shopId: last.shopId }, 0) // empties the cart without asking again
+    }
+    let added = 0
+    for (const it of last.items) {
+      const p = byId.get(it.productId)
+      if (!p || !p.inStock) continue
+      addToCart(p, 1)
+      if (it.qty > 1) addToCart(p, it.qty - 1)
+      added++
+    }
+    if (!added) return alert('Items from your last order are not available now.')
+    goTab('cart')
+  }
+  const help = `https://wa.me/${BUSINESS.phoneRaw}?text=${encodeURIComponent('Hi Mee Bazar, I need help with my order.')}`
+  return (
+    <div className="gm-quick">
+      {last && <button onClick={reorder}><span>🔁</span>{t.reorder}</button>}
+      <button onClick={scan}><span>📷</span>{t.scan}</button>
+      <button onClick={() => goTab('orders')}><span>📦</span>{t.orders}</button>
+      <a href={help} target="_blank" rel="noreferrer"><span>💬</span>{t.help}</a>
     </div>
   )
 }
