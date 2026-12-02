@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from 'react'
-import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode } from '../store'
+import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
 import { StatusBadge, BottomNav, Stat } from './ui'
 
@@ -18,9 +18,10 @@ export default function Admin() {
         {tab === 'riders' && <Riders db={db} />}
         {tab === 'help' && <HelpDesk db={db} />}
         {tab === 'settings' && <Settings db={db} />}
+        {tab === 'agent' && <Agent />}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
-        ['dashboard', '📊', 'Dashboard'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['settings', '⚙️', 'Settings'],
+        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['settings', '⚙️', 'Settings'],
       ]} />
     </>
   )
@@ -343,6 +344,95 @@ function HelpDesk({ db }) {
           </div>
         )
       })}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- AI agent
+const AGENT_KEY = 'meebazar-agent-chat'
+const AGENT_IDEAS = [
+  'ఈ రోజు ఎన్ని orders వచ్చాయి? ఏమైనా stuck అయ్యాయా?',
+  'Approval కోసం wait చేస్తున్న shops చూపించు',
+  'Mahesh kirana owner products upload cheyyalekapotunnadu, enduku?',
+  'Open help requests కి reply draft చెయ్యి',
+]
+const TOOL_LABEL = {
+  set_shop_status: 'Shop status', update_shop: 'Shop settings', update_product: 'Product', change_shop_prices: 'Prices (bulk)',
+  add_products: 'Add products', set_order_status: 'Order status', set_rider_approval: 'Rider approval', set_user_active: 'User block/unblock',
+  reply_ticket: 'Help reply', update_settings: 'Platform settings',
+}
+
+// Text the admin should see from one message (skips thinking and tool plumbing).
+function agentText(m) {
+  if (typeof m.content === 'string') return m.content
+  return (m.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim()
+}
+
+function Agent() {
+  const [messages, setMessages] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem(AGENT_KEY)) || [] } catch { return [] }
+  })
+  // Changes waiting for Approve/Cancel = write tool calls in the last agent turn.
+  // Worked out from the chat itself, so it survives a page reload or a failed request.
+  const last = messages[messages.length - 1]
+  const pending = last?.role === 'assistant' && Array.isArray(last.content)
+    ? last.content.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: b.input }))
+    : []
+  const waiting = pending.length > 0
+  const [input, setInput] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => { try { sessionStorage.setItem(AGENT_KEY, JSON.stringify(messages)) } catch { /* storage full or blocked */ } }, [messages])
+
+  async function run(next, decision) {
+    setBusy(true); setErr('')
+    const out = await askAgent(next, decision)
+    setBusy(false)
+    if (out.error) { setErr(out.error); return }
+    setMessages(out.messages)
+  }
+  function send(text) {
+    const t = (text ?? input).trim()
+    if (!t || busy || waiting) return
+    setInput('')
+    const next = [...messages, { role: 'user', content: t }]
+    setMessages(next)
+    run(next)
+  }
+  function reset() { setMessages([]); setErr('') }
+
+  const shown = messages
+    .map((m, i) => ({ i, role: m.role, text: agentText(m) }))
+    .filter((m) => m.text)
+
+  return (
+    <>
+      <div className="row"><h2 className="page-title">🤖 Mee Bazar Agent</h2>{messages.length > 0 && <button className="btn sm ghost" onClick={reset}>New chat</button>}</div>
+      <small className="muted">Telugu / English lo adugu. Shops, products, orders, riders, help requests anni chusi pani chestundi. Data maarche pani <b>nuvvu Approve</b> chesthe ne jarugutundi.</small>
+      <div className="agent-chat">
+        {shown.length === 0 && (
+          <div className="agent-ideas">
+            {AGENT_IDEAS.map((q) => <button key={q} className="chip" onClick={() => send(q)}>{q}</button>)}
+          </div>
+        )}
+        {shown.map((m) => <div key={m.i} className={'agent-msg ' + m.role}>{m.text}</div>)}
+        {busy && <div className="agent-msg assistant muted">Thinking…</div>}
+        {waiting && !busy && (
+          <div className="card agent-approve">
+            <b>Approve these changes?</b>
+            <ul>{pending.map((p) => <li key={p.id}><b>{TOOL_LABEL[p.name] || p.name}</b>: <code>{JSON.stringify(p.input)}</code></li>)}</ul>
+            <div className="actions">
+              <button className="btn ghost" disabled={busy} onClick={() => run(messages, 'reject')}>Cancel</button>
+              <button className="btn primary" disabled={busy} onClick={() => run(messages, 'approve')}>✅ Approve</button>
+            </div>
+          </div>
+        )}
+        {err && <div className="error">{err}</div>}
+      </div>
+      <form className="agent-input" onSubmit={(e) => { e.preventDefault(); send() }}>
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={waiting ? 'Approve or cancel first' : 'Ask the agent…'} disabled={busy || waiting} />
+        <button className="btn primary" disabled={busy || waiting || !input.trim()}>Send</button>
+      </form>
     </>
   )
 }

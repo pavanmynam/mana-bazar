@@ -631,6 +631,25 @@ function loadCheckout() {
   return checkoutScript
 }
 
+// Admin AI agent: sends the conversation, gets it back with the agent's turn.
+// decision: 'approve' | 'reject' answers changes the agent is waiting on.
+export async function askAgent(messages, decision) {
+  try {
+    const { data } = await supabase.auth.getSession()
+    const r = await fetch(`${apiBase()}/api/agent`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${data.session?.access_token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messages, decision }),
+    })
+    const out = await r.json().catch(() => ({}))
+    if (!r.ok) return { error: out.error || `Agent error (${r.status})` }
+    if (decision === 'approve') refresh()
+    return out
+  } catch {
+    return { error: 'Network problem, please try again' }
+  }
+}
+
 // Opens Razorpay checkout for an unpaid order.
 // Resolves { ok } | { cancelled } | { error }.
 export async function payOnline(orderId) {
