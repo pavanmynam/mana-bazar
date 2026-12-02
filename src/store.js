@@ -136,6 +136,77 @@ async function fetchAllProducts() {
   return { data: all, error: null }
 }
 
+// ---------- private shop KYC details ----------
+// Shops are read with these columns only. The owner's legal name, licence
+// numbers and KYC documents are private: only the shop's owner and admin get
+// them, through the shop_private() database function.
+export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, ' +
+  'is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km, rating_avg, rating_count, ' +
+  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice'
+async function withShopPrivate(rows, role) {
+  if (!session.userId || !rows?.length || (role !== 'owner' && role !== 'admin')) return rows
+  const ids = (role === 'admin' ? rows : rows.filter((r) => r.owner_id === session.userId)).map((r) => r.id)
+  if (!ids.length) return rows
+  let { data, error } = await supabase.rpc('shop_private', { shop_ids: ids })
+  // Database not updated yet (no shop_private function): read the full rows as before.
+  if (error) ({ data, error } = await supabase.from('shops').select('*').in('id', ids))
+  if (error) { console.error(error); return rows }
+  const byId = new Map((data || []).map((p) => [p.id, p]))
+  return rows.map((r) => (byId.has(r.id) ? { ...r, ...byId.get(r.id) } : r))
+}
+
+// ---------- public catalogue through Vercel's CDN cache (/api/catalog) ----------
+// Works like Next.js ISR for this Vite app: customers and visitors read the
+// shop/product list from a copy cached at the edge for 60 seconds instead of
+// every phone downloading the whole catalogue from Supabase.
+const ROLE_KEY = 'meebazar_role_v1'
+let myRole = (() => { try { return localStorage.getItem(ROLE_KEY) } catch { return null } })()
+function rememberRole(role) {
+  if (role === myRole) return
+  myRole = role
+  try { if (role) localStorage.setItem(ROLE_KEY, role); else localStorage.removeItem(ROLE_KEY) } catch { /* ignore */ }
+}
+
+async function fetchCatalog() {
+  const get = async (q) => {
+    const r = await fetch(`${apiBase()}/api/catalog${q}`)
+    if (!r.ok) throw new Error('catalog ' + r.status)
+    return r.json()
+  }
+  const meta = await get('')
+  if (!Array.isArray(meta.shops)) throw new Error('catalog: bad answer')
+  const PARALLEL = 6
+  const pages = Math.ceil((meta.productCount || 0) / meta.pageSize) + 1 // +1 in case the estimate is low
+  const byId = new Map()
+  let oldest = meta.at
+  for (let start = 0; start < pages && start < 200; start += PARALLEL) {
+    const batch = []
+    for (let i = start; i < Math.min(start + PARALLEL, pages); i++) batch.push(get(`?page=${i}`))
+    const res = await Promise.all(batch)
+    for (const r of res) { for (const p of r.products) byId.set(p.id, p); oldest = Math.min(oldest, r.at) }
+    if (res[res.length - 1].products.length < meta.pageSize) break
+  }
+  return { ...meta, products: [...byId.values()], at: oldest }
+}
+
+// Live (realtime) changes from the last 15 minutes, so an older cached copy
+// never undoes them — e.g. a product that just went out of stock.
+const recent = { shops: new Map(), products: new Map() } // id -> { at, row | null (deleted) }
+function notePatch(table, id, row) {
+  if (recent[table]) recent[table].set(id, { at: Date.now(), row })
+}
+function withRecentPatches(table, rows, snapshotAt) {
+  const patches = recent[table]
+  if (!patches.size) return rows
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  for (const [id, p] of patches) {
+    if (Date.now() - p.at > 15 * 60 * 1000) { patches.delete(id); continue }
+    if (p.at < snapshotAt - 5000) continue // the cached copy is newer than this change
+    if (p.row) byId.set(id, p.row); else byId.delete(id)
+  }
+  return [...byId.values()]
+}
+
 // A refresh that is already running may have started BEFORE the change the
 // caller just made (e.g. a new shop right after sign-up). So a caller that
 // arrives mid-refresh waits for it and then gets one more, fresh read.
@@ -149,11 +220,24 @@ export async function refresh() {
   const patchesAtStart = patchCount
   loading = (async () => {
     const signedIn = !!session.userId
-    const [cats, cfg, shops, products, orders, profiles, adm, partners] = await Promise.all([
+    // Public catalogue: shops, products, categories, settings. The original
+    // direct Supabase read is kept as-is and is still used for shop owners,
+    // riders and admin (they must see their own unapproved shops etc.), and
+    // as the automatic fallback whenever the cached /api/catalog is unreachable.
+    const direct = () => Promise.all([
       supabase.from('categories').select('*').eq('active', true).order('sort'),
       supabase.from('settings').select('*').eq('id', 1).maybeSingle(),
-      supabase.from('shops').select('*').order('created_at'),
+      supabase.from('shops').select(SHOP_PUBLIC_COLUMNS).order('created_at'),
       fetchAllProducts(),
+    ])
+    const useCache = !signedIn || myRole === 'customer'
+    const publicData = useCache
+      ? fetchCatalog()
+          .then((c) => [{ data: c.categories }, { data: c.settings }, { data: c.shops }, { data: c.products }, c.at])
+          .catch((e) => { console.warn('Catalog cache unavailable, reading Supabase directly', e); return direct() })
+      : direct()
+    const [[cats, cfg, shops, products, snapshotAt], orders, profiles, adm, partners] = await Promise.all([
+      publicData,
       signedIn ? supabase.from('orders').select('*').order('created_at', { ascending: false }) : { data: [] },
       signedIn ? supabase.from('profiles').select('*') : { data: [] },
       supabase.rpc('admin_exists'),
@@ -166,11 +250,25 @@ export async function refresh() {
     // If the phone is offline / the network blips, keep what we already had
     // instead of wiping it (wiping the profile made logged-in users look
     // logged out until they reopened the app).
-    const mappedShops = shops.error ? db.shops : (shops.data || []).map(mapShop)
+    const meRole = signedIn && !profiles.error ? (profiles.data || []).find((p) => p.id === session.userId)?.role : null
+    if (!shops.error && (meRole === 'owner' || meRole === 'admin')) shops.data = await withShopPrivate(shops.data, meRole)
+    let mappedShops = shops.error ? db.shops : (shops.data || []).map(mapShop)
+    let mappedProducts = products.error ? db.products : (products.data || []).map(mapProduct)
+    if (snapshotAt) { // cached copy can be up to a minute old: keep newer live changes
+      mappedShops = withRecentPatches('shops', mappedShops, snapshotAt)
+      mappedProducts = withRecentPatches('products', mappedProducts, snapshotAt)
+    }
     const shopOwners = new Map(mappedShops.map((s) => [s.ownerId, s.id]))
+    if (signedIn && !profiles.error) {
+      const me = (profiles.data || []).find((p) => p.id === session.userId)
+      const wasCached = useCache
+      rememberRole(me?.role || null)
+      // Turned out not to be a customer: read their full view directly next.
+      if (wasCached && me && me.role !== 'customer') setTimeout(scheduleRefresh, 0)
+    }
     db = {
       shops: mappedShops,
-      products: products.error ? db.products : (products.data || []).map(mapProduct),
+      products: mappedProducts,
       orders: orders.error ? db.orders : (orders.data || []).map(mapOrder),
       users: profiles.error ? db.users : (profiles.data || []).map((p) => mapProfile(p, shopOwners)),
       partners: partners.error ? db.partners : (partners.data || []).map(mapPartner),
@@ -202,7 +300,7 @@ const MAPPERS = { orders: mapOrder, shops: mapShop, products: mapProduct }
 // Realtime messages can leave out big columns that did not change (order
 // items, photos…), so for those rows — and always for orders, which must be
 // exactly right for tracking — we re-read the row from the database.
-const BIG_COLS = { products: ['images', 'description'], shops: ['kyc_docs', 'admin_checklist', 'description'] }
+const BIG_COLS = { products: ['images', 'description'], shops: ['description'] }
 let pending = [] // realtime changes waiting to be applied together
 let pendingTimer = null
 function queueChange(table, payload) {
@@ -221,15 +319,18 @@ async function applyChanges() {
     if (p.eventType === 'DELETE') { if (p.old?.id) deletes[table].add(p.old.id); continue }
     const row = p.new
     if (!row?.id) continue
-    if (table === 'orders' || (BIG_COLS[table] || []).some((k) => !(k in row))) refetch[table].add(row.id)
+    // Owners/admin always re-read shops, so their private KYC fields come along.
+    const shopStaff = table === 'shops' && (myRole === 'owner' || myRole === 'admin')
+    if (table === 'orders' || shopStaff || (BIG_COLS[table] || []).some((k) => !(k in row))) refetch[table].add(row.id)
     else upserts[table].set(row.id, MAPPERS[table](row))
   }
   try {
     await Promise.all(Object.keys(refetch).map(async (table) => {
       const ids = [...refetch[table]]
       if (!ids.length) return
-      const { data, error } = await supabase.from(table).select('*').in('id', ids)
+      let { data, error } = await supabase.from(table).select(table === 'shops' ? SHOP_PUBLIC_COLUMNS : '*').in('id', ids)
       if (error) throw error
+      if (table === 'shops') data = await withShopPrivate(data, myRole)
       const got = new Set()
       for (const r of data) { got.add(r.id); upserts[table].set(r.id, MAPPERS[table](r)) }
       for (const id of ids) if (!got.has(id)) deletes[table].add(id) // no longer visible to this user
@@ -256,8 +357,8 @@ async function applyChanges() {
   for (const table of ['shops', 'products', 'orders']) {
     if (!upserts[table].size && !deletes[table].size) continue
     const byId = new Map(next[table].map((r) => [r.id, r]))
-    for (const id of deletes[table]) byId.delete(id)
-    for (const [id, r] of upserts[table]) byId.set(id, r)
+    for (const id of deletes[table]) { byId.delete(id); notePatch(table, id, null) }
+    for (const [id, r] of upserts[table]) { byId.set(id, r); notePatch(table, id, r) }
     let rows = [...byId.values()]
     if (table === 'orders') rows = rows.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))
     next[table] = rows
@@ -296,6 +397,7 @@ if (typeof window !== 'undefined') {
   supabase.auth.onAuthStateChange((_event, s) => {
     const id = s?.user?.id || null
     if (id !== session.userId) {
+      if (!id || session.userId) rememberRole(null) // logged out / switched account
       session = { ...session, userId: id }
       emit(); refresh(); subscribe()
     }
