@@ -1,5 +1,5 @@
 import { useStore, logout, refresh } from './store'
-import Auth, { roleFromPath, ROLE_PATHS } from './pages/Auth'
+import Auth, { roleFromPath, ROLE_PATHS, tidyRolePath } from './pages/Auth'
 import Customer from './pages/Customer'
 import Owner from './pages/Owner'
 import Admin from './pages/Admin'
@@ -13,6 +13,7 @@ export default function App() {
 }
 
 function MainApp() {
+  tidyRolePath()
   const { db, session, ready, loadFailed } = useStore()
   const user = db.users.find((u) => u.id === session.userId)
 
