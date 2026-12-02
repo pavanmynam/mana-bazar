@@ -22,12 +22,12 @@ export function json(body, status = 200) {
 export const preflight = () => new Response(null, { status: 204, headers: CORS })
 
 // Supabase REST as the server (service role bypasses row security — use carefully).
-export async function db(path, { method = 'GET', body } = {}) {
+export async function db(path, { method = 'GET', body, prefer = 'return=representation' } = {}) {
   const r = await fetch(`${env.supabaseUrl}/rest/v1/${path}`, {
     method,
     headers: {
       apikey: env.serviceKey, authorization: `Bearer ${env.serviceKey}`,
-      'content-type': 'application/json', prefer: 'return=representation',
+      'content-type': 'application/json', prefer,
     },
     body: body ? JSON.stringify(body) : undefined,
   })

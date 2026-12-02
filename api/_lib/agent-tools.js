@@ -3,6 +3,7 @@
 // Tools that change data are marked `write: true`: the agent proposes them and
 // the admin must press "Approve" in the Agent tab before they run.
 import { db } from './server.js'
+import { settleOrder, settleRecent, splitOrder } from './payouts.js'
 
 const enc = encodeURIComponent
 const clampLimit = (n, d = 20) => Math.max(1, Math.min(100, Number(n) || d))
@@ -160,6 +161,34 @@ export const TOOLS = [
     },
   },
 
+  {
+    ...obj('list_payouts', 'Razorpay Route payouts to shops and riders: what was sent, what failed and why, what is waiting for a linked account, plus whether automatic payouts are on. Optionally for one order code or one shop.', {
+      status: str('Payout status', { enum: ['sent', 'failed', 'waiting_account', 'processing'] }), order_code: str('Order code like MB1014'), shop_id: str('Shop uuid'), limit: int('Max rows, default 20'),
+    }),
+    run: async ({ status, order_code, shop_id, limit }) => {
+      const [settings] = await db('settings?id=eq.1&select=route_enabled,commission_percent,partner_pay_per_order')
+      let q = `payouts?select=order_id,party_type,party_id,account_id,amount,status,razorpay_transfer_id,error,created_at&order=created_at.desc&limit=${clampLimit(limit)}`
+      if (status) q += `&status=eq.${status}`
+      if (shop_id) q += `&party_type=eq.shop&party_id=eq.${enc(shop_id)}`
+      if (order_code) {
+        const [o] = await db(`orders?code=eq.${enc(order_code.toUpperCase())}&select=id`)
+        if (!o) return { error: 'Order not found' }
+        q += `&order_id=eq.${o.id}`
+      }
+      const accounts = await db('payout_accounts?select=party_type,party_id,account_id')
+      return { automatic_payouts_on: !!settings?.route_enabled, linked_accounts: accounts.length, payouts: await db(q) }
+    },
+  },
+  {
+    ...obj('preview_payout', 'Show how one online order\'s money would be split (shop share, rider pay, Mee Bazar part) without sending anything.', { order_code: str('Order code like MB1014') }, ['order_code']),
+    run: async ({ order_code }) => {
+      const [o] = await db(`orders?code=eq.${enc(order_code.toUpperCase())}&select=code,status,payment_method,payment_status,item_total,delivery_fee,discount,total,delivery_partner_id`)
+      if (!o) return { error: 'Order not found' }
+      const [settings] = await db('settings?id=eq.1&select=commission_percent,partner_pay_per_order')
+      const sp = splitOrder(o, settings)
+      return { ...o, shop_share: sp.shop / 100, rider_pay: sp.rider / 100, mee_bazar_before_razorpay_fee: (sp.total - sp.shop - sp.rider) / 100 }
+    },
+  },
   // ---------- write (admin must approve) ----------
   {
     ...obj('set_shop_status', 'Approve, reject, block or move a shop back to pending. Approved shops become visible to customers.', {
@@ -259,6 +288,32 @@ export const TOOLS = [
     }),
     write: true,
     run: async (fields) => db('settings?id=eq.1', { method: 'PATCH', body: fields }),
+  },
+  {
+    ...obj('send_payouts', 'Send Razorpay Route payouts now: for one delivered online order (order_code), or for every delivered online order from the last 30 days that still needs it. Money goes to the shop\'s and rider\'s linked accounts. Only works when automatic payouts are switched on.', {
+      order_code: str('Order code like MB1014; leave empty for all pending'),
+    }),
+    write: true,
+    run: async ({ order_code }) => {
+      if (!order_code) return settleRecent()
+      const [o] = await db(`orders?code=eq.${enc(order_code.toUpperCase())}&select=id`)
+      return o ? settleOrder(o.id) : { error: 'Order not found' }
+    },
+  },
+  {
+    ...obj('link_payout_account', 'Save (or clear) the Razorpay Route linked account id (acc_...) for a shop or a rider, so their payouts can be sent.', {
+      party_type: str('shop or rider', { enum: ['shop', 'rider'] }), party_id: str('Shop uuid or rider (profile) uuid'), account_id: str('acc_... from Razorpay Dashboard → Route → Accounts; empty to remove'),
+    }, ['party_type', 'party_id', 'account_id']),
+    write: true,
+    run: async ({ party_type, party_id, account_id }) => {
+      const acc = String(account_id || '').trim()
+      if (!acc) return db(`payout_accounts?party_type=eq.${party_type}&party_id=eq.${enc(party_id)}`, { method: 'DELETE' })
+      if (!/^acc_[A-Za-z0-9]+$/.test(acc)) return { error: 'Account id must look like acc_XXXXXXXX' }
+      return db('payout_accounts?on_conflict=party_type,party_id', {
+        method: 'POST', prefer: 'return=representation,resolution=merge-duplicates',
+        body: [{ party_type, party_id, account_id: acc, updated_at: new Date().toISOString() }],
+      })
+    },
   },
 ]
 
