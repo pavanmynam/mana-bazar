@@ -136,6 +136,58 @@ async function fetchAllProducts() {
   return { data: all, error: null }
 }
 
+// ---------- public catalogue through Vercel's CDN cache (/api/catalog) ----------
+// Works like Next.js ISR for this Vite app: customers and visitors read the
+// shop/product list from a copy cached at the edge for 60 seconds instead of
+// every phone downloading the whole catalogue from Supabase.
+const ROLE_KEY = 'meebazar_role_v1'
+let myRole = (() => { try { return localStorage.getItem(ROLE_KEY) } catch { return null } })()
+function rememberRole(role) {
+  if (role === myRole) return
+  myRole = role
+  try { if (role) localStorage.setItem(ROLE_KEY, role); else localStorage.removeItem(ROLE_KEY) } catch { /* ignore */ }
+}
+
+async function fetchCatalog() {
+  const get = async (q) => {
+    const r = await fetch(`${apiBase()}/api/catalog${q}`)
+    if (!r.ok) throw new Error('catalog ' + r.status)
+    return r.json()
+  }
+  const meta = await get('')
+  if (!Array.isArray(meta.shops)) throw new Error('catalog: bad answer')
+  const PARALLEL = 6
+  const pages = Math.ceil((meta.productCount || 0) / meta.pageSize) + 1 // +1 in case the estimate is low
+  const byId = new Map()
+  let oldest = meta.at
+  for (let start = 0; start < pages && start < 200; start += PARALLEL) {
+    const batch = []
+    for (let i = start; i < Math.min(start + PARALLEL, pages); i++) batch.push(get(`?page=${i}`))
+    const res = await Promise.all(batch)
+    for (const r of res) { for (const p of r.products) byId.set(p.id, p); oldest = Math.min(oldest, r.at) }
+    if (res[res.length - 1].products.length < meta.pageSize) break
+  }
+  return { ...meta, products: [...byId.values()], at: oldest }
+}
+
+// Live (realtime) changes from the last 15 minutes, so an older cached copy
+// never undoes them — e.g. a product that just went out of stock.
+const recent = { shops: new Map(), products: new Map() } // id -> { at, row | null (deleted) }
+function notePatch(table, id, row) {
+  if (recent[table]) recent[table].set(id, { at: Date.now(), row })
+}
+function withRecentPatches(table, rows, snapshotAt) {
+  const patches = recent[table]
+  if (!patches.size) return rows
+  const byId = new Map(rows.map((r) => [r.id, r]))
+  for (const [id, p] of patches) {
+    if (Date.now() - p.at > 15 * 60 * 1000) { patches.delete(id); continue }
+    if (p.at < snapshotAt - 5000) continue // the cached copy is newer than this change
+    if (p.row) byId.set(id, p.row); else byId.delete(id)
+  }
+  return [...byId.values()]
+}
+
 // A refresh that is already running may have started BEFORE the change the
 // caller just made (e.g. a new shop right after sign-up). So a caller that
 // arrives mid-refresh waits for it and then gets one more, fresh read.
@@ -149,11 +201,24 @@ export async function refresh() {
   const patchesAtStart = patchCount
   loading = (async () => {
     const signedIn = !!session.userId
-    const [cats, cfg, shops, products, orders, profiles, adm, partners] = await Promise.all([
+    // Public catalogue: shops, products, categories, settings. The original
+    // direct Supabase read is kept as-is and is still used for shop owners,
+    // riders and admin (they must see their own unapproved shops etc.), and
+    // as the automatic fallback whenever the cached /api/catalog is unreachable.
+    const direct = () => Promise.all([
       supabase.from('categories').select('*').eq('active', true).order('sort'),
       supabase.from('settings').select('*').eq('id', 1).maybeSingle(),
       supabase.from('shops').select('*').order('created_at'),
       fetchAllProducts(),
+    ])
+    const useCache = !signedIn || myRole === 'customer'
+    const publicData = useCache
+      ? fetchCatalog()
+          .then((c) => [{ data: c.categories }, { data: c.settings }, { data: c.shops }, { data: c.products }, c.at])
+          .catch((e) => { console.warn('Catalog cache unavailable, reading Supabase directly', e); return direct() })
+      : direct()
+    const [[cats, cfg, shops, products, snapshotAt], orders, profiles, adm, partners] = await Promise.all([
+      publicData,
       signedIn ? supabase.from('orders').select('*').order('created_at', { ascending: false }) : { data: [] },
       signedIn ? supabase.from('profiles').select('*') : { data: [] },
       supabase.rpc('admin_exists'),
@@ -166,11 +231,23 @@ export async function refresh() {
     // If the phone is offline / the network blips, keep what we already had
     // instead of wiping it (wiping the profile made logged-in users look
     // logged out until they reopened the app).
-    const mappedShops = shops.error ? db.shops : (shops.data || []).map(mapShop)
+    let mappedShops = shops.error ? db.shops : (shops.data || []).map(mapShop)
+    let mappedProducts = products.error ? db.products : (products.data || []).map(mapProduct)
+    if (snapshotAt) { // cached copy can be up to a minute old: keep newer live changes
+      mappedShops = withRecentPatches('shops', mappedShops, snapshotAt)
+      mappedProducts = withRecentPatches('products', mappedProducts, snapshotAt)
+    }
     const shopOwners = new Map(mappedShops.map((s) => [s.ownerId, s.id]))
+    if (signedIn && !profiles.error) {
+      const me = (profiles.data || []).find((p) => p.id === session.userId)
+      const wasCached = useCache
+      rememberRole(me?.role || null)
+      // Turned out not to be a customer: read their full view directly next.
+      if (wasCached && me && me.role !== 'customer') setTimeout(scheduleRefresh, 0)
+    }
     db = {
       shops: mappedShops,
-      products: products.error ? db.products : (products.data || []).map(mapProduct),
+      products: mappedProducts,
       orders: orders.error ? db.orders : (orders.data || []).map(mapOrder),
       users: profiles.error ? db.users : (profiles.data || []).map((p) => mapProfile(p, shopOwners)),
       partners: partners.error ? db.partners : (partners.data || []).map(mapPartner),
@@ -256,8 +333,8 @@ async function applyChanges() {
   for (const table of ['shops', 'products', 'orders']) {
     if (!upserts[table].size && !deletes[table].size) continue
     const byId = new Map(next[table].map((r) => [r.id, r]))
-    for (const id of deletes[table]) byId.delete(id)
-    for (const [id, r] of upserts[table]) byId.set(id, r)
+    for (const id of deletes[table]) { byId.delete(id); notePatch(table, id, null) }
+    for (const [id, r] of upserts[table]) { byId.set(id, r); notePatch(table, id, r) }
     let rows = [...byId.values()]
     if (table === 'orders') rows = rows.sort((x, y) => (y.createdAt || 0) - (x.createdAt || 0))
     next[table] = rows
@@ -296,6 +373,7 @@ if (typeof window !== 'undefined') {
   supabase.auth.onAuthStateChange((_event, s) => {
     const id = s?.user?.id || null
     if (id !== session.userId) {
+      if (!id || session.userId) rememberRole(null) // logged out / switched account
       session = { ...session, userId: id }
       emit(); refresh(); subscribe()
     }
