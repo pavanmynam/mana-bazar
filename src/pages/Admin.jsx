@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from 'react'
-import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode } from '../store'
+import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
 import { StatusBadge, BottomNav, Stat } from './ui'
 
@@ -18,9 +18,11 @@ export default function Admin() {
         {tab === 'riders' && <Riders db={db} />}
         {tab === 'help' && <HelpDesk db={db} />}
         {tab === 'settings' && <Settings db={db} />}
+        {tab === 'agent' && <Agent />}
+        {tab === 'payouts' && <Payouts db={db} />}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
-        ['dashboard', '📊', 'Dashboard'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['settings', '⚙️', 'Settings'],
+        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
       ]} />
     </>
   )
@@ -343,6 +345,201 @@ function HelpDesk({ db }) {
           </div>
         )
       })}
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- AI agent
+const AGENT_KEY = 'meebazar-agent-chat'
+const AGENT_IDEAS = [
+  'ఈ రోజు ఎన్ని orders వచ్చాయి? ఏమైనా stuck అయ్యాయా?',
+  'Approval కోసం wait చేస్తున్న shops చూపించు',
+  'Mahesh kirana owner products upload cheyyalekapotunnadu, enduku?',
+  'Open help requests కి reply draft చెయ్యి',
+]
+const TOOL_LABEL = {
+  set_shop_status: 'Shop status', update_shop: 'Shop settings', update_product: 'Product', change_shop_prices: 'Prices (bulk)',
+  add_products: 'Add products', set_order_status: 'Order status', set_rider_approval: 'Rider approval', set_user_active: 'User block/unblock',
+  reply_ticket: 'Help reply', update_settings: 'Platform settings', send_payouts: '💸 Send payouts', link_payout_account: 'Payout account',
+}
+
+// Text the admin should see from one message (skips thinking and tool plumbing).
+function agentText(m) {
+  if (typeof m.content === 'string') return m.content
+  return (m.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('\n').trim()
+}
+
+function Agent() {
+  const [messages, setMessages] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem(AGENT_KEY)) || [] } catch { return [] }
+  })
+  // Changes waiting for Approve/Cancel = write tool calls in the last agent turn.
+  // Worked out from the chat itself, so it survives a page reload or a failed request.
+  const last = messages[messages.length - 1]
+  const pending = last?.role === 'assistant' && Array.isArray(last.content)
+    ? last.content.filter((b) => b.type === 'tool_use').map((b) => ({ id: b.id, name: b.name, input: b.input }))
+    : []
+  const waiting = pending.length > 0
+  const [input, setInput] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => { try { sessionStorage.setItem(AGENT_KEY, JSON.stringify(messages)) } catch { /* storage full or blocked */ } }, [messages])
+
+  async function run(next, decision) {
+    setBusy(true); setErr('')
+    const out = await askAgent(next, decision)
+    setBusy(false)
+    if (out.error) { setErr(out.error); return }
+    setMessages(out.messages)
+  }
+  function send(text) {
+    const t = (text ?? input).trim()
+    if (!t || busy || waiting) return
+    setInput('')
+    const next = [...messages, { role: 'user', content: t }]
+    setMessages(next)
+    run(next)
+  }
+  function reset() { setMessages([]); setErr('') }
+
+  const shown = messages
+    .map((m, i) => ({ i, role: m.role, text: agentText(m) }))
+    .filter((m) => m.text)
+
+  return (
+    <>
+      <div className="row"><h2 className="page-title">🤖 Mee Bazar Agent</h2>{messages.length > 0 && <button className="btn sm ghost" onClick={reset}>New chat</button>}</div>
+      <small className="muted">Telugu / English lo adugu. Shops, products, orders, riders, help requests anni chusi pani chestundi. Data maarche pani <b>nuvvu Approve</b> chesthe ne jarugutundi.</small>
+      <div className="agent-chat">
+        {shown.length === 0 && (
+          <div className="agent-ideas">
+            {AGENT_IDEAS.map((q) => <button key={q} className="chip" onClick={() => send(q)}>{q}</button>)}
+          </div>
+        )}
+        {shown.map((m) => <div key={m.i} className={'agent-msg ' + m.role}>{m.text}</div>)}
+        {busy && <div className="agent-msg assistant muted">Thinking…</div>}
+        {waiting && !busy && (
+          <div className="card agent-approve">
+            <b>Approve these changes?</b>
+            <ul>{pending.map((p) => <li key={p.id}><b>{TOOL_LABEL[p.name] || p.name}</b>: <code>{JSON.stringify(p.input)}</code></li>)}</ul>
+            <div className="actions">
+              <button className="btn ghost" disabled={busy} onClick={() => run(messages, 'reject')}>Cancel</button>
+              <button className="btn primary" disabled={busy} onClick={() => run(messages, 'approve')}>✅ Approve</button>
+            </div>
+          </div>
+        )}
+        {err && <div className="error">{err}</div>}
+      </div>
+      <form className="agent-input" onSubmit={(e) => { e.preventDefault(); send() }}>
+        <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={waiting ? 'Approve or cancel first' : 'Ask the agent…'} disabled={busy || waiting} />
+        <button className="btn primary" disabled={busy || waiting || !input.trim()}>Send</button>
+      </form>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- payouts (Razorpay Route)
+// Online-paid orders: after delivery the server sends the shop's share
+// (item total − commission) and the rider's pay to their Razorpay Linked
+// Accounts. Cash (COD) orders are not touched — settle those by hand.
+const PAYOUT_LABEL = { sent: '✅ Sent', processing: '⏳ Sending', failed: '❌ Failed', waiting_account: '🔗 Link account' }
+
+function Payouts({ db }) {
+  const [data, setData] = useState(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [draft, setDraft] = useState({})
+  const [note, setNote] = useState('')
+  const load = () => fetchPayouts().then((r) => { if (r.error) setErr(r.error); else { setErr(''); setData(r) } })
+  useEffect(() => { load() }, [])
+
+  if (err) return <><h2 className="page-title">💸 Payouts</h2><div className="error">{err}</div></>
+  if (!data) return <div className="empty">Loading…</div>
+
+  const accOf = (type, id) => data.accounts.find((a) => a.party_type === type && a.party_id === id)?.account_id || ''
+  const shops = db.shops.filter((s) => !s.isSample && s.status === 'approved')
+  const riders = db.partners.filter((p) => p.approved)
+  const nameOf = (type, id) => type === 'shop' ? (db.shops.find((s) => s.id === id)?.name || 'Shop') : (db.users.find((u) => u.id === id)?.name || 'Rider')
+  const codeOf = (id) => db.orders.find((o) => o.id === id)?.code || '—'
+  const sum = (st) => data.payouts.filter((p) => p.status === st).reduce((t, p) => t + Number(p.amount), 0)
+
+  async function toggle() {
+    const on = !data.enabled
+    if (on && !confirm('Turn ON automatic payouts?\n\nFrom now on, every delivered online order sends the shop share and rider pay from that payment to their Razorpay accounts. Money sent cannot be pulled back from here.')) return
+    const r = await setRouteEnabled(on)
+    if (r.error) return alert(r.error)
+    load()
+  }
+  async function saveAcc(type, id) {
+    const key = type + id
+    const r = await setPayoutAccount(type, id, draft[key] ?? accOf(type, id))
+    if (r.error) return alert(r.error)
+    setDraft({ ...draft, [key]: undefined }); load()
+  }
+  async function payNow() {
+    setBusy(true); setNote('')
+    const r = await settleAllPayouts()
+    setBusy(false)
+    if (r.error) return setNote('❌ ' + r.error)
+    const n = (r.results || []).filter((x) => x.results).length
+    setNote(r.results?.[0]?.skipped ? 'ℹ️ ' + r.results[0].skipped : `Checked ${n} order${n === 1 ? '' : 's'}.`)
+    load()
+  }
+  // Plain function (not a component) so the input keeps focus while typing.
+  const accRow = ({ type, id, name, sub }) => {
+    const key = type + id
+    const saved = accOf(type, id)
+    const val = draft[key] ?? saved
+    return (
+      <tr key={key}>
+        <td><b>{name}</b>{sub && <><br /><small className="muted">{sub}</small></>}</td>
+        <td><input value={val} placeholder="acc_XXXXXXXX" onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} /></td>
+        <td>{val !== saved ? <button className="btn primary sm" onClick={() => saveAcc(type, id)}>Save</button> : saved ? '🔗' : <small className="muted">not linked</small>}</td>
+      </tr>
+    )
+  }
+
+  return (
+    <>
+      <h2 className="page-title">💸 Payouts</h2>
+      <div className={'card ' + (data.enabled ? '' : 'warn-card')}>
+        <div className="row">
+          <div><b>Automatic payouts are {data.enabled ? 'ON' : 'OFF'}</b><br />
+            <small className="muted">Online-paid orders only. After delivery: shop gets item total − {db.settings.commission}% commission, rider gets the rider pay per order. Cash orders are settled by hand.</small></div>
+          <button className={'btn ' + (data.enabled ? 'ghost' : 'primary')} onClick={toggle}>{data.enabled ? 'Turn off' : 'Turn on'}</button>
+        </div>
+      </div>
+      <div className="stats">
+        <Stat icon="✅" label="Sent" value={money(sum('sent'))} tone="green" />
+        <Stat icon="🔗" label="Waiting for account" value={money(sum('waiting_account'))} />
+        <Stat icon="❌" label="Failed" value={money(sum('failed'))} />
+      </div>
+      <div className="row"><button className="btn primary" disabled={busy || !data.enabled} onClick={payNow}>{busy ? 'Paying…' : 'Pay pending now'}</button>{note && <small>{note}</small>}</div>
+
+      <h3 className="section-title">Recent payouts</h3>
+      {data.payouts.length === 0 ? <div className="empty">No payouts yet</div> : (
+        <div className="card table-wrap"><table>
+          <thead><tr><th>Order</th><th>To</th><th>Amount</th><th>Status</th></tr></thead>
+          <tbody>{data.payouts.map((p) => (
+            <tr key={p.id}>
+              <td>#{codeOf(p.order_id)}<br /><small className="muted">{timeAgo(Date.parse(p.created_at))}</small></td>
+              <td>{p.party_type === 'shop' ? '🏪' : '🛵'} {nameOf(p.party_type, p.party_id)}</td>
+              <td>{money(Number(p.amount))}</td>
+              <td>{PAYOUT_LABEL[p.status] || p.status}{p.error && <><br /><small className="muted">{p.error}</small></>}{p.razorpay_transfer_id && <><br /><small className="muted">{p.razorpay_transfer_id}</small></>}</td>
+            </tr>
+          ))}</tbody>
+        </table></div>
+      )}
+
+      <h3 className="section-title">Razorpay linked accounts</h3>
+      <small className="muted">Create each shop owner and rider as a Linked Account in Razorpay Dashboard → Route → Accounts (their bank details are entered there, not here). Then paste the acc_ id below. Razorpay allows transfers 24 hours after an account is created.</small>
+      <div className="card table-wrap"><table>
+        <thead><tr><th>Shop / Rider</th><th>Linked account</th><th></th></tr></thead>
+        <tbody>
+          {shops.map((s) => accRow({ type: 'shop', id: s.id, name: '🏪 ' + s.name, sub: s.phone }))}
+          {riders.map((r) => { const u = db.users.find((x) => x.id === r.id); return accRow({ type: 'rider', id: r.id, name: '🛵 ' + (u?.name || 'Rider'), sub: u?.phone }) })}
+        </tbody>
+      </table></div>
     </>
   )
 }

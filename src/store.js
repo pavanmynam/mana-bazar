@@ -631,6 +631,25 @@ function loadCheckout() {
   return checkoutScript
 }
 
+// Admin AI agent: sends the conversation, gets it back with the agent's turn.
+// decision: 'approve' | 'reject' answers changes the agent is waiting on.
+export async function askAgent(messages, decision) {
+  try {
+    const { data } = await supabase.auth.getSession()
+    const r = await fetch(`${apiBase()}/api/agent`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${data.session?.access_token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ messages, decision }),
+    })
+    const out = await r.json().catch(() => ({}))
+    if (!r.ok) return { error: out.error || `Agent error (${r.status})` }
+    if (decision === 'approve') refresh()
+    return out
+  } catch {
+    return { error: 'Network problem, please try again' }
+  }
+}
+
 // Opens Razorpay checkout for an unpaid order.
 // Resolves { ok } | { cancelled } | { error }.
 export async function payOnline(orderId) {
@@ -745,7 +764,53 @@ export async function placeOrder({ address, payment, note, promoCode, lat, lng }
 export async function setOrderStatus(id, status) {
   const { error } = await supabase.from('orders').update({ status }).eq('id', id)
   report(error)
+  if (!error && status === 'delivered') settlePayout(id) // don't wait; the daily job retries
   await refresh()
+}
+
+// ---------- Razorpay Route payouts ----------
+// Asks the server to send the shop's and rider's shares of a delivered online order.
+async function payoutsApi(body) {
+  try {
+    const { data } = await supabase.auth.getSession()
+    const r = await fetch(`${apiBase()}/api/payouts`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${data.session?.access_token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+    const out = await r.json().catch(() => ({}))
+    return r.ok ? out : { error: out.error || `Payout error (${r.status})` }
+  } catch {
+    return { error: 'Network problem, please try again' }
+  }
+}
+export const settlePayout = (orderId) => payoutsApi({ orderId })
+export const settleAllPayouts = () => payoutsApi({ all: true })
+
+// Admin: payout records, linked accounts, and the on/off switch.
+export async function fetchPayouts() {
+  const [p, a, s] = await Promise.all([
+    supabase.from('payouts').select('*').order('created_at', { ascending: false }).limit(200),
+    supabase.from('payout_accounts').select('*'),
+    supabase.from('settings').select('route_enabled').eq('id', 1).maybeSingle(),
+  ])
+  const err = p.error || a.error || s.error
+  if (err) return { error: /payout|route_enabled/.test(err.message || '') ? 'Payout tables are not in the database yet. Run the "19. RAZORPAY ROUTE PAYOUTS" SQL in Supabase first.' : fail(err) }
+  return { payouts: p.data, accounts: a.data, enabled: !!s.data?.route_enabled }
+}
+export async function setPayoutAccount(partyType, partyId, accountId) {
+  const acc = String(accountId || '').trim()
+  if (!acc) {
+    const { error } = await supabase.from('payout_accounts').delete().eq('party_type', partyType).eq('party_id', partyId)
+    return error ? { error: fail(error) } : { ok: true }
+  }
+  if (!/^acc_[A-Za-z0-9]+$/.test(acc)) return { error: 'Linked account id looks like acc_XXXXXXXX (copy it from Razorpay → Route → Accounts)' }
+  const { error } = await supabase.from('payout_accounts').upsert({ party_type: partyType, party_id: partyId, account_id: acc, updated_at: new Date().toISOString() })
+  return error ? { error: fail(error) } : { ok: true }
+}
+export async function setRouteEnabled(on) {
+  const { error } = await supabase.from('settings').update({ route_enabled: !!on }).eq('id', 1)
+  return error ? { error: fail(error) } : { ok: true }
 }
 
 // ---------- WhatsApp order alert ----------
