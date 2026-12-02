@@ -25,6 +25,15 @@ export function roleFromPath(path = window.location.pathname) {
   if (p === '/admin') return 'admin'
   return 'customer'
 }
+// Show the clean link in the address bar: /admin** -> /admin,
+// /shop -> /partner, /rider -> /delivery. One link per login type.
+export function tidyRolePath() {
+  const role = roleFromPath()
+  const clean = ROLE_PATHS[role]
+  if (role !== 'customer' && window.location.pathname !== clean) {
+    window.history.replaceState(null, '', clean + window.location.search + window.location.hash)
+  }
+}
 const HERO = {
   customer: ['🛍️', 'Mee Bazar', 'మీ ఊరి అన్ని షాపులు – ఒకే యాప్ లో'],
   owner: ['🏪', 'Mee Bazar Partner', 'మీ షాపును ఉచితంగా ఆన్‌లైన్ లో పెట్టండి'],
