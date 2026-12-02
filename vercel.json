@@ -12,6 +12,18 @@
   "functions": {
     "api/agent.js": {
       "maxDuration": 300
+    },
+    "api/payouts.js": {
+      "maxDuration": 60
+    },
+    "api/payouts-cron.js": {
+      "maxDuration": 300
     }
-  }
+  },
+  "crons": [
+    {
+      "path": "/api/payouts-cron",
+      "schedule": "30 4 * * *"
+    }
+  ]
 }

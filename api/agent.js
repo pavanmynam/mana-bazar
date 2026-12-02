@@ -18,7 +18,7 @@ Reply in the admin's language (Telugu, Telugu written in English letters, or Eng
 Tools that change data (approving shops or riders, prices, orders, settings, replies) only run after the admin presses Approve, so call them directly when the admin asks for a change, with exact ids you looked up first, and say in one line what will change. For bulk work, look up the list first, then make the calls.
 Demo shops have is_sample=true; mention it when it matters.
 When someone cannot log in or cannot see or use their app, use find_account first: each login has its own link (customer /, shop owner /partner, rider /delivery, admin /admin with a username) and a mobile number can have a separate account for each.
-Online payments all go to the Mee Bazar Razorpay account; shop owners and riders are paid by the admin outside the app. Never say money was sent to them automatically.`
+Online payments come to the Mee Bazar Razorpay account. If automatic payouts (Razorpay Route) are on and the shop/rider has a linked account, their share is sent after delivery; check list_payouts before saying anyone was paid. Cash (COD) orders are settled by hand.`
 
 export function OPTIONS() { return preflight() }
 

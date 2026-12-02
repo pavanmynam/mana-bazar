@@ -949,3 +949,52 @@ grant select, insert, update, delete on public.product_costs to authenticated;
 revoke all on public.product_costs from anon;
 
 alter table public.shops add column if not exists notice text;  -- owner's note to customers (offers, timings, holidays)
+
+-- ---------------------------------------------------------------------
+-- 19. RAZORPAY ROUTE PAYOUTS (online orders split to shop + rider)
+-- ---------------------------------------------------------------------
+-- Admin links each shop / rider to their Razorpay Route Linked Account
+-- (acc_...). Kept apart from shops / delivery_partners so owners and riders
+-- can never change where money goes. Only admin reads or writes it.
+create table if not exists public.payout_accounts (
+  party_type   text not null check (party_type in ('shop','rider')),
+  party_id     uuid not null,              -- shops.id or delivery_partners.id
+  account_id   text not null check (account_id ~ '^acc_[A-Za-z0-9]+$'),
+  updated_at   timestamptz not null default now(),
+  primary key (party_type, party_id)
+);
+alter table public.payout_accounts enable row level security;
+drop policy if exists payout_accounts_admin on public.payout_accounts;
+create policy payout_accounts_admin on public.payout_accounts for all
+  using (public.is_admin()) with check (public.is_admin());
+grant select, insert, update, delete on public.payout_accounts to authenticated;
+revoke all on public.payout_accounts from anon;
+
+-- One row per order per receiver. Written only by the server (service role).
+-- status: processing -> sent | failed ; waiting_account when no acc_ linked yet.
+create table if not exists public.payouts (
+  id            uuid primary key default gen_random_uuid(),
+  order_id      uuid not null references public.orders(id) on delete cascade,
+  party_type    text not null check (party_type in ('shop','rider')),
+  party_id      uuid not null,
+  account_id    text,
+  amount        numeric(10,2) not null check (amount >= 0),
+  status        text not null default 'processing'
+                check (status in ('processing','sent','failed','waiting_account')),
+  razorpay_transfer_id text,
+  error         text,
+  created_at    timestamptz not null default now(),
+  updated_at    timestamptz not null default now(),
+  unique (order_id, party_type)
+);
+alter table public.payouts enable row level security;
+drop policy if exists payouts_read on public.payouts;
+create policy payouts_read on public.payouts for select using (
+  public.is_admin()
+  or (party_type = 'rider' and party_id = auth.uid())
+  or (party_type = 'shop' and exists (select 1 from public.shops s where s.id = payouts.party_id and s.owner_id = auth.uid())));
+grant select on public.payouts to authenticated;
+revoke all on public.payouts from anon;
+
+-- Master switch: nothing is transferred until the admin turns this on.
+alter table public.settings add column if not exists route_enabled boolean not null default false;
