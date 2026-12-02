@@ -136,6 +136,25 @@ async function fetchAllProducts() {
   return { data: all, error: null }
 }
 
+// ---------- private shop KYC details ----------
+// Shops are read with these columns only. The owner's legal name, licence
+// numbers and KYC documents are private: only the shop's owner and admin get
+// them, through the shop_private() database function.
+export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, ' +
+  'is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km, rating_avg, rating_count, ' +
+  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice'
+async function withShopPrivate(rows, role) {
+  if (!session.userId || !rows?.length || (role !== 'owner' && role !== 'admin')) return rows
+  const ids = (role === 'admin' ? rows : rows.filter((r) => r.owner_id === session.userId)).map((r) => r.id)
+  if (!ids.length) return rows
+  let { data, error } = await supabase.rpc('shop_private', { shop_ids: ids })
+  // Database not updated yet (no shop_private function): read the full rows as before.
+  if (error) ({ data, error } = await supabase.from('shops').select('*').in('id', ids))
+  if (error) { console.error(error); return rows }
+  const byId = new Map((data || []).map((p) => [p.id, p]))
+  return rows.map((r) => (byId.has(r.id) ? { ...r, ...byId.get(r.id) } : r))
+}
+
 // ---------- public catalogue through Vercel's CDN cache (/api/catalog) ----------
 // Works like Next.js ISR for this Vite app: customers and visitors read the
 // shop/product list from a copy cached at the edge for 60 seconds instead of
@@ -208,7 +227,7 @@ export async function refresh() {
     const direct = () => Promise.all([
       supabase.from('categories').select('*').eq('active', true).order('sort'),
       supabase.from('settings').select('*').eq('id', 1).maybeSingle(),
-      supabase.from('shops').select('*').order('created_at'),
+      supabase.from('shops').select(SHOP_PUBLIC_COLUMNS).order('created_at'),
       fetchAllProducts(),
     ])
     const useCache = !signedIn || myRole === 'customer'
@@ -231,6 +250,8 @@ export async function refresh() {
     // If the phone is offline / the network blips, keep what we already had
     // instead of wiping it (wiping the profile made logged-in users look
     // logged out until they reopened the app).
+    const meRole = signedIn && !profiles.error ? (profiles.data || []).find((p) => p.id === session.userId)?.role : null
+    if (!shops.error && (meRole === 'owner' || meRole === 'admin')) shops.data = await withShopPrivate(shops.data, meRole)
     let mappedShops = shops.error ? db.shops : (shops.data || []).map(mapShop)
     let mappedProducts = products.error ? db.products : (products.data || []).map(mapProduct)
     if (snapshotAt) { // cached copy can be up to a minute old: keep newer live changes
@@ -279,7 +300,7 @@ const MAPPERS = { orders: mapOrder, shops: mapShop, products: mapProduct }
 // Realtime messages can leave out big columns that did not change (order
 // items, photos…), so for those rows — and always for orders, which must be
 // exactly right for tracking — we re-read the row from the database.
-const BIG_COLS = { products: ['images', 'description'], shops: ['kyc_docs', 'admin_checklist', 'description'] }
+const BIG_COLS = { products: ['images', 'description'], shops: ['description'] }
 let pending = [] // realtime changes waiting to be applied together
 let pendingTimer = null
 function queueChange(table, payload) {
@@ -298,15 +319,18 @@ async function applyChanges() {
     if (p.eventType === 'DELETE') { if (p.old?.id) deletes[table].add(p.old.id); continue }
     const row = p.new
     if (!row?.id) continue
-    if (table === 'orders' || (BIG_COLS[table] || []).some((k) => !(k in row))) refetch[table].add(row.id)
+    // Owners/admin always re-read shops, so their private KYC fields come along.
+    const shopStaff = table === 'shops' && (myRole === 'owner' || myRole === 'admin')
+    if (table === 'orders' || shopStaff || (BIG_COLS[table] || []).some((k) => !(k in row))) refetch[table].add(row.id)
     else upserts[table].set(row.id, MAPPERS[table](row))
   }
   try {
     await Promise.all(Object.keys(refetch).map(async (table) => {
       const ids = [...refetch[table]]
       if (!ids.length) return
-      const { data, error } = await supabase.from(table).select('*').in('id', ids)
+      let { data, error } = await supabase.from(table).select(table === 'shops' ? SHOP_PUBLIC_COLUMNS : '*').in('id', ids)
       if (error) throw error
+      if (table === 'shops') data = await withShopPrivate(data, myRole)
       const got = new Set()
       for (const r of data) { got.add(r.id); upserts[table].set(r.id, MAPPERS[table](r)) }
       for (const id of ids) if (!got.has(id)) deletes[table].add(id) // no longer visible to this user

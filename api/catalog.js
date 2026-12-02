@@ -16,6 +16,11 @@ const ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImxudXB0c2luZ3llbWJpcmp6anpyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU3Njg2NDYsImV4cCI6MjExMTM0NDY0Nn0.skZIPHW5wJ8DSOX2BojIpqAI1UOKwpY4t-4zHFrQw5I'
 const PAGE = 1000 // Supabase returns at most 1000 rows per request
 const CACHE = 'public, s-maxage=60, stale-while-revalidate=600'
+// Public shop columns only (same list as SHOP_PUBLIC_COLUMNS in src/store.js):
+// KYC details stay private to the owner and admin.
+const SHOP_COLS = 'id,owner_id,name,category_id,address,icon,banner_url,lat,lng,phone,upi_id,is_open,closed_message,' +
+  'status,kyc_status,eta_minutes,min_order,delivery_radius_km,rating_avg,rating_count,prices_confirmed_at,is_sample,' +
+  'created_at,description,photo_url,phone_verified,notice'
 
 async function rest(path, headers = {}) {
   const r = await fetch(`${env.supabaseUrl}/rest/v1/${path}`, {
@@ -44,7 +49,7 @@ export async function GET(request) {
     const [cats, cfg, shops, count] = await Promise.all([
       rest('categories?select=*&active=eq.true&order=sort').then((r) => r.json()),
       rest('settings?select=*&id=eq.1').then((r) => r.json()),
-      rest('shops?select=*&order=created_at').then((r) => r.json()),
+      rest(`shops?select=${SHOP_COLS}&order=created_at`).then((r) => r.json()),
       rest('products?select=id', { prefer: 'count=estimated', 'range-unit': 'items', range: '0-0' })
         .then((r) => Number((r.headers.get('content-range') || '').split('/')[1]) || 0),
     ])
