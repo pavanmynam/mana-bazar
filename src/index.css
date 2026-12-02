@@ -537,3 +537,29 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .agent-approve code { font-size: 12px; word-break: break-all; }
 .agent-input { position: fixed; left: 0; right: 0; bottom: 64px; display: flex; gap: 8px; padding: 10px 16px; background: #fff; border-top: 1px solid var(--line); max-width: 1100px; margin: 0 auto; }
 .agent-input input { margin: 0; }
+
+/* quick actions: 5 across, account page, payment history */
+.gm-quick { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.gm-quick button { font-size: 11px; line-height: 1.2; }
+.chip-x { margin-left: 8px; font-size: 12px; font-weight: 600; color: var(--brand); background: var(--brand-l); border-radius: 999px; padding: 2px 10px; }
+.acct-head { display: flex; flex-direction: column; gap: 10px; }
+.acct-big { display: block; font-size: 28px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.acct-mini { display: flex; flex-wrap: wrap; gap: 18px; }
+.acct-mini span { display: flex; flex-direction: column; }
+.acct-mini b { font-variant-numeric: tabular-nums; }
+.acct-links { justify-content: flex-start; gap: 8px; margin: 4px 0 2px; }
+.tx-list { padding: 4px 12px; }
+.tx-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 0; border-bottom: 1px solid var(--line); text-align: left; background: none; }
+.tx-row:last-child { border-bottom: 0; }
+.tx-icon { width: 36px; height: 36px; border-radius: 10px; background: var(--brand-l); display: grid; place-items: center; font-size: 18px; flex: none; }
+.tx-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tx-main b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tx-amt { display: flex; flex-direction: column; align-items: flex-end; text-align: right; flex: none; }
+.tx-amt b { font-variant-numeric: tabular-nums; }
+.tx-struck { text-decoration: line-through; color: var(--muted); }
+.tx-paid { color: var(--green); font-weight: 600; } .tx-warn { color: #b45309; font-weight: 600; } .tx-refunded { color: var(--brand); font-weight: 600; } .tx-muted { color: var(--muted); }
+.lang-toggle button { min-width: 30px; }
+/* Admin has many tabs: let the bottom bar scroll sideways instead of squeezing */
+.bottom-nav { overflow-x: auto; scrollbar-width: none; }
+.bottom-nav::-webkit-scrollbar { display: none; }
+.bottom-nav button { flex: 1 0 auto; }

@@ -97,6 +97,37 @@ Object.assign(ALIASES, {
   'ಅಕ್ಕಿ': 'rice', 'ಹಾಲು': 'milk', 'ಎಣ್ಣೆ': 'oil', 'ಸಕ್ಕರೆ': 'sugar', 'ಉಪ್ಪು': 'salt', 'ಬೇಳೆ': 'dal', 'ಮೊಟ್ಟೆ': 'eggs', 'ಟೊಮೆಟೊ': 'tomato', 'ಈರುಳ್ಳಿ': 'onion', 'ಆಲೂಗಡ್ಡೆ': 'potato', 'ಔಷಧಿ': 'medicine', 'ಬಾಳೆಹಣ್ಣು': 'banana',
 })
 
+// Hinglish (Hindi typed in English letters) and words for the newer departments
+// (pets, sports & fitness, toys & games, home & kitchen) in English, Telugu and Hindi.
+Object.assign(ALIASES, {
+  // Hinglish staples & daily needs
+  aloo: 'potato', alu: 'potato', pyaz: 'onion', pyaaz: 'onion', kanda: 'onion', tamatar: 'tomato', lehsun: 'garlic', lahsun: 'garlic', adrak: 'ginger',
+  bhindi: 'okra bhindi', baingan: 'brinjal', gobhi: 'cabbage cauliflower', palak: 'spinach', nimbu: 'lemon', gajar: 'carrot', kheera: 'cucumber', dhaniya_patta: 'coriander leaves',
+  gehu: 'wheat atta', gehun: 'wheat atta', besan: 'besan', masoor: 'masoor', rajma: 'rajma', moong: 'moong', urad: 'urad',
+  cheeni: 'sugar', shakkar: 'sugar', ghee: 'ghee', dahi: 'curd', makhan: 'butter', anda: 'eggs', ande: 'eggs', double_roti: 'bread', pav: 'bread pav',
+  dawai: 'medicine', dawa: 'medicine', davai: 'medicine', bukhar: 'fever paracetamol', sardard: 'headache', khansi: 'cough', zukam: 'cold',
+  sabun: 'soap', manjan: 'toothpaste', kapde: 'clothes', kapda: 'clothes', joote: 'shoes', jute: 'shoes', chappal: 'slippers',
+  mithai: 'sweets', namkeen: 'namkeen', kitab: 'book', kitaben: 'books', copy: 'notebook', kalam: 'pen',
+  // pets
+  pet: 'pet', pets: 'pet', dog: 'dog', puppy: 'dog puppy', cat: 'cat', kitten: 'cat kitten', 'dog food': 'dog food', 'cat food': 'cat food', pedigree: 'pedigree dog food', whiskas: 'whiskas cat food',
+  kutta: 'dog', kutte: 'dog', billi: 'cat', 'కుక్క': 'dog', 'కుక్క ఆహారం': 'dog food', 'పిల్లి': 'cat', 'పెట్': 'pet', 'కుత్తా': 'dog', 'कुत्ता': 'dog', 'कुत्ते का खाना': 'dog food', 'बिल्ली': 'cat', 'पालतू': 'pet',
+  // sports & fitness
+  cricket: 'cricket', bat: 'cricket bat', ball: 'ball', football: 'football', shuttle: 'badminton shuttle', badminton: 'badminton', racket: 'racket', gym: 'gym fitness', dumbbell: 'dumbbell', yoga: 'yoga mat', 'yoga mat': 'yoga mat', protein: 'protein',
+  'క్రికెట్': 'cricket', 'బ్యాట్': 'cricket bat', 'బంతి': 'ball', 'ఫుట్‌బాల్': 'football', 'యోగా': 'yoga mat', 'జిమ్': 'gym fitness',
+  'क्रिकेट': 'cricket', 'बल्ला': 'cricket bat', 'गेंद': 'ball', 'फुटबॉल': 'football', 'योगा': 'yoga mat', 'योग': 'yoga mat', 'जिम': 'gym fitness', 'खेल': 'sports',
+  khel: 'sports', balla: 'cricket bat', gend: 'ball',
+  // toys & games
+  toy: 'toy game doll puzzle', toys: 'toy game doll puzzle', game: 'game', games: 'game', puzzle: 'puzzle', doll: 'doll', 'remote car': 'remote car', lego: 'blocks', blocks: 'blocks', ludo: 'ludo', carrom: 'carrom', chess: 'chess',
+  khilona: 'toy game doll puzzle', khilone: 'toy game doll puzzle', gudiya: 'doll', bommalu: 'toy game doll puzzle', bomma: 'toy doll',
+  'బొమ్మలు': 'toy', 'బొమ్మ': 'toy doll', 'ఆట': 'game', 'ఆటలు': 'game', 'లూడో': 'ludo', 'క్యారమ్': 'carrom', 'చెస్': 'chess',
+  'खिलौना': 'toy', 'खिलौने': 'toy', 'गुड़िया': 'doll', 'लूडो': 'ludo', 'कैरम': 'carrom', 'शतरंज': 'chess',
+  // home & kitchen
+  kitchen: 'kitchen', cooker: 'pressure cooker', 'pressure cooker': 'pressure cooker', tawa: 'tawa', kadai: 'kadai', kadhai: 'kadai', pan: 'pan', bottle: 'bottle', tiffin: 'tiffin box', bucket: 'bucket', mop: 'mop', broom: 'broom',
+  bartan: 'utensils', bartan_set: 'utensils', balti: 'bucket', jhadu: 'broom', pochha: 'mop',
+  'వంటగది': 'kitchen', 'కుక్కర్': 'pressure cooker', 'పెనం': 'tawa', 'బాణలి': 'kadai', 'గిన్నెలు': 'utensils', 'బకెట్': 'bucket', 'చీపురు': 'broom', 'సీసా': 'bottle', penam: 'tawa', baanali: 'kadai', ginnelu: 'utensils', cheepuru: 'broom',
+  'रसोई': 'kitchen', 'कुकर': 'pressure cooker', 'तवा': 'tawa', 'कढ़ाई': 'kadai', 'बर्तन': 'utensils', 'बाल्टी': 'bucket', 'झाड़ू': 'broom', 'पोछा': 'mop', 'बोतल': 'bottle', 'टिफिन': 'tiffin box',
+})
+
 const TELUGU = /[؀-ۿऀ-ॿ஀-௿ఀ-೿]/ // any non-Latin Indian script
 export function norm(s) {
   return String(s || '').toLowerCase().normalize('NFC').replace(/[^\u0600-\u06ff\u0900-\u097f\u0b80-\u0bff\u0c00-\u0cffa-z0-9]+/g, ' ').trim()

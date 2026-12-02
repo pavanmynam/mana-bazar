@@ -1,7 +1,8 @@
 import { Fragment, useState, useEffect } from 'react'
 import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
-import { StatusBadge, BottomNav, Stat } from './ui'
+import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
+import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 
 export default function Admin() {
   const { db } = useStore()
@@ -20,9 +21,10 @@ export default function Admin() {
         {tab === 'settings' && <Settings db={db} />}
         {tab === 'agent' && <Agent />}
         {tab === 'payouts' && <Payouts db={db} />}
+        {tab === 'business' && <Business db={db} />}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
-        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
+        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
       ]} />
     </>
   )
@@ -540,6 +542,110 @@ function Payouts({ db }) {
           {riders.map((r) => { const u = db.users.find((x) => x.id === r.id); return accRow({ type: 'rider', id: r.id, name: '🛵 ' + (u?.name || 'Rider'), sub: u?.phone }) })}
         </tbody>
       </table></div>
+    </>
+  )
+}
+
+// ---------------------------------------------------------------- business report
+// How much business the platform does: totals, each shop's sales, who orders
+// the most, and every transaction. Sales = delivered orders.
+function Business({ db }) {
+  const [period, setPeriod] = useState('30d')
+  const [method, setMethod] = useState('all')
+  const [shopF, setShopF] = useState('')
+  const all = inPeriod(db.orders, period)
+  const sum = summarize(all, db.settings.commission)
+  const shopName = (id) => db.shops.find((s) => s.id === id)?.name || 'Shop'
+  const person = (id) => db.users.find((u) => u.id === id)
+
+  const byShop = new Map()
+  for (const o of all) {
+    const r = byShop.get(o.shopId) || { id: o.shopId, orders: 0, delivered: 0, sales: 0 }
+    r.orders++
+    if (o.status === 'delivered') { r.delivered++; r.sales += o.itemTotal }
+    byShop.set(o.shopId, r)
+  }
+  const shops = [...byShop.values()].sort((a, b) => b.sales - a.sales)
+
+  const byCustomer = new Map()
+  for (const o of all) {
+    const r = byCustomer.get(o.customerId) || { id: o.customerId, orders: 0, spent: 0, last: 0 }
+    r.orders++
+    if (o.status === 'delivered' || o.paymentStatus === 'paid') r.spent += o.total
+    r.last = Math.max(r.last, o.createdAt)
+    byCustomer.set(o.customerId, r)
+  }
+  const customers = [...byCustomer.values()].sort((a, b) => b.spent - a.spent || b.orders - a.orders).slice(0, 15)
+
+  const tx = all.filter((o) => (method === 'all' || (method === 'cash' ? o.payment === 'COD' : o.payment !== 'COD')) && (!shopF || o.shopId === shopF))
+  const [limit, sentinel, more] = useShowMore(30, `${period}|${method}|${shopF}`)
+
+  return (
+    <>
+      <h2 className="page-title">📈 Business</h2>
+      <PeriodChips value={period} onChange={setPeriod} />
+      <div className="stats">
+        <Stat icon="💰" label="Sales (GMV)" value={money(sum.gmv)} tone="orange" />
+        <Stat icon="🧾" label="Orders" value={sum.orders} />
+        <Stat icon="✅" label="Delivered" value={sum.delivered} tone="green" />
+        <Stat icon="🏦" label="Mee Bazar commission" value={money(sum.commission)} tone="green" />
+      </div>
+      <div className="card bill">
+        <div><span>Items sold (delivered)</span><span>{money(sum.itemSales)}</span></div>
+        <div><span>Delivery fees collected</span><span>{money(sum.deliveryFees)}</span></div>
+        <div><span>Promo discounts given</span><span>− {money(sum.discounts)}</span></div>
+        <div><span>Paid online / UPI</span><span>{money(sum.online)}</span></div>
+        <div><span>Paid in cash</span><span>{money(sum.cash)}</span></div>
+        <div><span>Average order</span><span>{money(sum.avg)}</span></div>
+        <div><span>Cancelled / rejected orders</span><span>{sum.cancelled}</span></div>
+        <div className="total"><span>Shops' share (after commission)</span><span>{money(sum.shopShare)}</span></div>
+      </div>
+
+      <h3 className="section-title">Sales by shop</h3>
+      {shops.length === 0 ? <div className="empty">No orders in this period</div> : (
+        <div className="card table-wrap"><table>
+          <thead><tr><th>Shop</th><th>Orders</th><th>Sales</th><th>Commission</th><th>Shop gets</th></tr></thead>
+          <tbody>{shops.map((r) => {
+            const c = Math.round((r.sales * db.settings.commission) / 100)
+            return (
+              <tr key={r.id} className="tap" onClick={() => setShopF(shopF === r.id ? '' : r.id)}>
+                <td><b>{shopName(r.id)}</b>{shopF === r.id && <small className="muted"> · filtered</small>}</td>
+                <td>{r.delivered}/{r.orders}</td><td>{money(r.sales)}</td><td>{money(c)}</td><td>{money(r.sales - c)}</td>
+              </tr>
+            )
+          })}</tbody>
+        </table></div>
+      )}
+
+      <h3 className="section-title">Top customers</h3>
+      {customers.length === 0 ? <div className="empty">No customers in this period</div> : (
+        <div className="card table-wrap"><table>
+          <thead><tr><th>Customer</th><th>Orders</th><th>Spent</th><th>Last order</th></tr></thead>
+          <tbody>{customers.map((r) => {
+            const u = person(r.id)
+            return <tr key={r.id}><td><b>{u?.name || 'Customer'}</b><br /><small className="muted">{u?.phone}</small></td><td>{r.orders}</td><td>{money(r.spent)}</td><td><small>{timeAgo(r.last)}</small></td></tr>
+          })}</tbody>
+        </table></div>
+      )}
+
+      <h3 className="section-title">Transactions <small>· {tx.length}</small></h3>
+      <div className="chips">
+        {[['all', 'All'], ['online', 'Online / UPI'], ['cash', 'Cash']].map(([k, l]) => <button key={k} className={method === k ? 'active' : ''} onClick={() => setMethod(k)}>{l}</button>)}
+        {shopF && <button className="active" onClick={() => setShopF('')}>{shopName(shopF)} ✕</button>}
+      </div>
+      {tx.length === 0 && <div className="empty">No transactions</div>}
+      <div className="card tx-list">
+        {tx.slice(0, limit).map((o) => (
+          <div key={o.id} className="tx-row">
+            <span className="tx-main">
+              <b>#{o.code} · {shopName(o.shopId)}</b>
+              <small className="muted">{fmtDate(o.createdAt)} · {person(o.customerId)?.name || 'Customer'} · {METHOD[o.payment] || o.payment} · {paymentText(o)}</small>
+            </span>
+            <span className="tx-amt"><b>{money(o.total)}</b><small><StatusBadge s={o.status} /></small></span>
+          </div>
+        ))}
+      </div>
+      <ShowMore shown={Math.min(limit, tx.length)} total={tx.length} sentinel={sentinel} more={more} />
     </>
   )
 }
