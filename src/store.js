@@ -167,26 +167,108 @@ function rememberRole(role) {
   try { if (role) localStorage.setItem(ROLE_KEY, role); else localStorage.removeItem(ROLE_KEY) } catch { /* ignore */ }
 }
 
+async function getCatalog(q = '') {
+  const r = await fetch(`${apiBase()}/api/catalog${q}`)
+  if (!r.ok) throw new Error('catalog ' + r.status)
+  return r.json()
+}
 async function fetchCatalog() {
-  const get = async (q) => {
-    const r = await fetch(`${apiBase()}/api/catalog${q}`)
-    if (!r.ok) throw new Error('catalog ' + r.status)
-    return r.json()
-  }
-  const meta = await get('')
+  const meta = await getCatalog('')
   if (!Array.isArray(meta.shops)) throw new Error('catalog: bad answer')
-  const PARALLEL = 6
-  const pages = Math.ceil((meta.productCount || 0) / meta.pageSize) + 1 // +1 in case the estimate is low
-  const byId = new Map()
-  let oldest = meta.at
-  for (let start = 0; start < pages && start < 200; start += PARALLEL) {
-    const batch = []
-    for (let i = start; i < Math.min(start + PARALLEL, pages); i++) batch.push(get(`?page=${i}`))
-    const res = await Promise.all(batch)
-    for (const r of res) { for (const p of r.products) byId.set(p.id, p); oldest = Math.min(oldest, r.at) }
-    if (res[res.length - 1].products.length < meta.pageSize) break
+  return meta
+}
+
+// ---------- products: loaded per shop, never the whole marketplace ----------
+// 'all'  = every product this user may see is in db.products (admin, fallback)
+// 'some' = only the shops in loadedShops (customers, owners, riders)
+let productMode = 'all'
+const loadedShops = new Set()
+const inflight = new Map() // shopId -> Promise
+let area = null // { key, lat, lng } the customer's delivery area
+const TILE = 0.025 // same as api/catalog.js
+const AREA_MAX_SHOPS = 300
+
+export function isShopLoaded(shopId) { return productMode === 'all' || loadedShops.has(shopId) }
+
+async function fetchProductsOfShops(ids) {
+  const PAGE = 1000, all = []
+  for (let i = 0; i < ids.length; i += 40) {
+    const chunk = ids.slice(i, i + 40)
+    for (let start = 0; ; start += PAGE) {
+      const { data, error } = await supabase.from('products').select('*').in('shop_id', chunk).order('id').range(start, start + PAGE - 1)
+      if (error) return { data: all, error }
+      all.push(...data)
+      if (data.length < PAGE) break
+    }
   }
-  return { ...meta, products: [...byId.values()], at: oldest }
+  return { data: all, error: null }
+}
+
+// Put freshly read products of these shops into the cache (replacing their old ones).
+function mergeShopProducts(shopIds, rows, at) {
+  const ids = new Set(shopIds)
+  let mapped = rows.map(mapProduct)
+  if (at) mapped = withRecentPatches('products', mapped, at).filter((p) => ids.has(p.shopId))
+  db = { ...db, products: [...db.products.filter((p) => !ids.has(p.shopId)), ...mapped] }
+  for (const id of ids) loadedShops.add(id)
+  emit()
+}
+
+async function loadShopsNow(ids) {
+  try {
+    const answers = await Promise.all(ids.map((id) => getCatalog(`?shop=${id}`)))
+    answers.forEach((r, i) => mergeShopProducts([ids[i]], r.products, r.at))
+  } catch (e) { // cache unreachable: read Supabase directly
+    console.warn('Shop products from cache failed, reading Supabase directly', e)
+    const { data, error } = await fetchProductsOfShops(ids)
+    if (!error) mergeShopProducts(ids, data, null)
+  }
+}
+
+// Make sure these shops' products are in the cache (shop page, cart, buy again).
+export function ensureShopProducts(shopIds) {
+  if (productMode === 'all') return Promise.resolve()
+  const want = [...new Set(shopIds)].filter(Boolean)
+  const need = want.filter((id) => !loadedShops.has(id) && !inflight.has(id))
+  for (let i = 0; i < need.length; i += 6) { // at most 6 requests at a time
+    const batch = need.slice(i, i + 6)
+    const prev = i ? inflight.get(need[i - 1]) : null
+    const job = (prev ? prev.catch(() => {}) : Promise.resolve()).then(() => loadShopsNow(batch))
+    for (const id of batch) inflight.set(id, job.finally(() => inflight.delete(id)))
+  }
+  return Promise.all(want.map((id) => inflight.get(id)).filter(Boolean))
+}
+
+// The customer's delivery location: preload the products of nearby shops so
+// search works instantly. Call whenever the location changes.
+export function setCustomerArea(lat, lng) {
+  if (lat == null || lng == null) return
+  const key = `${Math.floor(lat / TILE)}_${Math.floor(lng / TILE)}`
+  if (area?.key === key) return
+  area = { key, lat, lng }
+  loadArea()
+}
+async function loadArea() {
+  if (productMode === 'all' || !area) return
+  const { key, lat, lng } = area
+  try {
+    const r = await getCatalog(`?area=${key}`)
+    if (area?.key === key) mergeShopProducts(r.shopIds, r.products, r.at)
+  } catch (e) { // cache unreachable: nearest shops from the list we have, read directly
+    console.warn('Area products from cache failed, reading Supabase directly', e)
+    const d = (s) => (s.lat == null ? 1e9 : (s.lat - lat) ** 2 + (s.lng - lng) ** 2)
+    const ids = db.shops.filter((s) => s.status === 'approved').sort((a, b) => d(a) - d(b)).slice(0, AREA_MAX_SHOPS).map((s) => s.id)
+    const { data, error } = await fetchProductsOfShops(ids)
+    if (!error && area?.key === key) mergeShopProducts(ids, data, null)
+  }
+}
+
+// After a full refresh (e.g. phone was asleep): re-read the products we hold.
+function reloadLoadedProducts() {
+  if (area) loadArea()
+  const others = [...loadedShops].slice(-30)
+  for (const id of others) loadedShops.delete(id)
+  ensureShopProducts(others)
 }
 
 // Live (realtime) changes from the last 15 minutes, so an older cached copy
@@ -220,30 +302,47 @@ export async function refresh() {
   const patchesAtStart = patchCount
   loading = (async () => {
     const signedIn = !!session.userId
-    // Public catalogue: shops, products, categories, settings. The original
-    // direct Supabase read is kept as-is and is still used for shop owners,
-    // riders and admin (they must see their own unapproved shops etc.), and
-    // as the automatic fallback whenever the cached /api/catalog is unreachable.
-    const direct = () => Promise.all([
+    // Know the role before choosing what to download (one tiny read, once).
+    if (signedIn && !myRole) {
+      const { data } = await supabase.from('profiles').select('role').eq('id', session.userId).maybeSingle()
+      if (data?.role) rememberRole(data.role)
+    }
+    const role = signedIn ? myRole : null
+    // Categories, settings and shops: the original direct Supabase read, still
+    // used for shop owners, riders and admin, and as the automatic fallback
+    // whenever the cached /api/catalog is unreachable.
+    const directMeta = () => Promise.all([
       supabase.from('categories').select('*').eq('active', true).order('sort'),
       supabase.from('settings').select('*').eq('id', 1).maybeSingle(),
       supabase.from('shops').select(SHOP_PUBLIC_COLUMNS).order('created_at'),
-      fetchAllProducts(),
     ])
-    const useCache = !signedIn || myRole === 'customer'
+    // Products: with thousands of shops a phone must never download every
+    // product. Admin (and an unknown role) still gets everything, a shop owner
+    // only their own shops, a rider none; customers load nearby shops
+    // (setCustomerArea) and any other shop when it is opened (ensureShopProducts).
+    const directAll = async () => {
+      const [c, f, sh] = await directMeta()
+      if (role === 'delivery') return [c, f, sh, null, null, 'some']
+      if (role === 'owner' || role === 'customer') {
+        const own = role === 'owner' ? (sh.data || []).filter((x) => x.owner_id === session.userId).map((x) => x.id) : []
+        return [c, f, sh, own.length ? await fetchProductsOfShops(own) : { data: [] }, null, 'some', own]
+      }
+      return [c, f, sh, await fetchAllProducts(), null, 'all']
+    }
+    const useCache = !signedIn || role === 'customer'
     const publicData = useCache
       ? fetchCatalog()
-          .then((c) => [{ data: c.categories }, { data: c.settings }, { data: c.shops }, { data: c.products }, c.at])
-          .catch((e) => { console.warn('Catalog cache unavailable, reading Supabase directly', e); return direct() })
-      : direct()
-    const [[cats, cfg, shops, products, snapshotAt], orders, profiles, adm, partners] = await Promise.all([
+          .then((c) => [{ data: c.categories }, { data: c.settings }, { data: c.shops }, null, c.at, 'some'])
+          .catch((e) => { console.warn('Catalog cache unavailable, reading Supabase directly', e); return directAll() })
+      : directAll()
+    const [[cats, cfg, shops, products, snapshotAt, mode, ownShops], orders, profiles, adm, partners] = await Promise.all([
       publicData,
       signedIn ? supabase.from('orders').select('*').order('created_at', { ascending: false }) : { data: [] },
       signedIn ? supabase.from('profiles').select('*') : { data: [] },
       supabase.rpc('admin_exists'),
       signedIn ? supabase.from('delivery_partners').select('*') : { data: [] },
     ])
-    for (const r of [cats, cfg, shops, products, orders, profiles]) if (r.error) console.error(r.error)
+    for (const r of [cats, cfg, shops, products || {}, orders, profiles]) if (r.error) console.error(r.error)
     if (cats.data?.length) {
       CATEGORIES = cats.data.map((c) => ({ id: c.id, name: c.name, te: c.name_te, icon: c.icon, color: c.color, group: c.group_name, kind: c.kind }))
     }
@@ -253,10 +352,24 @@ export async function refresh() {
     const meRole = signedIn && !profiles.error ? (profiles.data || []).find((p) => p.id === session.userId)?.role : null
     if (!shops.error && (meRole === 'owner' || meRole === 'admin')) shops.data = await withShopPrivate(shops.data, meRole)
     let mappedShops = shops.error ? db.shops : (shops.data || []).map(mapShop)
-    let mappedProducts = products.error ? db.products : (products.data || []).map(mapProduct)
-    if (snapshotAt) { // cached copy can be up to a minute old: keep newer live changes
-      mappedShops = withRecentPatches('shops', mappedShops, snapshotAt)
-      mappedProducts = withRecentPatches('products', mappedProducts, snapshotAt)
+    if (snapshotAt) mappedShops = withRecentPatches('shops', mappedShops, snapshotAt) // cached copy can be a minute old
+    let mappedProducts
+    if (mode === 'all') {
+      productMode = 'all'
+      loadedShops.clear()
+      mappedProducts = products.error ? db.products : (products.data || []).map(mapProduct)
+    } else {
+      if (productMode === 'all') { loadedShops.clear(); db = { ...db, products: [] } } // switched to partial loading
+      productMode = 'some'
+      if (products) { // owner: exactly their own shops
+        loadedShops.clear()
+        for (const id of ownShops || []) loadedShops.add(id)
+        mappedProducts = products.error ? db.products : (products.data || []).map(mapProduct)
+      } else { // customer / rider: keep what is loaded; it is re-read below
+        const live = new Set(mappedShops.map((x) => x.id))
+        for (const id of [...loadedShops]) if (!live.has(id)) loadedShops.delete(id)
+        mappedProducts = db.products.filter((x) => loadedShops.has(x.shopId))
+      }
     }
     const shopOwners = new Map(mappedShops.map((s) => [s.ownerId, s.id]))
     if (signedIn && !profiles.error) {
@@ -280,6 +393,7 @@ export async function refresh() {
     loadFailed = !!(session.userId && profiles.error)
     ready = true
     emit()
+    if (!products && productMode === 'some' && role !== 'delivery') reloadLoadedProducts() // in the background
   })()
   try { await loading } finally { loading = null }
   // A live change landed while we were reading: our snapshot may have undone it.
@@ -319,6 +433,7 @@ async function applyChanges() {
     if (p.eventType === 'DELETE') { if (p.old?.id) deletes[table].add(p.old.id); continue }
     const row = p.new
     if (!row?.id) continue
+    if (table === 'products' && !isShopLoaded(row.shop_id)) continue // a shop this phone has not opened
     // Owners/admin always re-read shops, so their private KYC fields come along.
     const shopStaff = table === 'shops' && (myRole === 'owner' || myRole === 'admin')
     if (table === 'orders' || shopStaff || (BIG_COLS[table] || []).some((k) => !(k in row))) refetch[table].add(row.id)
@@ -390,13 +505,20 @@ function subscribe() {
 }
 
 if (typeof window !== 'undefined') {
+  // Both of these report the saved login at start-up; load only once for it
+  // (loading twice downloaded the whole catalogue twice on every app open).
+  let sessionKnown = false
   supabase.auth.getSession().then(({ data }) => {
-    session = { ...session, userId: data.session?.user?.id || null }
+    const id = data.session?.user?.id || null
+    if (sessionKnown && id === session.userId) return
+    sessionKnown = true
+    session = { ...session, userId: id }
     refresh(); subscribe()
   })
   supabase.auth.onAuthStateChange((_event, s) => {
     const id = s?.user?.id || null
     if (id !== session.userId) {
+      sessionKnown = true
       if (!id || session.userId) rememberRole(null) // logged out / switched account
       session = { ...session, userId: id }
       emit(); refresh(); subscribe()

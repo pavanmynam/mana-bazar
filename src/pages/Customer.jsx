@@ -3,7 +3,7 @@ import {
   useStore, CATEGORIES, addToCart, cartTotals, placeOrder, setOrderStatus, updateUser,
   availablePromos, checkPromo, paymentsConfig, payOnline, fetchShopReviews, fetchOrderReview, submitReview, changeMyPassword,
   money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
-  fetchRiderPosition, createTicket, fetchMyTickets, ticketCode,
+  fetchRiderPosition, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
 } from '../store'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
@@ -38,6 +38,9 @@ export default function Customer({ user }) {
   const setLang = (l) => { setLangState(l); try { localStorage.setItem('mb_lang', l) } catch { /* ignore */ } }
 
   useEffect(() => { window.scrollTo(0, 0) }, [tab, shopId, trackId])
+  // Products are loaded per shop: keep the cart's shop loaded (prices, savings).
+  const cartShop = session.cart?.shopId
+  useEffect(() => { if (cartShop) ensureShopProducts([cartShop]) }, [cartShop])
   // Tidy the ?shop= link out of the address bar once it has been used.
   useEffect(() => {
     if (window.location.search.includes('shop=')) window.history.replaceState(null, '', window.location.pathname)
@@ -97,6 +100,16 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
     }).catch(() => setLocOpen(true)).finally(() => setLocBusy(false))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const shops = useMemo(() => db.shops.filter((s) => s.status === 'approved'), [db.shops])
+  // Preload the products of shops around the delivery location (search, voice,
+  // barcode). No location yet: the middle of all shops.
+  const centre = useMemo(() => {
+    const pts = shops.filter((s) => s.lat != null && s.lng != null)
+    if (!pts.length) return null
+    const mid = (a) => a.sort((x, y) => x - y)[Math.floor(a.length / 2)]
+    return { lat: mid(pts.map((s) => s.lat)), lng: mid(pts.map((s) => s.lng)) }
+  }, [shops])
+  const areaLat = here?.lat ?? centre?.lat, areaLng = here?.lng ?? centre?.lng
+  useEffect(() => { setCustomerArea(areaLat, areaLng) }, [areaLat, areaLng])
   const [scanning, setScanning] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const [voice, setVoice] = useState(false)
@@ -140,6 +153,8 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
     : withDistance
   // "Nearby shops": only shops within NEARBY_KM of the delivery location, nearest first.
   if (nearby && here && !cat && !query) list = list.filter((s) => s.km != null && s.km <= NEARBY_KM)
+  // Thousands of shops: draw 30 at a time, more while scrolling.
+  const [shopLimit, shopSentinel, moreShops] = useShowMore(30, `${cat}|${query}|${nearby}`)
 
   return (
     <>
@@ -230,7 +245,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       </h3>
       {list.length === 0 && <div className="empty">{nearby && here ? t.noNearby : t.noShops}</div>}
       <div className="shop-list">
-        {list.map((s) => {
+        {list.slice(0, shopLimit).map((s) => {
           const c = CATEGORIES.find((x) => x.id === s.category)
           const hits = matchingProducts.filter((p) => p.shopId === s.id)
           const etaWindow = etaWithDistance(s.eta, s.km)
@@ -254,6 +269,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
           )
         })}
       </div>
+      <ShowMore shown={Math.min(shopLimit, list.length)} total={list.length} sentinel={shopSentinel} more={moreShops} />
     </>
   )
 }
@@ -289,6 +305,13 @@ function ShopPage({ db, cart, shopId, back }) {
   const [detail, setDetail] = useState(null)
   const [limit, sentinel, more] = useShowMore(40, `${shopId}|${type}|${q}`)
   const all = useMemo(() => db.products.filter((p) => p.shopId === shopId), [db.products, shopId])
+  const [loadTry, setLoadTry] = useState(0)
+  const [loadFailed, setLoadFailed] = useState(false)
+  useEffect(() => {
+    setLoadFailed(false)
+    ensureShopProducts([shopId]).then(() => { if (!isShopLoaded(shopId)) setLoadFailed(true) })
+  }, [shopId, loadTry])
+  const loadingItems = !isShopLoaded(shopId)
   if (!shop) return <><button className="back" onClick={back}>← Back</button><div className="empty">Shop not found</div></>
   const types = [...new Set(all.map((p) => p.type).filter(Boolean))]
   const query = q.trim().toLowerCase()
@@ -348,7 +371,9 @@ function ShopPage({ db, cart, shopId, back }) {
           {types.map((t) => <button key={t} className={type === t ? 'active' : ''} onClick={() => setType(t)}>{t}</button>)}
         </div>
       )}
-      {products.length === 0 && <div className="empty">No products found</div>}
+      {loadingItems && !loadFailed && <div className="empty">Loading items…</div>}
+      {loadingItems && loadFailed && <div className="empty">Could not load items. <button className="btn sm" onClick={() => setLoadTry((n) => n + 1)}>Try again</button></div>}
+      {!loadingItems && products.length === 0 && <div className="empty">No products found</div>}
       {shownGroups.map(([g, list, total]) => (
         <section key={g || 'all'}>
           {g && <h3 className="section-title">{g} <small className="muted">({total})</small></h3>}
@@ -1078,6 +1103,9 @@ export function catLabel(c, lang) {
 // Buy again: everything the customer got delivered before, newest first,
 // with today's price and stock from the shop. One tap adds it to the cart.
 function BuyAgain({ db, user, cart, t, openShop, goTab }) {
+  const pastShops = [...new Set(db.orders.filter((x) => x.customerId === user.id && x.status === 'delivered').map((o) => o.shopId))].slice(0, 30)
+  const pastKey = pastShops.join(',')
+  useEffect(() => { ensureShopProducts(pastKey ? pastKey.split(',') : []) }, [pastKey])
   const shopOf = new Map(db.shops.map((s) => [s.id, s]))
   const byId = new Map(db.products.map((p) => [p.id, p]))
   const seen = new Set()
