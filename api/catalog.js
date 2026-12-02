@@ -1,5 +1,10 @@
-// GET /api/catalog            -> { at, categories, settings, shops, productCount, pageSize }
-// GET /api/catalog?page=N     -> { at, products }   (1000 products per page)
+// GET /api/catalog              -> { at, categories, settings, shops, productCount, pageSize }
+// GET /api/catalog?area=LAT_LNG  -> { at, shopIds, products }  products of the shops around a map tile
+// GET /api/catalog?shop=ID       -> { at, products }           one shop's products
+// GET /api/catalog?page=N        -> { at, products }           (older app versions: 1000 per page)
+//
+// With thousands of shops a phone must never download every product. The app
+// loads the shops near the customer (?area) and any other shop when opened (?shop).
 //
 // The public catalogue (what a visitor who is not logged in can see), served
 // through Vercel's CDN cache — the same idea as Next.js "Incremental Static
@@ -36,11 +41,57 @@ function cached(body) {
   return res
 }
 
+// Area tiles: 0.025° (~2.8 km). An area answer covers the tile and its 8
+// neighbours (~8 km box), nearest shops first, up to AREA_MAX products.
+export const TILE = 0.025
+const AREA_MAX_PRODUCTS = 6000, AREA_MAX_SHOPS = 300, IDS_PER_QUERY = 40
+
+async function productsOf(ids, stopAt = Infinity) {
+  const out = [], done = []
+  for (let i = 0; i < ids.length && out.length < stopAt; i += IDS_PER_QUERY) {
+    const chunk = ids.slice(i, i + IDS_PER_QUERY)
+    for (let start = 0; ; start += PAGE) {
+      const r = await rest(`products?select=*&shop_id=in.(${chunk.join(',')})&order=id`,
+        { 'range-unit': 'items', range: `${start}-${start + PAGE - 1}` })
+      const rows = await r.json()
+      out.push(...rows)
+      if (rows.length < PAGE) break
+    }
+    done.push(...chunk)
+  }
+  return { products: out, shopIds: done }
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
 export function OPTIONS() { return preflight() }
 
 export async function GET(request) {
   try {
-    const page = new URL(request.url).searchParams.get('page')
+    const params = new URL(request.url).searchParams
+    const shop = params.get('shop')
+    if (shop != null) {
+      if (!UUID.test(shop)) return json({ error: 'bad shop id' }, 400)
+      return cached({ at: Date.now(), ...(await productsOf([shop])) })
+    }
+    const area = params.get('area')
+    if (area != null) {
+      const m = /^(-?\d{1,5})_(-?\d{1,5})$/.exec(area)
+      if (!m) return json({ error: 'bad area' }, 400)
+      const ty = Number(m[1]), tx = Number(m[2])
+      const lat0 = ((ty - 1) * TILE).toFixed(4), lat1 = ((ty + 2) * TILE).toFixed(4)
+      const lng0 = ((tx - 1) * TILE).toFixed(4), lng1 = ((tx + 2) * TILE).toFixed(4)
+      const [near, noCoords] = await Promise.all([
+        rest(`shops?select=id,lat,lng&lat=gte.${lat0}&lat=lt.${lat1}&lng=gte.${lng0}&lng=lt.${lng1}`).then((r) => r.json()),
+        rest('shops?select=id&or=(lat.is.null,lng.is.null)&limit=50').then((r) => r.json()),
+      ])
+      const cy = (ty + 0.5) * TILE, cx = (tx + 0.5) * TILE
+      const ids = near
+        .sort((a, b) => ((a.lat - cy) ** 2 + (a.lng - cx) ** 2) - ((b.lat - cy) ** 2 + (b.lng - cx) ** 2))
+        .map((s) => s.id).concat(noCoords.map((s) => s.id)).slice(0, AREA_MAX_SHOPS)
+      return cached({ at: Date.now(), ...(await productsOf(ids, AREA_MAX_PRODUCTS)) })
+    }
+    const page = params.get('page')
     if (page != null) {
       const n = Math.max(0, Math.min(500, parseInt(page, 10) || 0))
       const r = await rest(`products?select=*&order=id`, { 'range-unit': 'items', range: `${n * PAGE}-${n * PAGE + PAGE - 1}` })
