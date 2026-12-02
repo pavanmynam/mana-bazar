@@ -808,6 +808,11 @@ export async function setPayoutAccount(partyType, partyId, accountId) {
   const { error } = await supabase.from('payout_accounts').upsert({ party_type: partyType, party_id: partyId, account_id: acc, updated_at: new Date().toISOString() })
   return error ? { error: fail(error) } : { ok: true }
 }
+// Shop owner: Razorpay payouts for their shop (empty if Route is not set up).
+export async function fetchShopPayouts(shopId) {
+  const { data, error } = await supabase.from('payouts').select('order_id,amount,status,created_at').eq('party_type', 'shop').eq('party_id', shopId).order('created_at', { ascending: false }).limit(500)
+  return error ? { error: fail(error) } : { rows: data || [] }
+}
 export async function setRouteEnabled(on) {
   const { error } = await supabase.from('settings').update({ route_enabled: !!on }).eq('id', 1)
   return error ? { error: fail(error) } : { ok: true }

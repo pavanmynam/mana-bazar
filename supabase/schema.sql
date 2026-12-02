@@ -998,3 +998,13 @@ revoke all on public.payouts from anon;
 
 -- Master switch: nothing is transferred until the admin turns this on.
 alter table public.settings add column if not exists route_enabled boolean not null default false;
+
+-- ---------------------------------------------------------------------
+-- 20. MORE DEPARTMENTS: pets, sports & fitness, toys & games, home & kitchen
+-- ---------------------------------------------------------------------
+insert into public.categories (id, name, name_te, icon, color, group_name, kind, sort) values
+  ('pets',         'Pet Supplies',     'పెట్ సప్లైస్',         '🐾', '#fdf2e9', 'Retail & Fashion', 'products', 62),
+  ('sports',       'Sports & Fitness', 'స్పోర్ట్స్ & ఫిట్‌నెస్', '🏏', '#e8f5e9', 'Retail & Fashion', 'products', 64),
+  ('toys',         'Toys & Games',     'బొమ్మలు & గేమ్స్',      '🧸', '#fce4ec', 'Retail & Fashion', 'products', 66),
+  ('home_kitchen', 'Home & Kitchen',   'హోమ్ & కిచెన్',        '🍳', '#fff8e1', 'Home & Hardware',  'products', 115)
+on conflict (id) do nothing;

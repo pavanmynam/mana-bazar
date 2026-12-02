@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL,
-  shopLink, upiQrImage,
+  shopLink, upiQrImage, fetchShopPayouts,
 } from '../store'
+import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Scanner, { lookupBarcode } from './Scanner'
 import { LegalLinks } from './Legal'
@@ -150,6 +151,10 @@ export const PRODUCT_TYPES = {
   footwear: ['Men', 'Women', 'Kids', 'Sports', 'Slippers'],
   stationery: ['Notebooks', 'Pens & Pencils', 'Art & Craft', 'Office', 'School Kits'],
   books: ['Textbooks', 'Competitive Exams', 'Novels', 'Children', 'Telugu Books'],
+  pets: ['Dog Food', 'Cat Food', 'Bird & Fish Food', 'Treats', 'Toys & Accessories', 'Grooming', 'Pet Health'],
+  sports: ['Cricket', 'Badminton', 'Football', 'Gym & Fitness', 'Yoga', 'Cycling', 'Sportswear'],
+  toys: ['Soft Toys', 'Board Games', 'Puzzles', 'Remote Control', 'Dolls', 'Educational', 'Outdoor Play'],
+  home_kitchen: ['Cookware', 'Pressure Cookers', 'Storage & Containers', 'Bottles & Tiffins', 'Cleaning', 'Home Decor', 'Bath'],
 }
 
 function Products({ db, shop }) {
@@ -277,33 +282,76 @@ function Products({ db, shop }) {
   )
 }
 
-function Dashboard({ db, orders }) {
-  const delivered = orders.filter((o) => o.status === 'delivered')
-  const sales = delivered.reduce((s, o) => s + o.itemTotal, 0)
-  const commission = Math.round((sales * db.settings.commission) / 100)
-  const today = new Date().toDateString()
-  const todayOrders = orders.filter((o) => new Date(o.createdAt).toDateString() === today)
+function Dashboard({ db, orders, shop }) {
+  const [period, setPeriod] = useState('30d')
+  const [method, setMethod] = useState('all')
+  const [payouts, setPayouts] = useState(null)
+  useEffect(() => { fetchShopPayouts(shop.id).then(setPayouts) }, [shop.id])
+  const list = inPeriod(orders, period)
+  const sum = summarize(list, db.settings.commission)
+  const shown = list.filter((o) => method === 'all' || (method === 'cash' ? o.payment === 'COD' : o.payment !== 'COD'))
+  const [limit, sentinel, more] = useShowMore(20, `${period}|${method}`)
+  const pay = payouts && !payouts.error ? payouts.rows.filter((p) => list.some((o) => o.id === p.order_id)) : null
+  const sentToBank = pay ? pay.filter((p) => p.status === 'sent').reduce((s, p) => s + Number(p.amount), 0) : 0
+  // Best sellers in this period (delivered orders only).
+  const sold = new Map()
+  for (const o of list.filter((x) => x.status === 'delivered')) for (const it of o.items) {
+    const cur = sold.get(it.name) || { name: it.name, qty: 0, amount: 0 }
+    cur.qty += it.qty; cur.amount += it.price * it.qty; sold.set(it.name, cur)
+  }
+  const top = [...sold.values()].sort((a, b) => b.amount - a.amount).slice(0, 5)
+  const nameOf = (id) => (db.users.find((u) => u.id === id)?.name || 'Customer').split(' ')[0]
   return (
     <>
+      <PeriodChips value={period} onChange={setPeriod} />
       <div className="stats">
-        <Stat icon="🧾" label="Total Orders" value={orders.length} />
-        <Stat icon="📅" label="Today's Orders" value={todayOrders.length} />
-        <Stat icon="✅" label="Delivered" value={delivered.length} tone="green" />
-        <Stat icon="💰" label="Total Sales" value={money(sales)} tone="orange" />
+        <Stat icon="🧾" label="Orders" value={sum.orders} />
+        <Stat icon="✅" label="Delivered" value={sum.delivered} tone="green" />
+        <Stat icon="💰" label="Sales" value={money(sum.itemSales)} tone="orange" />
+        <Stat icon="🏦" label="Your earnings" value={money(sum.shopShare)} tone="green" />
       </div>
       <div className="card bill">
-        <div><span>Sales (delivered)</span><span>{money(sales)}</span></div>
-        <div><span>Mee Bazar commission ({db.settings.commission}%)</span><span>− {money(commission)}</span></div>
-        <div className="total"><span>Your Earnings</span><span>{money(sales - commission)}</span></div>
+        <div><span>Sales (delivered items)</span><span>{money(sum.itemSales)}</span></div>
+        <div><span>Mee Bazar commission ({db.settings.commission}%)</span><span>− {money(sum.commission)}</span></div>
+        <div className="total"><span>Your Earnings</span><span>{money(sum.shopShare)}</span></div>
+        <div><span>Paid online / UPI</span><span>{money(sum.online)}</span></div>
+        <div><span>Paid in cash</span><span>{money(sum.cash)}</span></div>
+        {pay && pay.length > 0 && <div><span>Sent to your bank (Razorpay)</span><span>{money(sentToBank)}</span></div>}
       </div>
-      <h3 className="section-title">Order status summary</h3>
-      <div className="card">
-        {Object.keys(STATUS_LABEL).map((s) => {
-          const n = orders.filter((o) => o.status === s).length
-          return n ? <div key={s} className="row"><StatusBadge s={s} /><b>{n}</b></div> : null
+
+      {top.length > 0 && (
+        <>
+          <h3 className="section-title">Best sellers</h3>
+          <div className="card">
+            {top.map((t) => <div key={t.name} className="row"><span>{t.name} <small className="muted">× {t.qty}</small></span><b>{money(t.amount)}</b></div>)}
+          </div>
+        </>
+      )}
+
+      <h3 className="section-title">Transactions <small>· {shown.length}</small></h3>
+      <div className="chips">
+        {[['all', 'All'], ['online', 'Online / UPI'], ['cash', 'Cash']].map(([k, l]) => <button key={k} className={method === k ? 'active' : ''} onClick={() => setMethod(k)}>{l}</button>)}
+      </div>
+      {shown.length === 0 && <div className="empty">No orders in this period</div>}
+      <div className="card tx-list">
+        {shown.slice(0, limit).map((o) => {
+          const share = o.status === 'delivered' ? o.itemTotal - Math.round((o.itemTotal * db.settings.commission) / 100) : 0
+          const po = pay?.find((p) => p.order_id === o.id)
+          return (
+            <div key={o.id} className="tx-row">
+              <span className="tx-main">
+                <b>#{o.code} · {nameOf(o.customerId)}</b>
+                <small className="muted">{fmtDate(o.createdAt)} · {o.items.reduce((n, i) => n + i.qty, 0)} items · {METHOD[o.payment] || o.payment} · {paymentText(o)}{po ? ` · bank: ${po.status === 'sent' ? 'sent' : po.status.replace('_', ' ')}` : ''}</small>
+              </span>
+              <span className="tx-amt">
+                <b>{money(o.itemTotal)}</b>
+                <small>{o.status === 'delivered' ? <span className="tx-paid">You get {money(share)}</span> : <StatusBadge s={o.status} />}</small>
+              </span>
+            </div>
+          )
         })}
-        {orders.length === 0 && <small className="muted">No orders yet</small>}
       </div>
+      <ShowMore shown={Math.min(limit, shown.length)} total={shown.length} sentinel={sentinel} more={more} />
     </>
   )
 }
