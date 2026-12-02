@@ -652,8 +652,46 @@ export async function askAgent(messages, decision) {
 
 // Opens Razorpay checkout for an unpaid order.
 // Resolves { ok } | { cancelled } | { error }.
+// Cashfree checkout script, loaded only when Cashfree is the chosen gateway.
+let cashfreeScript = null
+function loadCashfree() {
+  if (window.Cashfree) return Promise.resolve()
+  cashfreeScript ||= new Promise((resolve, reject) => {
+    const el = document.createElement('script')
+    el.src = 'https://sdk.cashfree.com/js/v3/cashfree.js'
+    el.onload = resolve
+    el.onerror = () => { cashfreeScript = null; reject(new Error('Could not load Cashfree')) }
+    document.head.appendChild(el)
+  })
+  return cashfreeScript
+}
+
+async function payWithCashfree(orderId) {
+  const { data } = await supabase.auth.getSession()
+  const r = await fetch(`${apiBase()}/api/cashfree-order`, {
+    method: 'POST', headers: { authorization: `Bearer ${data.session?.access_token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ orderId }),
+  })
+  const o = await r.json().catch(() => ({}))
+  if (!r.ok) return { error: o.error || 'Could not start payment' }
+  await loadCashfree()
+  const cf = window.Cashfree({ mode: o.mode === 'sandbox' ? 'sandbox' : 'production' })
+  const result = await cf.checkout({ paymentSessionId: o.paymentSessionId, redirectTarget: '_modal' })
+  // Whatever the popup says, ask our server (which asks Cashfree) if it is really paid.
+  const v = await fetch(`${apiBase()}/api/cashfree-verify`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ orderId }),
+  })
+  const j = await v.json().catch(() => ({}))
+  await refresh()
+  if (v.ok && j.paid) return { ok: true }
+  if (result?.error && !result?.paymentDetails) return { cancelled: true }
+  return { error: j.error || 'Payment not confirmed yet. If money was taken, it will update in a minute.' }
+}
+
 export async function payOnline(orderId) {
   try {
+    const cfg = await paymentsConfig()
+    if (cfg.gateway === 'cashfree') return await payWithCashfree(orderId)
     const { data } = await supabase.auth.getSession()
     const token = data.session?.access_token
     const r = await fetch(`${apiBase()}/api/razorpay-order`, {
@@ -798,14 +836,19 @@ export async function fetchPayouts() {
   if (err) return { error: /payout|route_enabled/.test(err.message || '') ? 'Payout tables are not in the database yet. Run the "19. RAZORPAY ROUTE PAYOUTS" SQL in Supabase first.' : fail(err) }
   return { payouts: p.data, accounts: a.data, enabled: !!s.data?.route_enabled }
 }
-export async function setPayoutAccount(partyType, partyId, accountId) {
-  const acc = String(accountId || '').trim()
-  if (!acc) {
+// field: 'account_id' (Razorpay Route acc_...) or 'cashfree_vendor_id' (Cashfree Easy Split vendor id).
+export async function setPayoutAccount(partyType, partyId, value, field = 'account_id') {
+  const v = String(value || '').trim() || null
+  if (v && field === 'account_id' && !/^acc_[A-Za-z0-9]+$/.test(v)) return { error: 'Razorpay linked account id looks like acc_XXXXXXXX (Razorpay → Route → Accounts)' }
+  if (v && field === 'cashfree_vendor_id' && !/^[A-Za-z0-9_-]{3,50}$/.test(v)) return { error: 'Cashfree vendor id: 3–50 letters, numbers, - or _ (the Vendor ID you set in Cashfree → Easy Split → Vendors)' }
+  const { data: cur } = await supabase.from('payout_accounts').select('*').eq('party_type', partyType).eq('party_id', partyId).maybeSingle()
+  const next = { ...(cur || {}), party_type: partyType, party_id: partyId, [field]: v, updated_at: new Date().toISOString() }
+  if (!next.account_id && !next.cashfree_vendor_id) {
     const { error } = await supabase.from('payout_accounts').delete().eq('party_type', partyType).eq('party_id', partyId)
     return error ? { error: fail(error) } : { ok: true }
   }
-  if (!/^acc_[A-Za-z0-9]+$/.test(acc)) return { error: 'Linked account id looks like acc_XXXXXXXX (copy it from Razorpay → Route → Accounts)' }
-  const { error } = await supabase.from('payout_accounts').upsert({ party_type: partyType, party_id: partyId, account_id: acc, updated_at: new Date().toISOString() })
+  const { error } = await supabase.from('payout_accounts').upsert(next)
+  if (error && /cashfree_vendor_id|null value/.test(error.message || '')) return { error: 'Run the "21. CASHFREE" SQL in Supabase first, then try again.' }
   return error ? { error: fail(error) } : { ok: true }
 }
 // Shop owner: Razorpay payouts for their shop (empty if Route is not set up).

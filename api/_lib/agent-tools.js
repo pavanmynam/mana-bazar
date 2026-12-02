@@ -301,18 +301,22 @@ export const TOOLS = [
     },
   },
   {
-    ...obj('link_payout_account', 'Save (or clear) the Razorpay Route linked account id (acc_...) for a shop or a rider, so their payouts can be sent.', {
-      party_type: str('shop or rider', { enum: ['shop', 'rider'] }), party_id: str('Shop uuid or rider (profile) uuid'), account_id: str('acc_... from Razorpay Dashboard → Route → Accounts; empty to remove'),
-    }, ['party_type', 'party_id', 'account_id']),
+    ...obj('link_payout_account', 'Save the payout id for a shop or a rider so their payouts can be sent: a Razorpay Route linked account id (acc_...) and/or a Cashfree Easy Split vendor id.', {
+      party_type: str('shop or rider', { enum: ['shop', 'rider'] }), party_id: str('Shop uuid or rider (profile) uuid'),
+      account_id: str('acc_... from Razorpay → Route → Accounts (optional)'), cashfree_vendor_id: str('Vendor ID from Cashfree → Easy Split → Vendors (optional)'),
+    }, ['party_type', 'party_id']),
     write: true,
-    run: async ({ party_type, party_id, account_id }) => {
-      const acc = String(account_id || '').trim()
-      if (!acc) return db(`payout_accounts?party_type=eq.${party_type}&party_id=eq.${enc(party_id)}`, { method: 'DELETE' })
-      if (!/^acc_[A-Za-z0-9]+$/.test(acc)) return { error: 'Account id must look like acc_XXXXXXXX' }
-      return db('payout_accounts?on_conflict=party_type,party_id', {
-        method: 'POST', prefer: 'return=representation,resolution=merge-duplicates',
-        body: [{ party_type, party_id, account_id: acc, updated_at: new Date().toISOString() }],
-      })
+    run: async ({ party_type, party_id, account_id, cashfree_vendor_id }) => {
+      const body = { party_type, party_id, updated_at: new Date().toISOString() }
+      if (account_id !== undefined) {
+        if (account_id && !/^acc_[A-Za-z0-9]+$/.test(account_id)) return { error: 'Razorpay account id must look like acc_XXXXXXXX' }
+        body.account_id = account_id || null
+      }
+      if (cashfree_vendor_id !== undefined) {
+        if (cashfree_vendor_id && !/^[A-Za-z0-9_-]{3,50}$/.test(cashfree_vendor_id)) return { error: 'Cashfree vendor id: 3-50 letters, numbers, - or _' }
+        body.cashfree_vendor_id = cashfree_vendor_id || null
+      }
+      return db('payout_accounts?on_conflict=party_type,party_id', { method: 'POST', prefer: 'return=representation,resolution=merge-duplicates', body: [body] })
     },
   },
 ]

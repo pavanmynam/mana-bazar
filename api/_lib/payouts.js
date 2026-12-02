@@ -1,6 +1,7 @@
-// Razorpay Route payouts: when an online-paid order is delivered, send the
-// shop owner's share and the rider's pay from that payment to their Razorpay
-// Linked Accounts (acc_...). Mee Bazar keeps the rest.
+// Payouts: when an online-paid order is delivered, send the shop owner's share
+// and the rider's pay from that payment to them. Mee Bazar keeps the rest.
+//   Razorpay orders -> Razorpay Route transfers to Linked Accounts (acc_...)
+//   Cashfree orders -> Cashfree Easy Split to Vendors (vendor ids)
 //
 //   shop  gets  item total − commission %        (same as the owner's Earnings screen)
 //   rider gets  "rider pay per order" from Settings
@@ -9,7 +10,7 @@
 // Safe to call many times for the same order: each (order, shop|rider) pair has
 // one row in `payouts`, and only the caller that creates or re-claims that row
 // may send money for it. Nothing is sent while settings.route_enabled is off.
-import { db, razorpay } from './server.js'
+import { cashfree, cfOrderId, db, razorpay } from './server.js'
 
 const enc = encodeURIComponent
 const paise = (rupees) => Math.round(Number(rupees) * 100)
@@ -48,7 +49,8 @@ export async function settleOrder(orderId) {
   const [settings] = await db('settings?id=eq.1&select=commission_percent,partner_pay_per_order,route_enabled')
   if (!settings?.route_enabled) return { order_id: orderId, skipped: 'Route payouts are switched off in Settings' }
 
-  const [order] = await db(`orders?id=eq.${enc(orderId)}&select=id,code,status,payment_method,payment_status,razorpay_payment_id,item_total,total,shop_id,delivery_partner_id`)
+  // select=* so this keeps working before the payment_gateway column exists.
+  const [order] = await db(`orders?id=eq.${enc(orderId)}&select=*`)
   if (!order) return { order_id: orderId, skipped: 'Order not found' }
   if (order.status !== 'delivered') return { order: order.code, skipped: 'Order is not delivered yet' }
   if (order.payment_method !== 'razorpay' || order.payment_status !== 'paid') return { order: order.code, skipped: 'Not an online-paid order (cash orders are settled by hand)' }
@@ -62,6 +64,7 @@ export async function settleOrder(orderId) {
   const alreadySent = sentBefore.reduce((s, r) => s + paise(r.amount), 0)
   const todo = parties.filter((p) => !sentBefore.some((r) => r.party_type === p.type))
   if (!todo.length) return { order: order.code, skipped: 'Already paid out' }
+  if (order.payment_gateway === 'cashfree') return settleCashfree(order, todo)
 
   // Route only lets us pass on what is left after Razorpay's fee and tax.
   const payment = await razorpay(`payments/${order.razorpay_payment_id}`)
@@ -69,7 +72,7 @@ export async function settleOrder(orderId) {
   const available = Number(payment.amount) - Number(payment.fee || 0) - Number(payment.tax || 0) - alreadySent
   const needed = todo.reduce((s, p) => s + p.amount, 0)
 
-  const accounts = await db(`payout_accounts?select=party_type,party_id,account_id&or=(${parties.map((p) => `and(party_type.eq.${p.type},party_id.eq.${p.id})`).join(',')})`)
+  const accounts = await db(`payout_accounts?select=*&or=(${parties.map((p) => `and(party_type.eq.${p.type},party_id.eq.${p.id})`).join(',')})`)
   const report = { order: order.code, results: [] }
 
   for (const p of todo) {
@@ -110,6 +113,55 @@ export async function settleOrder(orderId) {
     }
   }
   return report
+}
+
+// Cashfree Easy Split: one split call per order covering the shop and the rider
+// together (Cashfree takes one split per order), so it waits until both have a
+// vendor id. Cashfree must receive the split within its split window after
+// payment (2 days by default); after that the money stays with Mee Bazar.
+async function settleCashfree(order, todo) {
+  const report = { order: order.code, gateway: 'cashfree', results: [] }
+  const accounts = await db(`payout_accounts?select=*&or=(${todo.map((p) => `and(party_type.eq.${p.type},party_id.eq.${p.id})`).join(',')})`)
+  const vendorOf = (p) => accounts.find((a) => a.party_type === p.type && a.party_id === p.id)?.cashfree_vendor_id || null
+  const needed = todo.reduce((s, p) => s + p.amount, 0)
+
+  // Claim every row first so no other request splits this order at the same time.
+  const rows = []
+  for (const p of todo) {
+    const row = await claim(order.id, p.type, p.id, p.amount)
+    if (!row) {
+      for (const r of rows) await finish(r, { status: 'failed', error: 'Another payout for this order was running; will retry' })
+      return { ...report, results: [{ status: 'already in progress or sent' }] }
+    }
+    rows.push(row)
+  }
+  const missing = todo.filter((p) => !vendorOf(p))
+  if (missing.length) {
+    for (const [i, p] of todo.entries()) {
+      await finish(rows[i], { status: 'waiting_account', account_id: vendorOf(p), error: `No Cashfree vendor id for the ${missing.map((m) => m.type).join(' and ')} yet` })
+    }
+    return { ...report, results: todo.map((p) => ({ party: p.type, status: 'waiting_account', amount: rupees(p.amount) })) }
+  }
+  const fail = async (msg) => {
+    for (const [i, p] of todo.entries()) await finish(rows[i], { status: 'failed', account_id: vendorOf(p), error: msg })
+    return { ...report, results: todo.map((p) => ({ party: p.type, status: 'failed', error: msg })) }
+  }
+  if (needed > paise(order.total)) return fail(`Order total is ₹${rupees(paise(order.total))} but shares need ₹${rupees(needed)}. Check the promo discount or rider pay, then settle by hand.`)
+  if (todo.some((p) => p.amount < 100)) return fail('A share is below ₹1, nothing to send')
+  try {
+    const out = await cashfree(`easy-split/orders/${cfOrderId(order.id)}/split`, {
+      method: 'POST',
+      body: { split: todo.map((p) => ({ vendor_id: vendorOf(p), amount: rupees(p.amount), tags: { order: String(order.code), party: p.type } })) },
+    })
+    if (out?.status && out.status !== 'OK') throw new Error(out.message || 'Split failed')
+    for (const [i, p] of todo.entries()) {
+      await finish(rows[i], { status: 'sent', account_id: vendorOf(p), razorpay_transfer_id: `cashfree_split:${cfOrderId(order.id)}`, error: null })
+    }
+    return { ...report, results: todo.map((p) => ({ party: p.type, status: 'sent', amount: rupees(p.amount) })) }
+  } catch (e) {
+    const msg = String(e.message || e)
+    return fail(/eligible|window|expired|already processed/i.test(msg) ? `Cashfree could not split this order (${msg}). The split window after payment may have passed; pay this one by hand.` : msg.slice(0, 500))
+  }
 }
 
 // Delivered online-paid orders from the last `days` days that still need payouts.
