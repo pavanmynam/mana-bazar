@@ -1034,3 +1034,44 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.shop_private(uuid[]) from public, anon;
 grant execute on function public.shop_private(uuid[]) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 22. CRM (admin only): shop onboarding leads + notes / follow-ups
+-- crm_leads  = shops we are talking to that are not on the app yet.
+-- crm_notes  = call notes and follow-up reminders on a lead, shop or customer.
+-- Only admins can see or change these.
+-- ---------------------------------------------------------------------
+create table if not exists public.crm_leads (
+  id           uuid primary key default gen_random_uuid(),
+  shop_name    text not null,
+  owner_name   text,
+  phone        text,
+  area         text,
+  category_id  text,
+  stage        text not null default 'new'
+               check (stage in ('new','contacted','interested','signed_up','lost')),
+  follow_up_on date,
+  shop_id      uuid references public.shops(id) on delete set null,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create index if not exists crm_leads_stage_idx on public.crm_leads(stage);
+
+create table if not exists public.crm_notes (
+  id           uuid primary key default gen_random_uuid(),
+  party_type   text not null check (party_type in ('lead','shop','customer')),
+  party_id     uuid not null,
+  body         text not null,
+  follow_up_on date,
+  done         boolean not null default false,
+  created_at   timestamptz not null default now()
+);
+create index if not exists crm_notes_party_idx on public.crm_notes(party_type, party_id);
+
+alter table public.crm_leads enable row level security;
+alter table public.crm_notes enable row level security;
+drop policy if exists crm_leads_admin on public.crm_leads;
+create policy crm_leads_admin on public.crm_leads for all using (public.is_admin()) with check (public.is_admin());
+drop policy if exists crm_notes_admin on public.crm_notes;
+create policy crm_notes_admin on public.crm_notes for all using (public.is_admin()) with check (public.is_admin());
+revoke all on public.crm_leads, public.crm_notes from anon;

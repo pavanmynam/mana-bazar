@@ -2,6 +2,7 @@ import { Fragment, useState, useEffect } from 'react'
 import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
+import Crm from './Crm'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 
 export default function Admin() {
@@ -22,9 +23,10 @@ export default function Admin() {
         {tab === 'agent' && <Agent />}
         {tab === 'payouts' && <Payouts db={db} />}
         {tab === 'business' && <Business db={db} />}
+        {tab === 'crm' && <Crm db={db} />}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
-        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
+        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['crm', '🤝', 'CRM'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
       ]} />
     </>
   )
