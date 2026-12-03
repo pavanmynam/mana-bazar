@@ -1163,3 +1163,42 @@ export async function replyTicket(id, { reply, status }) {
   const { error } = await supabase.from('support_tickets').update({ admin_reply: reply || null, status }).eq('id', id)
   return error ? fail(error) : null
 }
+
+// ---------- CRM (admin only): shop leads + notes / follow-ups ----------
+export const LEAD_STAGES = [
+  ['new', '🆕 New'], ['contacted', '📞 Contacted'], ['interested', '🤝 Interested'],
+  ['signed_up', '✅ Signed up'], ['lost', '❌ Not interested'],
+]
+export async function fetchCrm() {
+  const [leads, notes] = await Promise.all([
+    supabase.from('crm_leads').select('*').order('created_at', { ascending: false }).limit(5000),
+    supabase.from('crm_notes').select('*').order('created_at', { ascending: false }).limit(5000),
+  ])
+  const error = leads.error || notes.error
+  if (error) {
+    console.error(error)
+    const missing = error.code === '42P01' || error.code === 'PGRST205' || /crm_/.test(error.message || '')
+    return { error: missing ? 'CRM tables not found — run section 22 (CRM) of supabase/schema.sql in the Supabase SQL editor.' : fail(error) }
+  }
+  return { leads: leads.data || [], notes: notes.data || [] }
+}
+export async function saveLead(lead) {
+  const row = { ...lead, updated_at: new Date().toISOString() }
+  const q = lead.id ? supabase.from('crm_leads').update(row).eq('id', lead.id) : supabase.from('crm_leads').insert(row)
+  const { error } = await q
+  return error ? fail(error) : null
+}
+export async function deleteLead(id) {
+  const { error } = await supabase.from('crm_leads').delete().eq('id', id)
+  if (!error) await supabase.from('crm_notes').delete().eq('party_type', 'lead').eq('party_id', id)
+  return error ? fail(error) : null
+}
+export async function addCrmNote({ partyType, partyId, body, followUpOn }) {
+  const { error } = await supabase.from('crm_notes')
+    .insert({ party_type: partyType, party_id: partyId, body, follow_up_on: followUpOn || null })
+  return error ? fail(error) : null
+}
+export async function setCrmNoteDone(id, done) {
+  const { error } = await supabase.from('crm_notes').update({ done }).eq('id', id)
+  return error ? fail(error) : null
+}

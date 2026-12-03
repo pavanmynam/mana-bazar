@@ -563,3 +563,18 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .bottom-nav { overflow-x: auto; scrollbar-width: none; }
 .bottom-nav::-webkit-scrollbar { display: none; }
 .bottom-nav button { flex: 1 0 auto; }
+
+/* ---------- admin CRM ---------- */
+.crm-progress { height: 10px; background: var(--bg); border-radius: 999px; overflow: hidden; margin: 8px 0 6px; }
+.crm-progress span { display: block; height: 100%; background: linear-gradient(90deg, var(--brand), var(--green)); border-radius: 999px; transition: width .6s ease; }
+.crm-due { color: #c62828; font-weight: 700; }
+.row.tap { cursor: pointer; }
+.crm-notes { margin-top: 10px; border-top: 1px solid var(--line); padding-top: 8px; }
+.crm-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.crm-note > span { flex: 1 1 100%; white-space: pre-line; }
+.crm-note.done > span { text-decoration: line-through; color: var(--muted); }
+.crm-add-note { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.crm-add-note input:first-child { flex: 1 1 200px; }
+.crm-add-note input[type=date] { flex: 0 0 150px; }
+.badge.crm-new { background: #e3f2fd; } .badge.crm-contacted { background: #fff3e0; } .badge.crm-interested { background: #f3e5f5; }
+.badge.crm-signed_up { background: #e8f5e9; color: var(--green); } .badge.crm-lost { background: #fdecea; color: #c62828; }
