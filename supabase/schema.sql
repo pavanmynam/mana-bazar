@@ -1075,6 +1075,8 @@ create policy crm_leads_admin on public.crm_leads for all using (public.is_admin
 drop policy if exists crm_notes_admin on public.crm_notes;
 create policy crm_notes_admin on public.crm_notes for all using (public.is_admin()) with check (public.is_admin());
 revoke all on public.crm_leads, public.crm_notes from anon;
+-- Logged-in users need table rights; the policies above still limit rows to admins.
+grant select, insert, update, delete on public.crm_leads, public.crm_notes to authenticated;
 
 -- ---------------------------------------------------------------------
 -- 23. CASHFREE (second payment gateway, with Easy Split payouts)
