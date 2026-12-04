@@ -1,0 +1,7 @@
+# Mee Bazar - https://www.meebazar.shop
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api/
+
+Sitemap: https://www.meebazar.shop/sitemap.xml
