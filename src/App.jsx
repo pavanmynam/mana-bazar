@@ -12,6 +12,10 @@ import { lazy, Suspense } from 'react'
 // opened in a browser at meebazar.shop, not logged in, not the installed app.
 const Website = lazy(() => import('./website/Website.jsx'))
 function showWebsite() {
+  // meebazar.shop/home always shows the website, even on a phone that is
+  // logged in or has the app installed (Android opens meebazar.shop links
+  // from WhatsApp inside the installed app). Share this link for the site.
+  if (window.location.pathname.replace(/\/+$/, '').toLowerCase() === '/home') return true
   if (window.location.pathname !== '/' || isStandalone()) return false
   if (new URLSearchParams(window.location.search).has('source')) return false // opened from the installed app
   try {
