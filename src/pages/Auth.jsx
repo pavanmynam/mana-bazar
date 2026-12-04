@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, createFirstAdmin, useStore, resetPasswordWithOtp } from '../store'
 import { otpEnabled, sendOtp, verifyOtp } from '../otp'
 import { LegalLinks, BUSINESS } from './Legal'
-import { InstallBanner } from '../install'
+import { InstallBanner, installRequested } from '../install'
 
 const ROLES = [
   { id: 'customer', label: 'Customer', icon: '🧑' },
@@ -101,6 +101,7 @@ export default function Auth() {
         {role === 'customer' && <div className="hero-cats">{CATEGORIES.map((c) => <span key={c.id} title={c.name}>{c.icon}</span>)}</div>}
       </div>
 
+      {installRequested && <InstallBanner role={role} />}
       <form className="card auth-card" onSubmit={submit}>
         <h2>
           {adminSetup ? 'Create Admin Account'
@@ -192,7 +193,7 @@ export default function Auth() {
           </p>
         )}
       </form>
-      <InstallBanner role={role} />
+      {!installRequested && <InstallBanner role={role} />}
       {role === 'customer' && (
         <>
           <a className="partner-cta" href="/partner">🏪 Own a shop? <b>Sell on Mee Bazar →</b></a>

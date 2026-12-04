@@ -110,6 +110,25 @@ export function initWebsite(root) {
     }), { rootMargin: '-45% 0px -50% 0px' })
     root.querySelectorAll('#home, section[id]').forEach((sec) => spy.observe(sec))
 
+  // Install guide: Android / iPhone tabs, copy-link buttons
+  const tabs = [...root.querySelectorAll('.tabs button')]
+  const showGuide = (b) => {
+    tabs.forEach((x) => x.classList.toggle('on', x === b))
+    root.querySelectorAll('[data-guide]').forEach((g) => g.classList.toggle('on', g.dataset.guide === b.dataset.tab))
+    root.querySelectorAll('[data-guide-note]').forEach((g) => { g.style.display = g.dataset.guideNote === b.dataset.tab ? '' : 'none' })
+    root.querySelectorAll('[data-guide].on .reveal').forEach((el) => el.classList.add('in'))
+  }
+  tabs.forEach((b) => b.addEventListener('click', () => showGuide(b)))
+  const isIPhone = !/android/i.test(navigator.userAgent) && (/iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+  if (isIPhone) showGuide(root.querySelector('.tabs [data-tab="iphone"]'))
+  root.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(b.dataset.copy)
+      b.textContent = 'Copied ✓'
+      timers.push(setTimeout(() => { b.textContent = 'Copy' }, 1500))
+    } catch { window.prompt('Copy this link', b.dataset.copy) }
+  }))
+
   // Phone menu (☰)
   const menu = root.querySelector('.menu')
   root.querySelector('.burger').addEventListener('click', () => menu.classList.toggle('open'))
