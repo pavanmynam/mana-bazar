@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from 'react'
-import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts } from '../store'
+import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Crm from './Crm'
@@ -306,7 +306,33 @@ function Settings({ db }) {
         </div>
         <button className="btn primary" onClick={() => { updateSettings(f); setSaved(true); setTimeout(() => setSaved(false), 1500) }}>{saved ? 'Saved ✓' : 'Save'}</button>
       </div>
+      <DemoShopsSwitch db={db} />
     </>
+  )
+}
+
+// Demo (sample) shops are for testing; real customers should not order from them.
+function DemoShopsSwitch({ db }) {
+  const [busy, setBusy] = useState(false)
+  const on = !!db.settings.showDemoShops
+  const demo = db.shops.filter((s) => s.isSample).length
+  const real = db.shops.filter((s) => !s.isSample && s.status === 'approved').length
+  async function toggle() {
+    setBusy(true)
+    const r = await setShowDemoShops(!on)
+    setBusy(false)
+    if (r.error) alert(r.error)
+  }
+  return (
+    <div className="card">
+      <div className="row">
+        <div>
+          <b>Demo shops for customers: {on ? 'SHOWN' : 'HIDDEN'}</b><br />
+          <small className="muted">{demo} demo shops · {real} real approved shops. When hidden, customers only see real shops. Admin still sees everything.</small>
+        </div>
+        <button className={'btn ' + (on ? 'primary' : 'ghost')} disabled={busy} onClick={toggle}>{on ? 'Hide demo shops' : 'Show demo shops'}</button>
+      </div>
+    </div>
   )
 }
 

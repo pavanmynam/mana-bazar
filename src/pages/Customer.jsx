@@ -99,7 +99,8 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       else setLocOpen(true) // laptop Wi-Fi guess: let the customer confirm or search
     }).catch(() => setLocOpen(true)).finally(() => setLocBusy(false))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  const shops = useMemo(() => db.shops.filter((s) => s.status === 'approved'), [db.shops])
+  // Customers see real shops only; demo shops appear just when the admin switches them on.
+  const shops = useMemo(() => db.shops.filter((s) => s.status === 'approved' && (db.settings.showDemoShops || !s.isSample)), [db.shops, db.settings.showDemoShops])
   // Preload the products of shops around the delivery location (search, voice,
   // barcode). No location yet: the middle of all shops.
   const centre = useMemo(() => {
