@@ -1010,7 +1010,74 @@ insert into public.categories (id, name, name_te, icon, color, group_name, kind,
 on conflict (id) do nothing;
 
 -- ---------------------------------------------------------------------
--- 21. CASHFREE (second payment gateway, with Easy Split payouts)
+-- 21. PRIVATE SHOP KYC DETAILS
+-- Anyone can list approved shops, but the owner's legal name, licence
+-- numbers and KYC documents are visible only to that shop's owner and admin.
+-- Apply AFTER the app version that reads shops with SHOP_PUBLIC_COLUMNS is live
+-- (older app versions use select('*'), which these grants refuse).
+-- ---------------------------------------------------------------------
+revoke select on public.shops from anon, authenticated;
+grant select (id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id,
+  is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km,
+  rating_avg, rating_count, prices_confirmed_at, is_sample, created_at, description, photo_url,
+  phone_verified, notice) on public.shops to anon, authenticated;
+
+create or replace function public.shop_private(shop_ids uuid[])
+returns table (id uuid, owner_legal_name text, gst_number text, fssai_number text,
+  drug_license_number text, trade_license_number text, kyc_doc_path text, kyc_note text,
+  kyc_docs jsonb, admin_checklist jsonb)
+language sql stable security definer set search_path = public as $$
+  select s.id, s.owner_legal_name, s.gst_number, s.fssai_number, s.drug_license_number,
+         s.trade_license_number, s.kyc_doc_path, s.kyc_note, s.kyc_docs, s.admin_checklist
+  from public.shops s
+  where s.id = any(shop_ids) and (s.owner_id = auth.uid() or public.is_admin())
+$$;
+revoke all on function public.shop_private(uuid[]) from public, anon;
+grant execute on function public.shop_private(uuid[]) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 22. CRM (admin only): shop onboarding leads + notes / follow-ups
+-- crm_leads  = shops we are talking to that are not on the app yet.
+-- crm_notes  = call notes and follow-up reminders on a lead, shop or customer.
+-- Only admins can see or change these.
+-- ---------------------------------------------------------------------
+create table if not exists public.crm_leads (
+  id           uuid primary key default gen_random_uuid(),
+  shop_name    text not null,
+  owner_name   text,
+  phone        text,
+  area         text,
+  category_id  text,
+  stage        text not null default 'new'
+               check (stage in ('new','contacted','interested','signed_up','lost')),
+  follow_up_on date,
+  shop_id      uuid references public.shops(id) on delete set null,
+  created_at   timestamptz not null default now(),
+  updated_at   timestamptz not null default now()
+);
+create index if not exists crm_leads_stage_idx on public.crm_leads(stage);
+
+create table if not exists public.crm_notes (
+  id           uuid primary key default gen_random_uuid(),
+  party_type   text not null check (party_type in ('lead','shop','customer')),
+  party_id     uuid not null,
+  body         text not null,
+  follow_up_on date,
+  done         boolean not null default false,
+  created_at   timestamptz not null default now()
+);
+create index if not exists crm_notes_party_idx on public.crm_notes(party_type, party_id);
+
+alter table public.crm_leads enable row level security;
+alter table public.crm_notes enable row level security;
+drop policy if exists crm_leads_admin on public.crm_leads;
+create policy crm_leads_admin on public.crm_leads for all using (public.is_admin()) with check (public.is_admin());
+drop policy if exists crm_notes_admin on public.crm_notes;
+create policy crm_notes_admin on public.crm_notes for all using (public.is_admin()) with check (public.is_admin());
+revoke all on public.crm_leads, public.crm_notes from anon;
+
+-- ---------------------------------------------------------------------
+-- 23. CASHFREE (second payment gateway, with Easy Split payouts)
 -- ---------------------------------------------------------------------
 -- Which gateway took the online payment. payment_method stays 'razorpay'
 -- for every online order (it means "paid online").
