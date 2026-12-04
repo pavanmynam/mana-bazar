@@ -24,6 +24,19 @@ export const APP_LINKS = [
   { role: 'owner', path: '/partner', icon: '🏪', name: 'MB Partner', te: 'షాప్ ఓనర్ యాప్', who: 'Shop owners' },
   { role: 'delivery', path: '/delivery', icon: '🛵', name: 'MB Rider', te: 'డెలివరీ పార్ట్నర్ యాప్', who: 'Riders' },
 ]
+// Opened from the website's "Install … app" button (link ends in ?install=1):
+// show the install card at the top and already open, even if it was closed
+// before. The flag is removed from the address so it doesn't stick around.
+export const installRequested = (() => {
+  try {
+    const u = new URL(window.location.href)
+    if (u.searchParams.get('install') !== '1') return false
+    u.searchParams.delete('install')
+    window.history.replaceState(null, '', u.pathname + u.search + u.hash)
+    return true
+  } catch { return false }
+})()
+
 const ROLE_APP = { customer: 'Mee Bazar app', owner: 'Shop Partner app', delivery: 'Rider app', admin: 'Admin app' }
 
 function useInstallState() {
@@ -36,8 +49,8 @@ function useInstallState() {
 export function InstallBanner({ role = 'customer', compact = false }) {
   const { canPrompt } = useInstallState()
   const key = 'mb_install_hide_' + role
-  const [hidden, setHidden] = useState(() => Number(localStorage.getItem(key) || 0) > Date.now())
-  const [help, setHelp] = useState(false)
+  const [hidden, setHidden] = useState(() => !installRequested && Number(localStorage.getItem(key) || 0) > Date.now())
+  const [help, setHelp] = useState(installRequested)
   if (isStandalone() || hidden) return null
 
   async function install() {
@@ -57,7 +70,7 @@ export function InstallBanner({ role = 'customer', compact = false }) {
   }
 
   return (
-    <div className={'install-banner' + (compact ? ' compact' : '')}>
+    <div className={'install-banner' + (compact ? ' compact' : '') + (installRequested ? ' wanted' : '')}>
       <img src="/icons/icon-192.png" alt="" width="40" height="40" />
       <div className="install-text">
         <b>Install {ROLE_APP[role]}</b>
@@ -65,7 +78,7 @@ export function InstallBanner({ role = 'customer', compact = false }) {
       </div>
       <button className="btn primary sm" onClick={install}>{canPrompt ? '📲 Install' : '📲 How?'}</button>
       <button className="install-x" onClick={close} aria-label="Close">✕</button>
-      {help && (
+      {help && !canPrompt && (
         <div className="install-help">
           {isIOS() ? (
             <ol>

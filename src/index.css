@@ -582,6 +582,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 /* Install app (Add to Home Screen) */
 .install-banner { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; max-width: 420px; margin: 12px auto 0; padding: 12px 34px 12px 12px; background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--sun); border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
 .install-banner img { border-radius: 10px; flex: none; }
+.install-banner.wanted { border-color: var(--sun); box-shadow: 0 0 0 3px rgba(255, 201, 60, .45); animation: ib-pulse 1.4s ease-in-out 3; }
+@keyframes ib-pulse { 50% { box-shadow: 0 0 0 7px rgba(255, 201, 60, .25); } }
 .install-text { flex: 1; min-width: 150px; }
 .install-text b { display: block; color: var(--brand); }
 .install-text small { color: var(--muted); font-size: 12px; }
