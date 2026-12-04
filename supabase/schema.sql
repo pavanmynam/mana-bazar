@@ -1089,3 +1089,9 @@ alter table public.orders add column if not exists payment_gateway text not null
 alter table public.payout_accounts alter column account_id drop not null;
 alter table public.payout_accounts add column if not exists cashfree_vendor_id text
   check (cashfree_vendor_id ~ '^[A-Za-z0-9_-]{3,50}$');
+
+-- ---------------------------------------------------------------------
+-- 24. DEMO SHOPS SWITCH: demo (is_sample) shops are hidden from customers
+-- unless the admin turns them on in Admin -> Settings.
+-- ---------------------------------------------------------------------
+alter table public.settings add column if not exists show_demo_shops boolean not null default false;

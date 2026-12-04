@@ -386,7 +386,9 @@ export async function refresh() {
       users: profiles.error ? db.users : (profiles.data || []).map((p) => mapProfile(p, shopOwners)),
       partners: partners.error ? db.partners : (partners.data || []).map(mapPartner),
       settings: cfg.error ? db.settings : cfg.data
-        ? { deliveryFee: num(cfg.data.delivery_fee), freeDeliveryAbove: num(cfg.data.free_delivery_above), commission: num(cfg.data.commission_percent) }
+        ? { deliveryFee: num(cfg.data.delivery_fee), freeDeliveryAbove: num(cfg.data.free_delivery_above), commission: num(cfg.data.commission_percent),
+            // Demo shops stay hidden from customers unless the admin turns them on.
+            showDemoShops: cfg.data.show_demo_shops === true }
         : emptyDb.settings,
     }
     if (!adm.error) adminExists = !!adm.data
@@ -801,6 +803,14 @@ export async function deleteProduct(id) {
   report(error)
   await refresh()
 }
+// Admin: show or hide the demo (sample) shops for customers.
+export async function setShowDemoShops(on) {
+  const { error } = await supabase.from('settings').update({ show_demo_shops: !!on }).eq('id', 1)
+  if (error) return { error: /show_demo_shops/.test(error.message || '') ? 'Run the "24. DEMO SHOPS SWITCH" SQL in Supabase first.' : fail(error) }
+  await refresh()
+  return { ok: true }
+}
+
 export async function updateSettings(patch) {
   const { error } = await supabase.from('settings').update({
     delivery_fee: patch.deliveryFee, free_delivery_above: patch.freeDeliveryAbove, commission_percent: patch.commission,
