@@ -1,0 +1,222 @@
+<!-- Mee Bazar website (home page for visitors who are not logged in).
+     Plain HTML: change text, links and sections here. 3D icons are named with
+     data-i="..." (Microsoft Fluent Emoji 3D names) and loaded by website.js. -->
+<div class="intro" id="intro"><img src="/logo.png" alt="" /></div>
+
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#home"><img src="/logo.png" alt="" /><div><b>Mee Bazar</b><small>మీ బజార్</small></div></a>
+    <button class="burger" aria-label="Menu">☰</button>
+    <nav class="menu">
+      <a href="#home">Home</a>
+      <a href="#shops">Shops</a>
+      <a href="#how">How it works</a>
+      <a href="#owners">Shop owners</a>
+      <a href="#riders">Riders</a>
+      <a href="#app">App</a>
+      <a href="#about">About</a>
+      <a href="#contact">Contact</a>
+      <a class="btn sun" href="/login"><img class="i3d" data-i="Shopping cart" alt="" /> Order now</a>
+    </nav>
+  </div>
+</header>
+
+<!-- HOME -->
+<div class="hero" id="home">
+  <div class="blob" style="background:#8f7bff;left:-120px;top:-120px"></div>
+  <div class="blob" style="background:#FFC93C;right:-160px;bottom:-200px;opacity:.25;animation-delay:-5s"></div>
+  <img class="i3d float" data-depth="30" data-i="Shopping bags" style="left:3%;top:12%" alt="" />
+  <img class="i3d float" data-depth="16" data-i="Sparkles" style="left:44%;top:8%;width:40px;animation-delay:-2s" alt="" />
+  <img class="i3d float" data-depth="24" data-i="Package" style="left:40%;bottom:10%;width:50px;animation-delay:-1s" alt="" />
+  <img class="i3d float" data-depth="34" data-i="Red apple" style="right:3%;bottom:14%;width:46px;animation-delay:-3s" alt="" />
+  <div class="wrap">
+    <div class="reveal">
+      <h1>Your local<br /><span class="rot-wrap"><span class="rot" id="rot">kirana</span></span>,<br /><span>delivered home.</span></h1>
+      <p class="te">మీ ఊరి అన్ని షాపులు – ఒకే చోట</p>
+      <p class="en">Groceries, medicines, bakery, vegetables and more from trusted shops near you in Hyderabad.</p>
+      <div class="cta">
+        <a class="btn sun" href="/login"><img class="i3d" data-i="Shopping cart" alt="" /> Order now</a>
+        <a class="btn line" href="#owners"><img class="i3d" data-i="Convenience store" alt="" /> Sell on Mee Bazar</a>
+      </div>
+      <div class="chips">
+        <span class="chip"><img class="i3d" data-i="Convenience store" alt="" />Local shops</span>
+        <span class="chip"><img class="i3d" data-i="Delivery truck" alt="" />Home delivery</span>
+        <span class="chip"><img class="i3d" data-i="Credit card" alt="" />Cash / UPI</span>
+      </div>
+    </div>
+    <div class="scene-box" id="scene"><div class="stage" id="stage"></div></div>
+  </div>
+</div>
+
+<div class="marquee"><div class="track" id="track"></div></div>
+
+<!-- SHOPS / CATEGORIES -->
+<section id="shops">
+  <div class="wrap">
+    <div class="head reveal"><small>Shops</small><h2>What can you order?</h2><p>మీకు కావలసినవి అన్నీ – మీ దగ్గర షాపుల నుంచే</p></div>
+    <div class="grid g6" id="cats"></div>
+  </div>
+</section>
+
+<!-- HOW IT WORKS -->
+<section class="alt" id="how">
+  <div class="wrap">
+    <div class="head reveal"><small>How it works</small><h2>Order in 3 easy steps</h2><p>3 స్టెప్స్ లో ఆర్డర్</p></div>
+    <div class="grid g3" style="position:relative">
+      <div class="steps-line"></div>
+      <div class="step tilt reveal"><div class="n">1</div><img class="i3d" data-i="Department store" alt="" /><h3>Pick a shop</h3><p>See shops near you and choose what you need. మీ దగ్గర షాపు ఎంచుకోండి.</p></div>
+      <div class="step tilt reveal" style="--rd:.15s"><div class="n">2</div><img class="i3d" data-i="Receipt" alt="" /><h3>Place your order</h3><p>Add to cart and pay by cash or UPI. ఆర్డర్ పెట్టండి.</p></div>
+      <div class="step tilt reveal" style="--rd:.3s"><div class="n">3</div><img class="i3d" data-i="Motor scooter" alt="" /><h3>Get it at home</h3><p>Our rider brings it to your door. ఇంటికే డెలివరీ.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- WHY -->
+<section id="why">
+  <div class="wrap">
+    <div class="head reveal"><small>Why Mee Bazar</small><h2>Shop local, the easy way</h2><p>మన ఊరి షాపులు – మన నమ్మకం</p></div>
+    <div class="grid g4">
+      <div class="why tilt reveal" style="--o:#ffe08a"><div class="orb"><img class="i3d" data-i="High voltage" alt="" /></div><h3>Fast delivery</h3><p>Shops near you, so your order comes quickly.</p></div>
+      <div class="why tilt reveal" style="--o:#bcdcff;--rd:.1s"><div class="orb"><img class="i3d" data-i="Shield" alt="" /></div><h3>Trusted shops</h3><p>Every shop is checked and approved by us.</p></div>
+      <div class="why tilt reveal" style="--o:#c8f0d3;--rd:.2s"><div class="orb"><img class="i3d" data-i="Coin" alt="" /></div><h3>Fair prices</h3><p>Same local shop prices. Pay by cash or UPI.</p></div>
+      <div class="why tilt reveal" style="--o:#ffc0cb;--rd:.3s"><div class="orb"><img class="i3d" data-i="Growing heart" alt="" /></div><h3>Support local</h3><p>Your money stays with shops in your area.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- SHOP OWNERS -->
+<section id="owners">
+  <div class="wrap grid g2">
+    <div class="panel shop reveal">
+      <h2>Shop owners</h2>
+      <p>మీ షాపును ఉచితంగా ఆన్‌లైన్ లో పెట్టండి. Get orders from your area on your phone.</p>
+      <ul>
+        <li><img class="i3d" data-i="Check mark button" alt="" />Free to join</li>
+        <li><img class="i3d" data-i="Mobile phone with arrow" alt="" />Orders on your phone</li>
+        <li><img class="i3d" data-i="Motor scooter" alt="" />Our riders deliver for you</li>
+        <li><img class="i3d" data-i="Chart increasing" alt="" />Daily earnings report</li>
+      </ul>
+      <a class="btn sun" href="/partner">Register your shop →</a>
+    </div>
+    <div class="stack reveal" style="--rd:.15s">
+      <img class="i3d" data-i="Convenience store" style="width:210px;left:18%;top:40px" alt="" />
+      <img class="i3d" data-i="Package" style="width:110px;left:58%;top:160px;animation-delay:-2s" alt="" />
+      <img class="i3d" data-i="Chart increasing" style="width:90px;left:6%;top:200px;animation-delay:-4s" alt="" />
+      <img class="i3d" data-i="Money bag" style="width:80px;left:64%;top:20px;animation-delay:-1s" alt="" />
+    </div>
+  </div>
+</section>
+
+<!-- RIDERS -->
+<section class="alt" id="riders">
+  <div class="wrap grid g2">
+    <div class="stack reveal">
+      <img class="i3d" data-i="Motor scooter" style="width:220px;left:16%;top:60px" alt="" />
+      <img class="i3d" data-i="Money bag" style="width:96px;left:62%;top:10px;animation-delay:-2s" alt="" />
+      <img class="i3d" data-i="Round pushpin" style="width:70px;left:6%;top:30px;animation-delay:-3s" alt="" />
+      <img class="i3d" data-i="Stopwatch" style="width:80px;left:66%;top:210px;animation-delay:-1s" alt="" />
+    </div>
+    <div class="panel ride reveal" style="--rd:.15s">
+      <h2>Delivery riders</h2>
+      <p>డెలివరీ చేసి సంపాదించండి. Have a bike or scooter? Join Mee Bazar.</p>
+      <ul>
+        <li><img class="i3d" data-i="Alarm clock" alt="" />Work when you want</li>
+        <li><img class="i3d" data-i="Money bag" alt="" />Pay for every order</li>
+        <li><img class="i3d" data-i="Round pushpin" alt="" />Deliveries in your own area</li>
+      </ul>
+      <a class="btn sun" href="/delivery">Join as rider →</a>
+    </div>
+  </div>
+</section>
+
+<!-- APP -->
+<section class="app-sec" id="app">
+  <div class="wrap grid g2">
+    <div class="phone-wrap reveal">
+      <div class="phone"><div class="screen">
+        <div class="scr-top"><b>Mee Bazar</b><div class="scr-search"><img class="i3d" data-i="Magnifying glass tilted left" alt="" />Search milk, bread, medicines…</div></div>
+        <div class="scr-cats"><span><img class="i3d" data-i="Shopping cart" alt="" />Grocery</span><span><img class="i3d" data-i="Pill" alt="" />Medical</span><span><img class="i3d" data-i="Bread" alt="" />Bakery</span><span><img class="i3d" data-i="Leafy green" alt="" />Fresh</span></div>
+        <div class="scr-shop"><img class="i3d" data-i="Shopping cart" alt="" /><div><b>Kirana store</b><small>Grocery · 1.2 km</small></div><em>Open</em></div>
+        <div class="scr-shop"><img class="i3d" data-i="Pill" alt="" /><div><b>Medical shop</b><small>Medicines · 0.8 km</small></div><em>Open</em></div>
+        <div class="scr-shop"><img class="i3d" data-i="Shortcake" alt="" /><div><b>Bakery</b><small>Cakes & snacks · 1.5 km</small></div><em>Open</em></div>
+        <div class="scr-nav"><img class="i3d" data-i="House" alt="" /><img class="i3d" data-i="Shopping bags" alt="" /><img class="i3d" data-i="Receipt" alt="" /><img class="i3d" data-i="Speech balloon" alt="" /></div>
+      </div></div>
+    </div>
+    <div class="reveal" style="--rd:.15s">
+      <div class="head" style="text-align:left;margin:0"><small>Get the app</small><h2>Mee Bazar on your phone</h2><p>No Play Store needed. ప్లే స్టోర్ అవసరం లేదు – ఒక్క tap తో install.</p></div>
+      <ol class="install-steps">
+        <li><b>1</b>Open meebazar.shop on your phone</li>
+        <li><b>2</b>Tap “Install” (iPhone: Share → Add to Home Screen)</li>
+        <li><b>3</b>The Mee Bazar icon comes on your home screen</li>
+      </ol>
+      <div class="app-btns">
+        <a class="btn sun" href="/login"><img class="i3d" data-i="Shopping cart" alt="" /> Customer app</a>
+        <a class="btn line" href="/partner"><img class="i3d" data-i="Convenience store" alt="" /> Partner</a>
+        <a class="btn line" href="/delivery"><img class="i3d" data-i="Motor scooter" alt="" /> Rider</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ABOUT -->
+<section id="about">
+  <div class="wrap">
+    <div class="head reveal"><small>About us</small><h2>Made in Hyderabad, for Hyderabad</h2>
+      <p>Mee Bazar brings your neighbourhood shops online. You order from shops you already trust, and they get more customers. మన ఊరి షాపులకు మన యాప్.</p></div>
+    <div class="areas reveal" id="areas"></div>
+    <div class="grid g3" style="margin-top:44px">
+      <div class="app-card tilt reveal"><img class="i3d" data-i="Shopping cart" alt="" /><h3>Customer app</h3><p>Order from local shops</p><a class="btn brand" href="/login">Open</a></div>
+      <div class="app-card tilt reveal" style="--rd:.15s"><img class="i3d" data-i="Convenience store" alt="" /><h3>Partner app</h3><p>For shop owners</p><a class="btn brand" href="/partner">Open</a></div>
+      <div class="app-card tilt reveal" style="--rd:.3s"><img class="i3d" data-i="Motor scooter" alt="" /><h3>Rider app</h3><p>For delivery partners</p><a class="btn brand" href="/delivery">Open</a></div>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section id="faq">
+  <div class="wrap">
+    <div class="head reveal"><small>FAQ</small><h2>Questions? We have answers</h2><p>తరచుగా అడిగే ప్రశ్నలు</p></div>
+    <div class="faq reveal">
+      <details open><summary><img class="i3d" data-i="Round pushpin" alt="" />Which areas do you deliver to?</summary><p>Right now Bandlaguda, Nagole and nearby areas in East Hyderabad. More areas are coming soon.</p></details>
+      <details><summary><img class="i3d" data-i="Credit card" alt="" />How can I pay?</summary><p>Cash on delivery or UPI / online payment. మీకు నచ్చిన విధంగా చెల్లించండి.</p></details>
+      <details><summary><img class="i3d" data-i="Convenience store" alt="" />I own a shop. How do I join?</summary><p>Open meebazar.shop/partner, register your shop for free, add your products and start getting orders after we approve your shop.</p></details>
+      <details><summary><img class="i3d" data-i="Motor scooter" alt="" />How do riders get paid?</summary><p>Riders get a fixed amount for every order they deliver. Register at meebazar.shop/delivery.</p></details>
+      <details><summary><img class="i3d" data-i="Mobile phone" alt="" />Do I need to download from Play Store?</summary><p>No. Open meebazar.shop and tap Install. It works like an app on Android and iPhone.</p></details>
+    </div>
+  </div>
+</section>
+
+<!-- CONTACT -->
+<section class="alt" id="contact">
+  <div class="wrap">
+    <div class="head reveal"><small>Contact</small><h2>Talk to us</h2><p>ఏదైనా సందేహం ఉంటే మాకు మెయిల్ చేయండి లేదా యాప్ లో Help చాట్ వాడండి</p></div>
+    <div class="grid g2" style="align-items:start">
+      <div class="contact-card reveal">
+        <div class="contact-row"><img class="i3d" data-i="E-mail" alt="" /><div><b>support@meebazar.shop</b><small>We reply within a day</small></div></div>
+        <div class="contact-row"><img class="i3d" data-i="Speech balloon" alt="" /><div><b>Help chat in the app</b><small>Login → Help</small></div></div>
+        <div class="contact-row"><img class="i3d" data-i="Round pushpin" alt="" /><div><b>Hyderabad, Telangana</b><small>Bandlaguda · Nagole area</small></div></div>
+      </div>
+      <div class="contact-card reveal" style="--rd:.15s">
+        <h3 style="margin-bottom:8px">Need help with an order?</h3>
+        <p style="color:var(--muted);margin:0 0 18px">Login and tap <b>Help</b> to chat with us, or send us an email.</p>
+        <div class="app-btns">
+          <a class="btn brand" href="/login">Open Help chat</a>
+          <a class="btn sun" href="mailto:support@meebazar.shop">Email us</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="cols">
+      <div><h4>Mee Bazar · మీ బజార్</h4><p>Your local shops, delivered home. Hyderabad.</p><p>support@meebazar.shop</p></div>
+      <div><h4>Menu</h4><a href="#home">Home</a><a href="#shops">Shops</a><a href="#how">How it works</a><a href="#contact">Contact</a></div>
+      <div><h4>Join us</h4><a href="#owners">Shop owners</a><a href="#riders">Riders</a><a href="#app">Get the app</a><a href="#faq">FAQ</a></div>
+      <div><h4>Legal</h4><a href="/terms">Terms</a><a href="/privacy">Privacy</a></div>
+    </div>
+    <div class="copy">© 2026 Mee Bazar · meebazar.shop · 3D icons: Microsoft Fluent Emoji (MIT)</div>
+  </div>
+</footer>
+<button class="to-top" id="toTop" aria-label="Back to top"><img class="i3d" data-i="Rocket" alt="" /></button>

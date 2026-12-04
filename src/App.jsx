@@ -5,11 +5,26 @@ import Owner from './pages/Owner'
 import Admin from './pages/Admin'
 import Delivery from './pages/Delivery'
 import Legal, { legalSlugFromPath } from './pages/Legal'
-import { InstallBanner } from './install'
+import { InstallBanner, isStandalone } from './install'
+import { lazy, Suspense } from 'react'
+
+// The website (home page with menu, shops, contact…) is only for visitors:
+// opened in a browser at meebazar.shop, not logged in, not the installed app.
+const Website = lazy(() => import('./website/Website.jsx'))
+function showWebsite() {
+  if (window.location.pathname !== '/' || isStandalone()) return false
+  if (new URLSearchParams(window.location.search).has('source')) return false // opened from the installed app
+  try {
+    // A saved login on this phone -> go straight to the app.
+    for (let i = 0; i < localStorage.length; i++) if (/^sb-.*-auth-token$/.test(localStorage.key(i))) return false
+  } catch { /* private mode: show the website */ }
+  return true
+}
 
 export default function App() {
   const legal = legalSlugFromPath(window.location.pathname)
   if (legal) return <Legal slug={legal} />
+  if (showWebsite()) return <Suspense fallback={null}><Website /></Suspense>
   return <MainApp />
 }
 
@@ -41,7 +56,8 @@ function MainApp() {
   if (want !== user.role && want !== 'customer') {
     return <WrongRole user={user} want={want} />
   }
-  if (want !== user.role && window.location.pathname !== ROLE_PATHS[user.role]) {
+  // Also /login (from the website's Order now) -> the clean app link after login.
+  if ((want !== user.role || window.location.pathname === '/login') && window.location.pathname !== ROLE_PATHS[user.role]) {
     window.history.replaceState(null, '', ROLE_PATHS[user.role] + window.location.search)
   }
 
