@@ -5,6 +5,7 @@ import Owner from './pages/Owner'
 import Admin from './pages/Admin'
 import Delivery from './pages/Delivery'
 import Legal, { legalSlugFromPath } from './pages/Legal'
+import { InstallBanner } from './install'
 
 export default function App() {
   const legal = legalSlugFromPath(window.location.pathname)
@@ -59,6 +60,7 @@ function MainApp() {
           <button className="btn ghost sm" onClick={logout}>Logout</button>
         </div>
       </header>
+      <InstallBanner role={user.role} compact />
       {user.role === 'customer' && <Customer user={user} />}
       {user.role === 'owner' && <Owner user={user} />}
       {user.role === 'admin' && <Admin user={user} />}
