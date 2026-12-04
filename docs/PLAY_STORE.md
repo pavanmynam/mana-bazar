@@ -33,7 +33,7 @@ FOR SHOP OWNERS
 
 Now serving Hyderabad and Guntur.
 
-Support: pavan.mynam@gmail.com · +91 96661 83665
+Support: manabazarhyderabad@gmail.com · +91 96661 83665
 ```
 
 **Full description** (Telugu, add as a translation: Play Console → Store listing → Manage translations → Telugu):
@@ -59,7 +59,7 @@ Support: pavan.mynam@gmail.com · +91 96661 83665
 
 **Category:** Shopping  ·  **Tags:** Grocery, Delivery
 
-**Contact details:** email `pavan.mynam@gmail.com`, phone `+91 9666183665`,
+**Contact details:** email `manabazarhyderabad@gmail.com`, phone `+91 9666183665`,
 website `https://www.meebazar.shop`
 
 **Graphics:**

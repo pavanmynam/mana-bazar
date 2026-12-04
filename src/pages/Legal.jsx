@@ -5,10 +5,10 @@ import POLICIES from '../legal.json'
 export const BUSINESS = {
   name: 'Mee Bazar',
   owner: 'Prashanthi Pamarthi',
-  address: 'Flat 705, 7th Floor, Tower B07, Sahabhavana Township, Beside DMart, Anand Nagar Circle, Bandlaguda, Nagole, Hyderabad, Telangana 500068',
+  address: 'Bandlaguda, Nagole, Hyderabad, Telangana 500068',
   phone: '+91 96661 83665',
   phoneRaw: '919666183665',
-  email: 'pavan.mynam@gmail.com',
+  email: 'manabazarhyderabad@gmail.com',
   hours: '9 AM – 9 PM, all days',
 }
 const UPDATED = '27 November 2026'
@@ -66,7 +66,6 @@ function Contact() {
         <tbody>
           <tr><th>Business</th><td>{BUSINESS.name} (proprietor: {BUSINESS.owner})</td></tr>
           <tr><th>Address</th><td>{BUSINESS.address}</td></tr>
-          <tr><th>Phone / WhatsApp</th><td><a href={`tel:+${BUSINESS.phoneRaw}`}>{BUSINESS.phone}</a></td></tr>
           <tr><th>Email</th><td><a href={`mailto:${BUSINESS.email}`}>{BUSINESS.email}</a></td></tr>
           <tr><th>Support hours</th><td>{BUSINESS.hours}</td></tr>
           <tr><th>Grievance Officer</th><td>{BUSINESS.owner}, Proprietor · {BUSINESS.email}</td></tr>
@@ -94,7 +93,7 @@ function DeleteAccount() {
       <h2>How to request</h2>
       <ol>
         <li>In the app: open <b>Profile → Delete my account</b>, or</li>
-        <li>Send an email to <a href={l.mail}>{BUSINESS.email}</a> or a WhatsApp message to <a href={l.whatsapp}>{BUSINESS.phone}</a> from your registered mobile number, with the subject "Delete my Mee Bazar account".</li>
+        <li>Send an email to <a href={l.mail}>{BUSINESS.email}</a> or a <a href={l.whatsapp}>WhatsApp message</a> from your registered mobile number, with the subject "Delete my Mee Bazar account".</li>
       </ol>
       <h2>What happens</h2>
       <ul>
