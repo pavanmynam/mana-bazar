@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, createFirstAdmin, useStore, resetPasswordWithOtp } from '../store'
 import { otpEnabled, sendOtp, verifyOtp } from '../otp'
 import { LegalLinks, BUSINESS } from './Legal'
-import { InstallBanner } from '../install'
+import { InstallBanner, isStandalone } from '../install'
+import Hero3D from './Hero3D'
 
 const ROLES = [
   { id: 'customer', label: 'Customer', icon: '🧑' },
@@ -92,14 +93,17 @@ export default function Auth() {
     )
   }
 
+  // Website visitors get the 3D welcome; the installed app keeps the plain login.
+  const web3d = role !== 'admin' && !isStandalone()
+
   return (
-    <div className="auth">
-      <div className={'auth-hero role-' + role}>
+    <div className={'auth' + (web3d ? ' web3d' : '')}>
+      {web3d ? <Hero3D role={role} title={HERO[role][1]} tagline={HERO[role][2]} /> : <div className={'auth-hero role-' + role}>
         {role === 'customer' ? <img className="logo-img-big" src="/logo.svg" alt="" /> : <div className="logo-big">{HERO[role][0]}</div>}
         <h1>{HERO[role][1]}</h1>
         <p>{HERO[role][2]}</p>
         {role === 'customer' && <div className="hero-cats">{CATEGORIES.map((c) => <span key={c.id} title={c.name}>{c.icon}</span>)}</div>}
-      </div>
+      </div>}
 
       <form className="card auth-card" onSubmit={submit}>
         <h2>

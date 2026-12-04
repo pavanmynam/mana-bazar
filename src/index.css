@@ -593,3 +593,43 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .ios-share { display: inline-block; border: 1px solid var(--brand); border-radius: 4px; padding: 0 4px; font-size: 12px; }
 .install-banner.compact { max-width: none; margin: 0; border-radius: 0; border-width: 0 0 1px; border-left: 4px solid var(--sun); box-shadow: none; padding: 8px 34px 8px 12px; }
 .install-banner.compact img { width: 32px; height: 32px; }
+
+/* 3D welcome on the website (not in the installed app) */
+.auth.web3d { background: var(--bg); }
+.h3d { width: calc(100% + 32px); margin: -24px -16px 18px; padding: 8px 16px 28px; text-align: center; color: #fff; overflow: hidden;
+  border-radius: 0 0 32px 32px; background: radial-gradient(90% 70% at 50% 18%, #6450D0 0%, #3B2A8C 55%, #241767 100%); box-shadow: 0 12px 30px rgba(36,23,103,.25); }
+.h3d > * { max-width: 520px; margin-left: auto; margin-right: auto; }
+.h3d-view { height: 260px; perspective: 900px; display: flex; align-items: center; justify-content: center; touch-action: pan-y; }
+.h3d-stage { position: relative; width: 1px; height: 1px; transform-style: preserve-3d; transition: transform .25s ease-out; }
+.h3d-stage > * { transform-style: preserve-3d; }
+.h3d-floor { position: absolute; left: -130px; top: 70px; width: 260px; height: 260px; margin-top: -130px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255,201,60,.35), rgba(255,201,60,.08) 60%, transparent);
+  transform: rotateX(90deg); }
+.h3d-orbit { position: absolute; left: 0; top: 0; animation: h3d-spin 16s linear infinite; }
+.h3d-item { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; transform: rotateY(var(--a)) translateZ(135px); transform-style: preserve-3d; }
+.h3d-item i { display: grid; place-items: center; width: 44px; height: 44px; font-style: normal; font-size: 24px; border-radius: 14px;
+  background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.25); backdrop-filter: blur(4px); box-shadow: 0 8px 18px rgba(0,0,0,.25);
+  animation: h3d-face 16s linear infinite; }
+.h3d-core { position: absolute; left: -60px; top: -60px; width: 120px; height: 120px; animation: h3d-sway 6s ease-in-out infinite; }
+.h3d-core > * { position: absolute; inset: 0; width: 120px; height: 120px; transform: translateZ(var(--z)); filter: brightness(var(--dim)); }
+.h3d-core img { border-radius: 30px; }
+.h3d-core b { display: grid; place-items: center; font-size: 86px; line-height: 1; }
+.h3d-core > *:first-child { filter: drop-shadow(0 18px 24px rgba(0,0,0,.35)); }
+.h3d-title { margin: 4px 0 2px; font-size: 40px; letter-spacing: -.5px;
+  text-shadow: 0 1px 0 #d9d2ff, 0 2px 0 #b9adf5, 0 3px 0 #9a8cea, 0 4px 0 #7c6cd8, 0 6px 12px rgba(0,0,0,.35); }
+.h3d-tag { margin: 0 0 16px; opacity: .95; }
+.h3d-perks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; perspective: 600px; }
+.h3d-perk { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border-radius: 14px;
+  background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.22); transform: rotateX(14deg); transition: transform .2s; }
+.h3d-perk:hover { transform: rotateX(0) translateY(-3px); }
+.h3d-perk span { font-size: 24px; }
+.h3d-perk b { font-size: 13px; }
+.h3d-perk small { font-size: 11px; opacity: .85; }
+.h3d-cta { margin-top: 16px; padding: 12px 26px; border-radius: 999px; font-weight: 800; color: var(--brand-d); background: var(--sun);
+  box-shadow: 0 5px 0 var(--sun-d), 0 10px 20px rgba(0,0,0,.25); transition: transform .1s, box-shadow .1s; }
+.h3d-cta:active { transform: translateY(4px); box-shadow: 0 1px 0 var(--sun-d), 0 4px 10px rgba(0,0,0,.25); }
+@keyframes h3d-spin { to { transform: rotateY(360deg); } }
+@keyframes h3d-face { from { transform: rotateY(calc(-1 * var(--a))); } to { transform: rotateY(calc(-1 * var(--a) - 360deg)); } }
+@keyframes h3d-sway { 0%, 100% { transform: rotateY(-28deg) translateY(0); } 50% { transform: rotateY(28deg) translateY(-8px); } }
+@media (prefers-reduced-motion: reduce) { .h3d-orbit, .h3d-item i, .h3d-core { animation: none; } }
+@media (min-width: 700px) { .h3d-view { height: 320px; } .h3d-title { font-size: 48px; } }
