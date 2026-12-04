@@ -460,7 +460,7 @@ function Payouts({ db }) {
   if (err) return <><h2 className="page-title">💸 Payouts</h2><div className="error">{err}</div></>
   if (!data) return <div className="empty">Loading…</div>
 
-  const accOf = (type, id) => data.accounts.find((a) => a.party_type === type && a.party_id === id)?.account_id || ''
+  const accOf = (type, id, field = 'account_id') => data.accounts.find((a) => a.party_type === type && a.party_id === id)?.[field] || ''
   const shops = db.shops.filter((s) => !s.isSample && s.status === 'approved')
   const riders = db.partners.filter((p) => p.approved)
   const nameOf = (type, id) => type === 'shop' ? (db.shops.find((s) => s.id === id)?.name || 'Shop') : (db.users.find((u) => u.id === id)?.name || 'Rider')
@@ -474,9 +474,9 @@ function Payouts({ db }) {
     if (r.error) return alert(r.error)
     load()
   }
-  async function saveAcc(type, id) {
-    const key = type + id
-    const r = await setPayoutAccount(type, id, draft[key] ?? accOf(type, id))
+  async function saveAcc(type, id, field) {
+    const key = field + type + id
+    const r = await setPayoutAccount(type, id, draft[key] ?? accOf(type, id, field), field)
     if (r.error) return alert(r.error)
     setDraft({ ...draft, [key]: undefined }); load()
   }
@@ -490,25 +490,33 @@ function Payouts({ db }) {
     load()
   }
   // Plain function (not a component) so the input keeps focus while typing.
-  const accRow = ({ type, id, name, sub }) => {
-    const key = type + id
-    const saved = accOf(type, id)
+  const accCell = (type, id, field, placeholder) => {
+    const key = field + type + id
+    const saved = accOf(type, id, field)
     const val = draft[key] ?? saved
     return (
-      <tr key={key}>
-        <td><b>{name}</b>{sub && <><br /><small className="muted">{sub}</small></>}</td>
-        <td><input value={val} placeholder="acc_XXXXXXXX" onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} /></td>
-        <td>{val !== saved ? <button className="btn primary sm" onClick={() => saveAcc(type, id)}>Save</button> : saved ? '🔗' : <small className="muted">not linked</small>}</td>
-      </tr>
+      <td>
+        <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
+          <input value={val} placeholder={placeholder} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} />
+          {val !== saved ? <button className="btn primary sm" onClick={() => saveAcc(type, id, field)}>Save</button> : saved ? <span title="Linked">🔗</span> : null}
+        </div>
+      </td>
     )
   }
+  const accRow = ({ type, id, name, sub }) => (
+    <tr key={type + id}>
+      <td><b>{name}</b>{sub && <><br /><small className="muted">{sub}</small></>}</td>
+      {accCell(type, id, 'account_id', 'acc_XXXXXXXX')}
+      {accCell(type, id, 'cashfree_vendor_id', 'vendor id')}
+    </tr>
+  )
 
   return (
     <>
       <h2 className="page-title">💸 Payouts</h2>
       <div className={'card ' + (data.enabled ? '' : 'warn-card')}>
         <div className="row">
-          <div><b>Automatic payouts are {data.enabled ? 'ON' : 'OFF'}</b><br />
+          <div><b>Automatic payouts (Razorpay Route / Cashfree Easy Split) are {data.enabled ? 'ON' : 'OFF'}</b><br />
             <small className="muted">Online-paid orders only. After delivery: shop gets item total − {db.settings.commission}% commission, rider gets the rider pay per order. Cash orders are settled by hand.</small></div>
           <button className={'btn ' + (data.enabled ? 'ghost' : 'primary')} onClick={toggle}>{data.enabled ? 'Turn off' : 'Turn on'}</button>
         </div>
@@ -536,9 +544,9 @@ function Payouts({ db }) {
       )}
 
       <h3 className="section-title">Razorpay linked accounts</h3>
-      <small className="muted">Create each shop owner and rider as a Linked Account in Razorpay Dashboard → Route → Accounts (their bank details are entered there, not here). Then paste the acc_ id below. Razorpay allows transfers 24 hours after an account is created.</small>
+      <small className="muted">Fill the column for the payment gateway you use. <b>Razorpay:</b> create each shop owner and rider in Razorpay → Route → Accounts and paste the acc_ id (transfers start 24 hours later). <b>Cashfree:</b> add them in Cashfree → Easy Split → Vendors and paste the Vendor ID. Bank details are entered at the gateway, never here.</small>
       <div className="card table-wrap"><table>
-        <thead><tr><th>Shop / Rider</th><th>Linked account</th><th></th></tr></thead>
+        <thead><tr><th>Shop / Rider</th><th>Razorpay Route</th><th>Cashfree Easy Split</th></tr></thead>
         <tbody>
           {shops.map((s) => accRow({ type: 'shop', id: s.id, name: '🏪 ' + s.name, sub: s.phone }))}
           {riders.map((r) => { const u = db.users.find((x) => x.id === r.id); return accRow({ type: 'rider', id: r.id, name: '🛵 ' + (u?.name || 'Rider'), sub: u?.phone }) })}

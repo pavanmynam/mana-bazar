@@ -1075,3 +1075,15 @@ create policy crm_leads_admin on public.crm_leads for all using (public.is_admin
 drop policy if exists crm_notes_admin on public.crm_notes;
 create policy crm_notes_admin on public.crm_notes for all using (public.is_admin()) with check (public.is_admin());
 revoke all on public.crm_leads, public.crm_notes from anon;
+
+-- ---------------------------------------------------------------------
+-- 23. CASHFREE (second payment gateway, with Easy Split payouts)
+-- ---------------------------------------------------------------------
+-- Which gateway took the online payment. payment_method stays 'razorpay'
+-- for every online order (it means "paid online").
+alter table public.orders add column if not exists payment_gateway text not null default 'razorpay'
+  check (payment_gateway in ('razorpay','cashfree'));
+-- A shop / rider can have a Razorpay Route account, a Cashfree vendor id, or both.
+alter table public.payout_accounts alter column account_id drop not null;
+alter table public.payout_accounts add column if not exists cashfree_vendor_id text
+  check (cashfree_vendor_id ~ '^[A-Za-z0-9_-]{3,50}$');

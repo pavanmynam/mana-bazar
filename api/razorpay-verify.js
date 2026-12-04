@@ -1,7 +1,7 @@
 // POST { orderId, razorpay_order_id, razorpay_payment_id, razorpay_signature }
 // Called by the app right after checkout. Marks the order paid only if
 // Razorpay's signature is genuine. (The webhook does the same as a backup.)
-import { db, env, hmac, json, markPaid, paymentsReady, preflight, sameSig } from './_lib/server.js'
+import { db, env, hmac, json, markPaid, razorpayReady as paymentsReady, preflight, sameSig } from './_lib/server.js'
 
 export function OPTIONS() { return preflight() }
 export async function POST(request) {

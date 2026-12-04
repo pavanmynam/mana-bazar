@@ -2,12 +2,12 @@
 // POST { all: true }    -> (admin) catch up every delivered online order from the last 30 days
 // The app calls the first one right after an order is marked delivered.
 // Allowed: the admin, or the shop owner / rider of that order. Safe to repeat.
-import { currentUser, db, json, paymentsReady, preflight } from './_lib/server.js'
+import { currentUser, db, json, razorpayReady, cashfreeReady, preflight } from './_lib/server.js'
 import { settleOrder, settleRecent } from './_lib/payouts.js'
 
 export function OPTIONS() { return preflight() }
 export async function POST(request) {
-  if (!paymentsReady()) return json({ error: 'Online payment is not set up yet' }, 503)
+  if (!razorpayReady() && !cashfreeReady()) return json({ error: 'Online payment is not set up yet' }, 503)
   const user = await currentUser(request)
   if (!user) return json({ error: 'Please login again' }, 401)
   const body = await request.json().catch(() => ({}))
