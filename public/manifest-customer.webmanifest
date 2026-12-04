@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Mee Bazar – మీ బజార్",
+  "short_name": "Mee Bazar",
+  "description": "Order from your local shops in Hyderabad, delivered home.",
+  "start_url": "/?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#3B2A8C",
+  "theme_color": "#3B2A8C",
+  "lang": "te",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

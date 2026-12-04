@@ -578,3 +578,18 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .crm-add-note input[type=date] { flex: 0 0 150px; }
 .badge.crm-new { background: #e3f2fd; } .badge.crm-contacted { background: #fff3e0; } .badge.crm-interested { background: #f3e5f5; }
 .badge.crm-signed_up { background: #e8f5e9; color: var(--green); } .badge.crm-lost { background: #fdecea; color: #c62828; }
+
+/* Install app (Add to Home Screen) */
+.install-banner { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; width: 100%; max-width: 420px; margin: 12px auto 0; padding: 12px 34px 12px 12px; background: #fff; border: 1px solid var(--line); border-left: 4px solid var(--sun); border-radius: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.install-banner img { border-radius: 10px; flex: none; }
+.install-text { flex: 1; min-width: 150px; }
+.install-text b { display: block; color: var(--brand); }
+.install-text small { color: var(--muted); font-size: 12px; }
+.install-banner .btn { margin: 0; white-space: nowrap; }
+.install-x { position: absolute; top: 6px; right: 8px; color: var(--muted); font-size: 14px; padding: 4px; }
+.install-help { flex-basis: 100%; background: var(--brand-l); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.install-help ol { margin: 4px 0 6px; padding-left: 20px; }
+.install-help li { margin: 3px 0; }
+.ios-share { display: inline-block; border: 1px solid var(--brand); border-radius: 4px; padding: 0 4px; font-size: 12px; }
+.install-banner.compact { max-width: none; margin: 0; border-radius: 0; border-width: 0 0 1px; border-left: 4px solid var(--sun); box-shadow: none; padding: 8px 34px 8px 12px; }
+.install-banner.compact img { width: 32px; height: 32px; }

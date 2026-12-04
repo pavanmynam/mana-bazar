@@ -4,6 +4,7 @@ import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Crm from './Crm'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
+import { AppLinksCard } from '../install'
 
 export default function Admin() {
   const { db } = useStore()
@@ -307,6 +308,7 @@ function Settings({ db }) {
         <button className="btn primary" onClick={() => { updateSettings(f); setSaved(true); setTimeout(() => setSaved(false), 1500) }}>{saved ? 'Saved ✓' : 'Save'}</button>
       </div>
       <DemoShopsSwitch db={db} />
+      <AppLinksCard />
     </>
   )
 }

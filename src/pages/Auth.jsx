@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, createFirstAdmin, useStore, resetPasswordWithOtp } from '../store'
 import { otpEnabled, sendOtp, verifyOtp } from '../otp'
 import { LegalLinks, BUSINESS } from './Legal'
+import { InstallBanner } from '../install'
 
 const ROLES = [
   { id: 'customer', label: 'Customer', icon: '🧑' },
@@ -191,8 +192,12 @@ export default function Auth() {
           </p>
         )}
       </form>
+      <InstallBanner role={role} />
       {role === 'customer' && (
-        <a className="partner-cta" href="/partner">🏪 Own a shop? <b>Sell on Mee Bazar →</b></a>
+        <>
+          <a className="partner-cta" href="/partner">🏪 Own a shop? <b>Sell on Mee Bazar →</b></a>
+          <a className="partner-cta" href="/delivery">🛵 Have a bike? <b>Join as delivery rider →</b></a>
+        </>
       )}
       {role !== 'customer' && <a className="partner-cta" href="/">← Back to Mee Bazar shopping</a>}
       <LegalLinks />
