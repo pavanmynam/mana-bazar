@@ -1275,3 +1275,331 @@ begin
 end $$;
 revoke execute on function public.deliver_with_pin(uuid, text, text) from public, anon;
 grant execute on function public.deliver_with_pin(uuid, text, text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 26. AREA PARTNERS (partner admin for a district / area)
+-- An Area Partner is someone Mee Bazar hires or franchises an area to.
+-- The main admin marks their area(s) on the map (a district/city found by
+-- search, a drawn shape, or a circle) and gives a shop target. The partner
+-- logs in at /area and sees ONLY their area: shops, onboarding leads,
+-- orders, problems, riders. They cannot touch settings, money, payouts,
+-- other areas, admins or passwords. Shop approval stays with the admin
+-- unless the admin turns it on for that partner. Every partner action is
+-- written to partner_activity for the admin to see.
+-- A partner account = a normal customer account (same mobile + password)
+-- that the admin turns into an Area Partner.
+-- ---------------------------------------------------------------------
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check
+  check (role in ('customer','owner','delivery','admin','area_partner'));
+
+create table if not exists public.area_partners (
+  id                uuid primary key references public.profiles(id) on delete cascade,
+  target_shops      int not null default 0 check (target_shops >= 0),
+  can_approve_shops boolean not null default false,
+  active            boolean not null default true,
+  note              text,
+  created_at        timestamptz not null default now()
+);
+
+-- kind 'circle': center + radius_km. kind 'shape': rings = [[[lat,lng],...], ...]
+-- (a district from the map search can be several pieces). The box
+-- (min/max lat/lng) is filled in automatically and makes checks fast.
+create table if not exists public.partner_areas (
+  id          uuid primary key default gen_random_uuid(),
+  partner_id  uuid not null references public.area_partners(id) on delete cascade,
+  name        text not null,
+  kind        text not null check (kind in ('circle','shape')),
+  center_lat  double precision,
+  center_lng  double precision,
+  radius_km   double precision check (radius_km is null or (radius_km > 0 and radius_km <= 300)),
+  rings       jsonb,
+  min_lat     double precision,
+  max_lat     double precision,
+  min_lng     double precision,
+  max_lng     double precision,
+  created_at  timestamptz not null default now()
+);
+create index if not exists partner_areas_partner_idx on public.partner_areas(partner_id);
+
+create or replace function public.partner_area_box() returns trigger
+language plpgsql set search_path = public as $$
+declare
+  ring jsonb; pt jsonb; n int := 0;
+begin
+  if new.kind = 'circle' then
+    if new.center_lat is null or new.center_lng is null or new.radius_km is null then
+      raise exception 'A circle needs a center and a radius';
+    end if;
+    new.rings := null;
+    new.min_lat := new.center_lat - new.radius_km / 111.0;
+    new.max_lat := new.center_lat + new.radius_km / 111.0;
+    new.min_lng := new.center_lng - new.radius_km / (111.0 * greatest(cos(radians(new.center_lat)), 0.01));
+    new.max_lng := new.center_lng + new.radius_km / (111.0 * greatest(cos(radians(new.center_lat)), 0.01));
+  else
+    if jsonb_typeof(new.rings) <> 'array' then raise exception 'A shape needs its points'; end if;
+    new.center_lat := null; new.center_lng := null; new.radius_km := null;
+    new.min_lat := null; new.max_lat := null; new.min_lng := null; new.max_lng := null;
+    for ring in select * from jsonb_array_elements(new.rings) loop
+      if jsonb_array_length(ring) < 3 then raise exception 'Each shape needs at least 3 points'; end if;
+      for pt in select * from jsonb_array_elements(ring) loop
+        n := n + 1;
+        new.min_lat := least(coalesce(new.min_lat, 90), (pt->>0)::float8);
+        new.max_lat := greatest(coalesce(new.max_lat, -90), (pt->>0)::float8);
+        new.min_lng := least(coalesce(new.min_lng, 180), (pt->>1)::float8);
+        new.max_lng := greatest(coalesce(new.max_lng, -180), (pt->>1)::float8);
+      end loop;
+    end loop;
+    if n < 3 then raise exception 'A shape needs at least 3 points'; end if;
+    if n > 5000 then raise exception 'Shape is too detailed (max 5000 points)'; end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists partner_area_box on public.partner_areas;
+create trigger partner_area_box before insert or update on public.partner_areas
+  for each row execute function public.partner_area_box();
+
+-- Is a point inside one area? (circle distance, or ray casting for shapes)
+create or replace function public.point_in_area(a public.partner_areas, p_lat double precision, p_lng double precision)
+returns boolean language plpgsql immutable set search_path = public as $$
+declare
+  ring jsonb; n int; i int; j int; inside boolean;
+  yi float8; xi float8; yj float8; xj float8;
+begin
+  if p_lat is null or p_lng is null then return false; end if;
+  if p_lat < a.min_lat or p_lat > a.max_lat or p_lng < a.min_lng or p_lng > a.max_lng then return false; end if;
+  if a.kind = 'circle' then
+    return 6371 * 2 * asin(sqrt(power(sin(radians(p_lat - a.center_lat) / 2), 2)
+      + cos(radians(a.center_lat)) * cos(radians(p_lat)) * power(sin(radians(p_lng - a.center_lng) / 2), 2))) <= a.radius_km;
+  end if;
+  for ring in select * from jsonb_array_elements(coalesce(a.rings, '[]'::jsonb)) loop
+    n := jsonb_array_length(ring); inside := false; j := n - 1;
+    for i in 0 .. n - 1 loop
+      yi := (ring->i->>0)::float8; xi := (ring->i->>1)::float8;
+      yj := (ring->j->>0)::float8; xj := (ring->j->>1)::float8;
+      if ((yi > p_lat) <> (yj > p_lat)) and (p_lng < (xj - xi) * (p_lat - yi) / (yj - yi) + xi) then
+        inside := not inside;
+      end if;
+      j := i;
+    end loop;
+    if inside then return true; end if;
+  end loop;
+  return false;
+end $$;
+
+-- The logged-in user is an active Area Partner.
+create or replace function public.is_area_partner() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles p join public.area_partners ap on ap.id = p.id
+                 where p.id = auth.uid() and p.active and p.role = 'area_partner' and ap.active)
+$$;
+-- A point is inside the logged-in partner's area(s).
+create or replace function public.partner_covers(p_lat double precision, p_lng double precision) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if p_lat is null or p_lng is null or not public.is_area_partner() then return false; end if;
+  return exists (select 1 from public.partner_areas a where a.partner_id = auth.uid()
+                 and p_lat between a.min_lat and a.max_lat and p_lng between a.min_lng and a.max_lng
+                 and public.point_in_area(a, p_lat, p_lng));
+end $$;
+create or replace function public.partner_covers_shop(sid uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_area_partner() then return false; end if;
+  return exists (select 1 from public.shops s where s.id = sid and public.partner_covers(s.lat, s.lng));
+end $$;
+-- Shop owners of area shops, and customers / riders of area orders.
+create or replace function public.partner_sees_profile(pid uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_area_partner() then return false; end if;
+  return exists (select 1 from public.shops s where s.owner_id = pid and public.partner_covers(s.lat, s.lng))
+      or exists (select 1 from public.orders o join public.shops s on s.id = o.shop_id
+                 where pid in (o.customer_id, o.delivery_partner_id) and public.partner_covers(s.lat, s.lng));
+end $$;
+create or replace function public.partner_sees_rider(rid uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_area_partner() then return false; end if;
+  return exists (select 1 from public.orders o join public.shops s on s.id = o.shop_id
+                 where o.delivery_partner_id = rid and public.partner_covers(s.lat, s.lng));
+end $$;
+-- Partner may look at KYC documents / approve only with the admin's switch on.
+create or replace function public.partner_can_approve(sid uuid) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  return public.partner_covers_shop(sid)
+     and exists (select 1 from public.area_partners where id = auth.uid() and can_approve_shops);
+end $$;
+
+-- What the partner did, for the admin.
+create table if not exists public.partner_activity (
+  id          uuid primary key default gen_random_uuid(),
+  partner_id  uuid not null references public.area_partners(id) on delete cascade,
+  action      text not null,
+  shop_id     uuid references public.shops(id) on delete set null,
+  lead_id     uuid,
+  detail      text,
+  created_at  timestamptz not null default now()
+);
+create index if not exists partner_activity_partner_idx on public.partner_activity(partner_id, created_at desc);
+
+-- Leads and notes remember who added them; a partner's leads are theirs.
+alter table public.crm_leads add column if not exists partner_id uuid references public.area_partners(id) on delete set null;
+alter table public.crm_leads add column if not exists created_by uuid default auth.uid();
+alter table public.crm_notes add column if not exists created_by uuid default auth.uid();
+create index if not exists crm_leads_partner_idx on public.crm_leads(partner_id);
+
+create or replace function public.partner_lead_defaults() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if public.is_area_partner() then
+    if tg_op = 'INSERT' then new.partner_id := auth.uid(); new.created_by := auth.uid();
+    else new.partner_id := old.partner_id; new.created_by := old.created_by; end if;
+    insert into public.partner_activity (partner_id, action, lead_id, detail)
+    values (auth.uid(), case when tg_op = 'INSERT' then 'lead_added' else 'lead_updated' end, new.id,
+            new.shop_name || case when tg_op = 'UPDATE' and new.stage is distinct from old.stage then ' → ' || new.stage else '' end);
+  end if;
+  return new;
+end $$;
+drop trigger if exists partner_lead_defaults on public.crm_leads;
+create trigger partner_lead_defaults before insert or update on public.crm_leads
+  for each row execute function public.partner_lead_defaults();
+
+create or replace function public.partner_note_log() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if public.is_area_partner() then
+    new.created_by := auth.uid();
+    insert into public.partner_activity (partner_id, action, shop_id, lead_id, detail)
+    values (auth.uid(), 'note', case when new.party_type = 'shop' then new.party_id end,
+            case when new.party_type = 'lead' then new.party_id end, left(new.body, 200));
+  end if;
+  return new;
+end $$;
+drop trigger if exists partner_note_log on public.crm_notes;
+create trigger partner_note_log before insert on public.crm_notes
+  for each row execute function public.partner_note_log();
+
+-- Partner reviews a shop in their area: 'recommend' (admin approves),
+-- or 'approve' / 'reject' when the admin allowed it.
+create or replace function public.partner_review_shop(p_shop uuid, p_action text, p_note text default null)
+returns text language plpgsql security definer set search_path = public as $$
+declare
+  s public.shops;
+begin
+  if not public.partner_covers_shop(p_shop) then raise exception 'This shop is not in your area'; end if;
+  select * into s from public.shops where id = p_shop;
+  if p_action = 'recommend' then
+    null;
+  elsif p_action in ('approve','reject') then
+    if not public.partner_can_approve(p_shop) then raise exception 'Only Mee Bazar admin can approve shops in your area'; end if;
+    perform set_config('mana.internal', 'on', true);
+    update public.shops set
+      status = case when p_action = 'approve' then 'approved' else 'rejected' end,
+      kyc_status = case when p_action = 'approve' then 'verified' else 'rejected' end,
+      kyc_note = coalesce(nullif(trim(p_note), ''), kyc_note)
+    where id = p_shop;
+    perform set_config('mana.internal', 'off', true);
+  else
+    raise exception 'Unknown action';
+  end if;
+  insert into public.partner_activity (partner_id, action, shop_id, detail)
+  values (auth.uid(), 'shop_' || p_action, p_shop, s.name || coalesce(' — ' || nullif(trim(p_note), ''), ''));
+  return 'ok';
+end $$;
+
+-- Admin turns a customer account into an Area Partner (or back).
+create or replace function public.admin_set_area_partner(p_user uuid, p_on boolean, p_target int default 0)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  r text := (select role from public.profiles where id = p_user);
+begin
+  if not public.is_admin() then raise exception 'Only admin can do this'; end if;
+  if r is null then raise exception 'User not found'; end if;
+  if p_on then
+    if r not in ('customer','area_partner') then
+      raise exception 'Only a customer account can become an Area Partner (this one is %)', r;
+    end if;
+    update public.profiles set role = 'area_partner' where id = p_user;
+    insert into public.area_partners (id, target_shops) values (p_user, greatest(coalesce(p_target, 0), 0))
+    on conflict (id) do update set active = true, target_shops = greatest(coalesce(p_target, area_partners.target_shops), 0);
+  else
+    if r <> 'area_partner' then return; end if;
+    update public.area_partners set active = false where id = p_user;
+    update public.profiles set role = 'customer' where id = p_user;
+  end if;
+end $$;
+
+-- Access rules ---------------------------------------------------------
+alter table public.area_partners    enable row level security;
+alter table public.partner_areas    enable row level security;
+alter table public.partner_activity enable row level security;
+
+drop policy if exists area_partners_read on public.area_partners;
+create policy area_partners_read on public.area_partners for select using (id = auth.uid() or public.is_admin());
+drop policy if exists area_partners_admin on public.area_partners;
+create policy area_partners_admin on public.area_partners for all using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists partner_areas_read on public.partner_areas;
+create policy partner_areas_read on public.partner_areas for select using (partner_id = auth.uid() or public.is_admin());
+drop policy if exists partner_areas_admin on public.partner_areas;
+create policy partner_areas_admin on public.partner_areas for all using (public.is_admin()) with check (public.is_admin());
+
+drop policy if exists partner_activity_read on public.partner_activity;
+create policy partner_activity_read on public.partner_activity for select using (partner_id = auth.uid() or public.is_admin());
+
+revoke all on public.area_partners, public.partner_areas, public.partner_activity from anon;
+grant select on public.area_partners, public.partner_areas, public.partner_activity to authenticated;
+grant insert, update, delete on public.area_partners, public.partner_areas to authenticated; -- admin only, by the policies
+
+-- Partner sees (read only) what is in their area.
+drop policy if exists shops_partner_read on public.shops;
+create policy shops_partner_read on public.shops for select using (public.partner_covers(lat, lng));
+drop policy if exists orders_partner_read on public.orders;
+create policy orders_partner_read on public.orders for select using (public.partner_covers_shop(shop_id));
+drop policy if exists profiles_partner_read on public.profiles;
+create policy profiles_partner_read on public.profiles for select using (public.partner_sees_profile(id));
+drop policy if exists riders_partner_read on public.delivery_partners;
+create policy riders_partner_read on public.delivery_partners for select using (public.partner_sees_rider(id));
+drop policy if exists tickets_partner_read on public.support_tickets;
+create policy tickets_partner_read on public.support_tickets for select using (
+  order_id is not null and public.is_area_partner()
+  and exists (select 1 from public.orders o where o.id = support_tickets.order_id and public.partner_covers_shop(o.shop_id)));
+
+-- Partner's own leads, and notes on their leads / area shops.
+drop policy if exists crm_leads_partner on public.crm_leads;
+create policy crm_leads_partner on public.crm_leads for all
+  using (public.is_area_partner() and partner_id = auth.uid())
+  with check (public.is_area_partner() and partner_id = auth.uid());
+drop policy if exists crm_notes_partner on public.crm_notes;
+create policy crm_notes_partner on public.crm_notes for all
+  using (public.is_area_partner() and (
+    (party_type = 'lead' and exists (select 1 from public.crm_leads l where l.id = crm_notes.party_id and l.partner_id = auth.uid()))
+    or (party_type = 'shop' and public.partner_covers_shop(party_id))))
+  with check (public.is_area_partner() and (
+    (party_type = 'lead' and exists (select 1 from public.crm_leads l where l.id = crm_notes.party_id and l.partner_id = auth.uid()))
+    or (party_type = 'shop' and public.partner_covers_shop(party_id))));
+
+-- KYC details / documents: partner only with the approve switch on.
+create or replace function public.shop_private(shop_ids uuid[])
+returns table (id uuid, owner_legal_name text, gst_number text, fssai_number text,
+  drug_license_number text, trade_license_number text, kyc_doc_path text, kyc_note text,
+  kyc_docs jsonb, admin_checklist jsonb)
+language sql stable security definer set search_path = public as $$
+  select s.id, s.owner_legal_name, s.gst_number, s.fssai_number, s.drug_license_number,
+         s.trade_license_number, s.kyc_doc_path, s.kyc_note, s.kyc_docs, s.admin_checklist
+  from public.shops s
+  where s.id = any(shop_ids) and (s.owner_id = auth.uid() or public.is_admin() or public.partner_can_approve(s.id))
+$$;
+drop policy if exists kyc_partner_read on storage.objects;
+create policy kyc_partner_read on storage.objects for select
+  using (bucket_id = 'kyc-docs' and public.is_area_partner() and exists (
+    select 1 from public.shops s where s.owner_id::text = (storage.foldername(name))[1] and public.partner_can_approve(s.id)));
+
+revoke execute on function public.partner_area_box(), public.partner_lead_defaults(), public.partner_note_log()
+  from public, anon, authenticated;
+revoke execute on function public.partner_review_shop(uuid, text, text), public.admin_set_area_partner(uuid, boolean, int)
+  from public, anon;
+grant execute on function public.partner_review_shop(uuid, text, text), public.admin_set_area_partner(uuid, boolean, int)
+  to authenticated;

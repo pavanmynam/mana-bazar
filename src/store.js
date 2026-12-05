@@ -323,7 +323,8 @@ export async function refresh() {
     // (setCustomerArea) and any other shop when it is opened (ensureShopProducts).
     const directAll = async () => {
       const [c, f, sh] = await directMeta()
-      if (role === 'delivery') return [c, f, sh, null, null, 'some']
+      // Riders and Area Partners never need the product catalogue.
+      if (role === 'delivery' || role === 'area_partner') return [c, f, sh, null, null, 'some']
       if (role === 'owner' || role === 'customer') {
         const own = role === 'owner' ? (sh.data || []).filter((x) => x.owner_id === session.userId).map((x) => x.id) : []
         return [c, f, sh, own.length ? await fetchProductsOfShops(own) : { data: [] }, null, 'some', own]
@@ -557,7 +558,8 @@ function checkPassword(pw) {
 
 export async function login(phone, password, role) {
   if (role !== 'admin') { const bad = checkPhone(phone); if (bad) return bad }
-  const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail(phone, role), password })
+  // An Area Partner is a customer account the admin upgraded: same mobile + password.
+  const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail(phone, role === 'area_partner' ? 'customer' : role), password })
   if (error) return 'Wrong mobile number / password for this login type'
   const { data: prof } = await supabase.from('profiles').select('role, active').eq('id', data.user.id).maybeSingle()
   if (prof && !prof.active) { await supabase.auth.signOut(); return 'Your account is blocked. Contact admin.' }
@@ -1248,7 +1250,7 @@ export async function resetPasswordWithOtp({ idToken, role, password }) {
   try {
     const r = await fetch(`${apiBase()}/api/reset-password`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ idToken, role, password }),
+      body: JSON.stringify({ idToken, role: role === 'area_partner' ? 'customer' : role, password }),
     })
     const out = await r.json().catch(() => ({}))
     return r.ok && out.ok ? null : (out.error || 'Could not reset password, please try again')
@@ -1317,4 +1319,69 @@ export async function addCrmNote({ partyType, partyId, body, followUpOn }) {
 export async function setCrmNoteDone(id, done) {
   const { error } = await supabase.from('crm_notes').update({ done }).eq('id', id)
   return error ? fail(error) : null
+}
+
+// ---------- Area Partners (partner admin for a district / area) ----------
+// Run section 26 of supabase/schema.sql first. The database decides what a
+// partner may see (only their area); these helpers just read and write.
+const partnerSqlMissing = (e) => /area_partner|partner_area|partner_activity|admin_set_area_partner|partner_review_shop|PGRST20[25]|42P01|42883/i.test(`${e?.message} ${e?.code}`)
+const partnerFail = (e) => partnerSqlMissing(e) ? 'Run section 26 (AREA PARTNERS) of supabase/schema.sql in Supabase first.' : fail(e)
+
+// Partner: my own record (target, switches) and my areas.
+export async function fetchMyPartner() {
+  const [me, areas] = await Promise.all([
+    supabase.from('area_partners').select('*').eq('id', session.userId).maybeSingle(),
+    supabase.from('partner_areas').select('*').eq('partner_id', session.userId).order('created_at'),
+  ])
+  const error = me.error || areas.error
+  if (error) return { error: partnerFail(error) }
+  return { partner: me.data, areas: areas.data || [] }
+}
+// Admin: every partner, their areas and recent activity.
+export async function fetchPartnersAdmin() {
+  const [ps, areas, act] = await Promise.all([
+    supabase.from('area_partners').select('*').order('created_at'),
+    supabase.from('partner_areas').select('*').order('created_at'),
+    supabase.from('partner_activity').select('*').order('created_at', { ascending: false }).limit(500),
+  ])
+  const error = ps.error || areas.error || act.error
+  if (error) return { error: partnerFail(error) }
+  return { partners: ps.data || [], areas: areas.data || [], activity: act.data || [] }
+}
+export async function adminSetAreaPartner(userId, on, target = 0) {
+  const { error } = await supabase.rpc('admin_set_area_partner', { p_user: userId, p_on: on, p_target: Number(target) || 0 })
+  await refresh()
+  return error ? partnerFail(error) : null
+}
+export async function updateAreaPartner(id, patch) {
+  const row = {}
+  if (patch.target !== undefined) row.target_shops = Math.max(0, Number(patch.target) || 0)
+  if (patch.canApprove !== undefined) row.can_approve_shops = !!patch.canApprove
+  if (patch.active !== undefined) row.active = !!patch.active
+  if (patch.note !== undefined) row.note = patch.note || null
+  const { error } = await supabase.from('area_partners').update(row).eq('id', id)
+  return error ? partnerFail(error) : null
+}
+// area: { partner_id, name, kind: 'circle', center_lat, center_lng, radius_km } or { ..., kind: 'shape', rings }
+export async function saveArea(area) {
+  const { error } = await supabase.from('partner_areas').insert(area)
+  return error ? partnerFail(error) : null
+}
+export async function deleteArea(id) {
+  const { error } = await supabase.from('partner_areas').delete().eq('id', id)
+  return error ? partnerFail(error) : null
+}
+// action: 'recommend' | 'approve' | 'reject'
+export async function partnerReviewShop(shopId, action, note) {
+  const { error } = await supabase.rpc('partner_review_shop', { p_shop: shopId, p_action: action, p_note: note || null })
+  if (!error) await refresh()
+  return error ? partnerFail(error) : null
+}
+// KYC details of one shop (owner, admin, or a partner allowed to approve).
+export async function fetchShopPrivate(shopId) {
+  const { data, error } = await supabase.rpc('shop_private', { shop_ids: [shopId] })
+  if (error) return null
+  const r = data?.[0]
+  return r ? { legalName: r.owner_legal_name || '', gst: r.gst_number || '', fssai: r.fssai_number || '', drugLicense: r.drug_license_number || '',
+    tradeLicense: r.trade_license_number || '', kycNote: r.kyc_note || '', kycDocs: r.kyc_docs || [], checklist: r.admin_checklist || {} } : null
 }

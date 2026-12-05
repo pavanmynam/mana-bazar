@@ -37,7 +37,7 @@ export const installRequested = (() => {
   } catch { return false }
 })()
 
-const ROLE_APP = { customer: 'Mee Bazar app', owner: 'Shop Partner app', delivery: 'Rider app', admin: 'Admin app' }
+const ROLE_APP = { customer: 'Mee Bazar app', owner: 'Shop Partner app', delivery: 'Rider app', admin: 'Admin app', area_partner: 'Area Partner app' }
 
 function useInstallState() {
   const [, tick] = useState(0)
