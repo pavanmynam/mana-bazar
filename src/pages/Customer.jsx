@@ -626,7 +626,7 @@ function UpiCheckout({ shop, amount, fee = 0, companyUpi, setConfirmed }) {
   return (
     <>
       <UpiPayBox step={split ? '1' : null} title={`Pay ${shop.name}`} upiId={shop.upiId} payee={shop.name} amount={shopAmount}
-        hint={`Items money goes straight to ${shop.name} — Mee Bazar never holds it.`}
+        hint={`Items money goes straight to ${shop.name} — Mee Bazar never holds it. The shop confirms it before packing.`}
         checked={paid.shop} onCheck={(v) => setPaid((p) => ({ ...p, shop: v }))} />
       {split && (
         <UpiPayBox step="2" title="Pay delivery fee to Mee Bazar" upiId={companyUpi} payee="Mee Bazar" amount={fee}
@@ -1056,7 +1056,7 @@ const HOME_TEXT = {
     buyAgainEmpty: 'Items from your delivered orders will show here.', buyAgainHint: 'From your past orders, with today\'s price.', startShopping: 'Start shopping',
     totalSpent: 'Total spent', thisMonth: 'This month', ordersCount: 'Orders', promoSaved: 'Saved with promos', payHistory: 'Payment history',
     fAll: 'All', fOnline: 'Online / UPI', fCash: 'Cash', noPayments: 'No payments yet', itemsWord: 'items',
-    pPaid: 'Paid', pCashPaid: 'Paid in cash', pCashOnDelivery: 'Pay on delivery', pPending: 'Not paid yet', pFailed: 'Payment failed',
+    pPaid: 'Paid', pCashPaid: 'Paid in cash', pCashOnDelivery: 'Pay on delivery', pPending: 'Not paid yet', pUpiCheck: 'Shop is checking your UPI payment', pFailed: 'Payment failed',
     pRefunded: 'Refunded', pRefundDue: 'Refund pending', pCancelled: 'Cancelled',
     nav: { home: 'Home', cart: 'Cart', orders: 'Orders', account: 'Account', profile: 'Profile' },
   },
@@ -1070,7 +1070,7 @@ const HOME_TEXT = {
     buyAgainEmpty: 'మీకు డెలివరీ అయిన ఆర్డర్ల ఐటమ్స్ ఇక్కడ కనిపిస్తాయి.', buyAgainHint: 'మీ పాత ఆర్డర్ల నుంచి, ఈరోజు ధరతో.', startShopping: 'షాపింగ్ మొదలుపెట్టండి',
     totalSpent: 'మొత్తం ఖర్చు', thisMonth: 'ఈ నెల', ordersCount: 'ఆర్డర్లు', promoSaved: 'ఆఫర్లతో ఆదా', payHistory: 'పేమెంట్ హిస్టరీ',
     fAll: 'అన్నీ', fOnline: 'ఆన్‌లైన్ / UPI', fCash: 'క్యాష్', noPayments: 'ఇంకా పేమెంట్లు లేవు', itemsWord: 'ఐటమ్స్',
-    pPaid: 'కట్టారు', pCashPaid: 'క్యాష్‌లో కట్టారు', pCashOnDelivery: 'డెలివరీకి క్యాష్', pPending: 'ఇంకా కట్టలేదు', pFailed: 'పేమెంట్ ఫెయిల్',
+    pPaid: 'కట్టారు', pCashPaid: 'క్యాష్‌లో కట్టారు', pCashOnDelivery: 'డెలివరీకి క్యాష్', pPending: 'ఇంకా కట్టలేదు', pUpiCheck: 'మీ UPI పేమెంట్‌ని షాప్ చెక్ చేస్తోంది', pFailed: 'పేమెంట్ ఫెయిల్',
     pRefunded: 'రీఫండ్ అయింది', pRefundDue: 'రీఫండ్ రావాలి', pCancelled: 'క్యాన్సిల్',
     nav: { home: 'హోమ్', cart: 'కార్ట్', orders: 'ఆర్డర్లు', account: 'అకౌంట్', profile: 'ప్రొఫైల్' },
   },
@@ -1084,7 +1084,7 @@ const HOME_TEXT = {
     buyAgainEmpty: 'आपके डिलीवर हुए ऑर्डर का सामान यहाँ दिखेगा।', buyAgainHint: 'आपके पुराने ऑर्डर से, आज के दाम पर।', startShopping: 'खरीदारी शुरू करें',
     totalSpent: 'कुल खर्च', thisMonth: 'इस महीने', ordersCount: 'ऑर्डर', promoSaved: 'ऑफ़र से बचत', payHistory: 'पेमेंट हिस्ट्री',
     fAll: 'सभी', fOnline: 'ऑनलाइन / UPI', fCash: 'कैश', noPayments: 'अभी कोई पेमेंट नहीं', itemsWord: 'सामान',
-    pPaid: 'भुगतान हो गया', pCashPaid: 'कैश दिया', pCashOnDelivery: 'डिलीवरी पर कैश', pPending: 'अभी भुगतान नहीं', pFailed: 'पेमेंट फेल',
+    pPaid: 'भुगतान हो गया', pCashPaid: 'कैश दिया', pCashOnDelivery: 'डिलीवरी पर कैश', pPending: 'अभी भुगतान नहीं', pUpiCheck: 'दुकान आपका UPI पेमेंट चेक कर रही है', pFailed: 'पेमेंट फेल',
     pRefunded: 'रिफ़ंड हो गया', pRefundDue: 'रिफ़ंड बाकी', pCancelled: 'कैंसल',
     nav: { home: 'होम', cart: 'कार्ट', orders: 'ऑर्डर', account: 'अकाउंट', profile: 'प्रोफ़ाइल' },
   },
@@ -1192,6 +1192,7 @@ function payState(o, t) {
   if (o.paymentStatus === 'paid') return ['paid', t.pPaid]
   if (o.payment === 'COD') return o.status === 'delivered' ? ['paid', t.pCashPaid] : ['muted', t.pCashOnDelivery]
   if (o.paymentStatus === 'failed') return ['warn', t.pFailed]
+  if (o.payment === 'UPI') return ['muted', t.pUpiCheck || t.pPending]
   return ['muted', t.pPending]
 }
 function Account({ db, user, t, open, goTab }) {

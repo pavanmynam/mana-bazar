@@ -1083,6 +1083,19 @@ export async function placeOrder({ address, payment, note, promoCode, lat, lng }
   await refresh()
   return { id: data.id, code: data.code }
 }
+// ---------- direct UPI (shop gets items money, Mee Bazar gets delivery fee) ----------
+// How a UPI order was paid: shopAmount went to the shop's UPI, feeAmount to
+// Mee Bazar's UPI (fee_status 'to_shop' / 'none' = everything went to the shop).
+export function upiSplit({ total, deliveryFee, feeStatus }) {
+  const fee = ['none', 'to_shop'].includes(feeStatus || 'none') ? 0 : deliveryFee
+  return { shopAmount: Math.max(0, total - fee), feeAmount: fee }
+}
+// Shop owner: "the customer's UPI money reached me" / "it did not" (rejects the order).
+export async function confirmUpiPayment(id, received) {
+  const { error } = await supabase.from('orders').update(received ? { payment_status: 'paid' } : { payment_status: 'failed', status: 'rejected' }).eq('id', id)
+  report(error)
+  await refresh()
+}
 export async function setOrderStatus(id, status) {
   const { error } = await supabase.from('orders').update({ status }).eq('id', id)
   report(error)
