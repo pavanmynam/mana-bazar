@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from 'react'
-import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops } from '../store'
+import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, markFeesReceived, FEE_STATUS_LABEL } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Crm from './Crm'
@@ -23,11 +23,12 @@ export default function Admin() {
         {tab === 'settings' && <Settings db={db} />}
         {tab === 'agent' && <Agent />}
         {tab === 'payouts' && <Payouts db={db} />}
+        {tab === 'fees' && <DeliveryFees db={db} />}
         {tab === 'business' && <Business db={db} />}
         {tab === 'crm' && <Crm db={db} />}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
-        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['crm', '🤝', 'CRM'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
+        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['crm', '🤝', 'CRM'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['fees', '🏦', 'Delivery fees'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
       ]} />
     </>
   )
@@ -296,6 +297,7 @@ function Settings({ db }) {
   const [f, setF] = useState(db.settings)
   const [saved, setSaved] = useState(false)
   const set = (k) => (e) => setF({ ...f, [k]: Number(e.target.value) })
+  const upiOk = !f.companyUpiId || /^[\w.-]{2,}@[a-zA-Z]{2,}$/.test(String(f.companyUpiId).trim())
   return (
     <>
       <h2 className="page-title">Platform Settings</h2>
@@ -305,7 +307,12 @@ function Settings({ db }) {
           <label>Free delivery above ₹<input type="number" value={f.freeDeliveryAbove} onChange={set('freeDeliveryAbove')} /></label>
           <label>Commission from shops %<input type="number" value={f.commission} onChange={set('commission')} /></label>
         </div>
-        <button className="btn primary" onClick={() => { updateSettings(f); setSaved(true); setTimeout(() => setSaved(false), 1500) }}>{saved ? 'Saved ✓' : 'Save'}</button>
+        <label>Mee Bazar UPI ID (delivery fees come here)
+          <input value={f.companyUpiId || ''} onChange={(e) => setF({ ...f, companyUpiId: e.target.value })} placeholder="e.g. meebazar@ybl" />
+        </label>
+        <small className="muted">Customers paying by UPI pay items to the shop and the delivery fee to this UPI ID. For cash orders, the rider shows this UPI QR at the door. Empty = old flow (whole amount to the shop).</small>
+        {!upiOk && <small className="error-text">UPI ID looks like name@bank</small>}
+        <button className="btn primary" disabled={!upiOk} onClick={() => { updateSettings(f); setSaved(true); setTimeout(() => setSaved(false), 1500) }}>{saved ? 'Saved ✓' : 'Save'}</button>
       </div>
       <DemoShopsSwitch db={db} />
       <AppLinksCard />
@@ -684,6 +691,71 @@ function Business({ db }) {
         ))}
       </div>
       <ShowMore shown={Math.min(limit, tx.length)} total={tx.length} sentinel={sentinel} more={more} />
+    </>
+  )
+}
+
+// Delivery fees belong to Mee Bazar. Online (Razorpay) fees are already in the
+// Mee Bazar account; UPI fees need a bank check; cash fees are with riders
+// until they pay Mee Bazar. Admin ticks them off as received.
+function DeliveryFees({ db }) {
+  const [busy, setBusy] = useState(false)
+  const [filter, setFilter] = useState('check')
+  const withFee = db.orders.filter((o) => o.deliveryFee > 0 && o.feeStatus && o.feeStatus !== 'none' && !['cancelled', 'rejected'].includes(o.status))
+  const sum = (list) => list.reduce((t, o) => t + o.deliveryFee, 0)
+  const upi = withFee.filter((o) => o.feeStatus === 'upi_claimed' && o.status === 'delivered')
+  const cash = withFee.filter((o) => o.feeStatus === 'cash_with_rider')
+  const received = withFee.filter((o) => o.feeStatus === 'received' || o.feeStatus === 'online')
+  const list = filter === 'check' ? upi : filter === 'cash' ? cash : received
+  const riderName = (id) => db.users.find((u) => u.id === id)?.name || 'Rider'
+  const byRider = {}
+  for (const o of cash) byRider[o.partnerId] = (byRider[o.partnerId] || 0) + o.deliveryFee
+
+  async function mark(ids, msg) {
+    if (!confirm(msg)) return
+    setBusy(true)
+    const e = await markFeesReceived(ids)
+    setBusy(false)
+    if (e) alert(e)
+  }
+  return (
+    <>
+      <h2 className="page-title">🏦 Delivery fees</h2>
+      {!db.settings.companyUpiId && <div className="warn">Set Mee Bazar's UPI ID in ⚙️ Settings so customers pay delivery fees to Mee Bazar, not the shop.</div>}
+      <div className="stats">
+        <Stat icon="✅" label="Received / online" value={money(sum(received))} tone="green" />
+        <Stat icon="🔎" label="UPI — check in bank" value={money(sum(upi))} />
+        <Stat icon="🛵" label="Cash with riders" value={money(sum(cash))} />
+      </div>
+      {Object.keys(byRider).length > 0 && (
+        <div className="card">
+          <b>Riders holding fee cash</b>
+          {Object.entries(byRider).map(([id, amt]) => (
+            <div key={id} className="row">
+              <span>🛵 {riderName(id)} · {money(amt)}</span>
+              <button className="btn sm" disabled={busy} onClick={() => mark(cash.filter((o) => o.partnerId === id).map((o) => o.id), `${riderName(id)} paid ${money(amt)} to Mee Bazar?`)}>Rider paid</button>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="chips">
+        {[['check', `UPI to check (${upi.length})`], ['cash', `Cash with riders (${cash.length})`], ['done', 'Received']].map(([k, l]) => (
+          <button key={k} className={filter === k ? 'active' : ''} onClick={() => setFilter(k)}>{l}</button>
+        ))}
+      </div>
+      {filter === 'check' && upi.length > 0 && (
+        <button className="btn primary block" disabled={busy} onClick={() => mark(upi.map((o) => o.id), `All ${upi.length} UPI fees (${money(sum(upi))}) reached Mee Bazar's bank?`)}>Mark all {money(sum(upi))} received</button>
+      )}
+      {list.length === 0 && <div className="empty">Nothing here</div>}
+      {list.slice(0, 200).map((o) => (
+        <div key={o.id} className="card">
+          <div className="row"><b>#{o.code} · {money(o.deliveryFee)}</b><small>{FEE_STATUS_LABEL[o.feeStatus] || o.feeStatus}</small></div>
+          <div className="row">
+            <small className="muted">{timeAgo(o.createdAt)} · {o.payment}{o.partnerId ? ` · 🛵 ${riderName(o.partnerId)}` : ''}</small>
+            {['upi_claimed', 'cash_with_rider'].includes(o.feeStatus) && <button className="btn sm" disabled={busy} onClick={() => mark([o.id], `${money(o.deliveryFee)} for #${o.code} received by Mee Bazar?`)}>Received</button>}
+          </div>
+        </div>
+      ))}
     </>
   )
 }

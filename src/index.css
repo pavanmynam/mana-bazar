@@ -595,3 +595,16 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .ios-share { display: inline-block; border: 1px solid var(--brand); border-radius: 4px; padding: 0 4px; font-size: 12px; }
 .install-banner.compact { max-width: none; margin: 0; border-radius: 0; border-width: 0 0 1px; border-left: 4px solid var(--sun); box-shadow: none; padding: 8px 34px 8px 12px; }
 .install-banner.compact img { width: 32px; height: 32px; }
+
+/* Delivery PIN (customer) + finishing a delivery (rider) */
+.delivery-pin { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; background: var(--brand-l); border: 2px dashed var(--brand); border-radius: 14px; padding: 12px; margin: 10px 0; }
+.delivery-pin > span { font-weight: 700; color: var(--brand); }
+.delivery-pin b { display: flex; gap: 8px; }
+.delivery-pin b i { font-style: normal; font-size: 28px; font-weight: 800; color: var(--brand-d); background: #fff; border-radius: 10px; width: 44px; height: 52px; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(59, 42, 140, .15); }
+.delivery-pin small { color: #555; }
+.finish-delivery { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 10px; }
+.finish-delivery .actions { display: flex; gap: 8px; margin-top: 8px; }
+.finish-delivery .actions .btn { flex: 1; text-align: center; }
+.fee-collect { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; background: #F0FBF4; border-radius: 12px; padding: 10px; margin-bottom: 10px; }
+.fee-collect img { border-radius: 8px; border: 1px solid #eee; background: #fff; }
+.pin-input { font-size: 28px; letter-spacing: 14px; text-align: center; font-weight: 800; }

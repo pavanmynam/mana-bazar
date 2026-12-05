@@ -3,8 +3,9 @@ import { useEffect, useRef, useState } from 'react'
 // Order tracking map (Zepto/Swiggy style): shop → customer's home with the
 // rider in between. Uses Leaflet + free OpenStreetMap tiles, loaded from a CDN
 // only when a map is opened, so the main app stays small.
-// `rider` = live GPS from the delivery partner app when available; otherwise
-// the rider position is estimated from the order's progress.
+// `rider` = live GPS from the delivery partner app (from the moment a rider
+// takes the order); otherwise, after pickup, the position is estimated from
+// the order's progress.
 const LEAFLET_JS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js'
 const LEAFLET_CSS = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'
 
@@ -43,7 +44,7 @@ export default function LiveMap({ shop, home, status, progress = 0, rider = null
           const t = Math.min(0.95, Math.max(0.05, progress))
           return [shop.lat + (home.lat - shop.lat) * t, shop.lng + (home.lng - shop.lng) * t]
         })()
-          : [shop.lat, shop.lng]
+          : null // no rider on the way yet (or their GPS hasn't arrived)
 
   useEffect(() => {
     if (!ok) return
@@ -65,12 +66,22 @@ export default function LiveMap({ shop, home, status, progress = 0, rider = null
     return () => { dead = true; if (map.current) { map.current.remove(); map.current = null; riderMarker.current = null; setLoaded(false) } }
   }, [ok, shop?.lat, shop?.lng, home?.lat, home?.lng]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Move the rider smoothly whenever the position changes.
+  // Move the rider smoothly whenever the position changes. The first time a
+  // live rider shows up (e.g. still riding to the shop), zoom out to fit them.
+  const fitted = useRef(false)
   useEffect(() => {
     const L = window.L
-    if (!loaded || !L || !map.current || !riderPos) return
+    if (!loaded || !L || !map.current) return
+    if (!riderPos) {
+      if (riderMarker.current) { riderMarker.current.remove(); riderMarker.current = null }
+      return
+    }
     if (!riderMarker.current) riderMarker.current = L.marker(riderPos, { icon: pin(L, '🛵', 'rider'), zIndexOffset: 500 }).addTo(map.current)
     else riderMarker.current.setLatLng(riderPos)
+    if (rider?.lat != null && !fitted.current) {
+      fitted.current = true
+      map.current.fitBounds(L.latLngBounds([[shop.lat, shop.lng], [home.lat, home.lng], riderPos]).pad(0.25))
+    }
   })
 
   if (!ok) return null

@@ -62,6 +62,7 @@ function mapOrder(r) {
     items: (r.items || []).map((i) => ({ productId: i.product_id, name: i.name, price: num(i.price), qty: i.qty, unit: i.unit, emoji: i.emoji })),
     itemTotal: num(r.item_total), deliveryFee: num(r.delivery_fee), discount: num(r.discount), total: num(r.total),
     payment: String(r.payment_method || '').toUpperCase(), paymentStatus: r.payment_status,
+    feeStatus: r.fee_status || 'none', feeReceivedAt: r.fee_received_at ? Date.parse(r.fee_received_at) : null,
     address: r.address, note: r.note, status: r.status, createdAt: Date.parse(r.created_at), lat: r.lat, lng: r.lng,
     deliveredAt: r.delivered_at ? Date.parse(r.delivered_at) : null,
     history: (r.history || []).map((h) => ({ status: h.status, at: Date.parse(h.at) })),
@@ -388,7 +389,9 @@ export async function refresh() {
       settings: cfg.error ? db.settings : cfg.data
         ? { deliveryFee: num(cfg.data.delivery_fee), freeDeliveryAbove: num(cfg.data.free_delivery_above), commission: num(cfg.data.commission_percent),
             // Demo shops stay hidden from customers unless the admin turns them on.
-            showDemoShops: cfg.data.show_demo_shops === true }
+            showDemoShops: cfg.data.show_demo_shops === true,
+            // Mee Bazar's own UPI ID: customers pay the delivery fee here.
+            companyUpiId: cfg.data.company_upi_id || '' }
         : emptyDb.settings,
     }
     if (!adm.error) adminExists = !!adm.data
@@ -654,13 +657,54 @@ export async function setPartnerApproved(id, approved) {
   await refresh()
 }
 // Customer tracking: rider's live position for an order (allowed by RLS
-// only while the order is picked up / out for delivery).
+// from the moment a rider takes the order until it is delivered).
 export async function fetchRiderPosition(partnerId) {
   if (!partnerId) return null
   const { data } = await supabase.from('delivery_partners').select('current_lat, current_lng, last_seen').eq('id', partnerId).maybeSingle()
   if (!data || data.current_lat == null) return null
   const age = Date.now() - Date.parse(data.last_seen || 0)
   return age < 3 * 60000 ? { lat: data.current_lat, lng: data.current_lng } : null
+}
+
+// ---------- delivery PIN ----------
+// Customer: the 4-digit PIN to give the rider at the door (only the customer
+// and admin can read it). null if this order has no PIN.
+export async function fetchDeliveryPin(orderId) {
+  const { data, error } = await supabase.from('order_pins').select('pin').eq('order_id', orderId).maybeSingle()
+  return error ? null : data?.pin || null
+}
+// Rider: finish the order with the customer's PIN. fee = 'upi' | 'cash' for a
+// COD delivery fee. Returns { ok } or { error }.
+export async function deliverWithPin(orderId, pin, fee) {
+  const { data, error } = await supabase.rpc('deliver_with_pin', { p_order: orderId, p_pin: String(pin || '').trim(), p_fee: fee || null })
+  if (error) {
+    // Database not updated yet: finish the old way.
+    if (/deliver_with_pin|function .* does not exist|PGRST202/i.test(`${error.message} ${error.code}`)) {
+      await setOrderStatus(orderId, 'delivered')
+      return { ok: true }
+    }
+    return { error: fail(error) }
+  }
+  if (String(data).startsWith('wrong')) {
+    const left = Number(String(data).split(':')[1] || 0)
+    return { error: left > 0 ? `Wrong PIN. ${left} tr${left === 1 ? 'y' : 'ies'} left — ask the customer to check the PIN in their Mee Bazar order.` : 'Wrong PIN. No tries left — message Mee Bazar from this order.' }
+  }
+  settlePayout(orderId)
+  await refresh()
+  return { ok: true }
+}
+
+// ---------- delivery fees (go to Mee Bazar, not the shop) ----------
+export const FEE_STATUS_LABEL = {
+  none: 'Free delivery', online: 'Paid online', upi_claimed: 'Paid to Mee Bazar UPI — check bank',
+  due: 'To collect at delivery', cash_with_rider: 'Cash with rider', to_shop: 'Went to shop (old flow)', received: 'Received ✓',
+}
+// Admin: mark delivery fees as received in Mee Bazar's account.
+export async function markFeesReceived(orderIds) {
+  if (!orderIds.length) return null
+  const { error } = await supabase.from('orders').update({ fee_status: 'received', fee_received_at: new Date().toISOString() }).in('id', orderIds)
+  await refresh()
+  return error ? fail(error) : null
 }
 
 export function reloadData() { return refresh() }
@@ -816,6 +860,12 @@ export async function updateSettings(patch) {
     delivery_fee: patch.deliveryFee, free_delivery_above: patch.freeDeliveryAbove, commission_percent: patch.commission,
   }).eq('id', 1)
   report(error)
+  // Saved on its own so the other settings still save on an older database.
+  if (patch.companyUpiId !== undefined) {
+    const upi = String(patch.companyUpiId || '').trim() || null
+    const r = await supabase.from('settings').update({ company_upi_id: upi }).eq('id', 1)
+    if (r.error) alert(/company_upi_id/.test(r.error.message || '') ? 'Run the "25. LIVE RIDER TRACKING, DELIVERY PIN" SQL in Supabase first.' : fail(r.error))
+  }
   await refresh()
 }
 
@@ -1032,6 +1082,19 @@ export async function placeOrder({ address, payment, note, promoCode, lat, lng }
   emit()
   await refresh()
   return { id: data.id, code: data.code }
+}
+// ---------- direct UPI (shop gets items money, Mee Bazar gets delivery fee) ----------
+// How a UPI order was paid: shopAmount went to the shop's UPI, feeAmount to
+// Mee Bazar's UPI (fee_status 'to_shop' / 'none' = everything went to the shop).
+export function upiSplit({ total, deliveryFee, feeStatus }) {
+  const fee = ['none', 'to_shop'].includes(feeStatus || 'none') ? 0 : deliveryFee
+  return { shopAmount: Math.max(0, total - fee), feeAmount: fee }
+}
+// Shop owner: "the customer's UPI money reached me" / "it did not" (rejects the order).
+export async function confirmUpiPayment(id, received) {
+  const { error } = await supabase.from('orders').update(received ? { payment_status: 'paid' } : { payment_status: 'failed', status: 'rejected' }).eq('id', id)
+  report(error)
+  await refresh()
 }
 export async function setOrderStatus(id, status) {
   const { error } = await supabase.from('orders').update({ status }).eq('id', id)

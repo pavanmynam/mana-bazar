@@ -1095,3 +1095,183 @@ alter table public.payout_accounts add column if not exists cashfree_vendor_id t
 -- unless the admin turns them on in Admin -> Settings.
 -- ---------------------------------------------------------------------
 alter table public.settings add column if not exists show_demo_shops boolean not null default false;
+
+-- ---------------------------------------------------------------------
+-- 25. LIVE RIDER TRACKING, DELIVERY PIN, DELIVERY FEE TO MEE BAZAR
+-- ---------------------------------------------------------------------
+-- (a) The customer sees the rider live as soon as a rider takes the order
+--     (rider riding to the shop too), not only after pickup.
+drop policy if exists partners_read on public.delivery_partners;
+create policy partners_read on public.delivery_partners for select using (
+  id = auth.uid() or public.is_admin()
+  or exists (select 1 from public.orders o where o.delivery_partner_id = delivery_partners.id
+             and public.can_see_order(o) and o.status in ('accepted','packed','picked_up','out_for_delivery')));
+
+-- (b) Delivery PIN: a 4-digit code only the customer (and admin) can read.
+--     The rider must type it to finish the order, so nobody marks an order
+--     "delivered" without handing it over. Kept in its own table because the
+--     rider can read the whole orders row.
+create table if not exists public.order_pins (
+  order_id    uuid primary key references public.orders(id) on delete cascade,
+  pin         text not null check (pin ~ '^[0-9]{4}$'),
+  wrong_tries int not null default 0,
+  created_at  timestamptz not null default now()
+);
+alter table public.order_pins enable row level security;
+drop policy if exists order_pins_read on public.order_pins;
+create policy order_pins_read on public.order_pins for select using (
+  public.is_admin()
+  or exists (select 1 from public.orders o where o.id = order_pins.order_id and o.customer_id = auth.uid()));
+grant select on public.order_pins to authenticated;
+grant select, insert, update, delete on public.order_pins to service_role;
+
+create or replace function public.make_order_pin() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.order_pins (order_id, pin)
+  values (new.id, (1000 + floor(random() * 9000))::int::text)
+  on conflict (order_id) do nothing;
+  return new;
+end $$;
+drop trigger if exists make_order_pin on public.orders;
+create trigger make_order_pin after insert on public.orders
+  for each row execute function public.make_order_pin();
+
+-- PINs for orders that are already on the way when this runs.
+insert into public.order_pins (order_id, pin)
+select id, (1000 + floor(random() * 9000))::int::text from public.orders
+where status in ('placed','accepted','packed','picked_up','out_for_delivery')
+on conflict (order_id) do nothing;
+
+-- (c) Delivery fee goes to Mee Bazar, items money goes to the shop.
+--     company_upi_id = Mee Bazar's own UPI ID (Admin -> Settings).
+--     fee_status: none (free delivery) | online (Razorpay, already with Mee Bazar)
+--       | upi_claimed (customer paid fee to Mee Bazar UPI — admin checks bank)
+--       | due (COD, rider collects at the door) | cash_with_rider (rider took fee
+--       in cash, must hand it to Mee Bazar) | to_shop (old flow: fee went to shop)
+--       | received (admin confirmed the money reached Mee Bazar)
+alter table public.settings add column if not exists company_upi_id text;
+alter table public.orders add column if not exists fee_status text not null default 'none'
+  check (fee_status in ('none','online','upi_claimed','due','cash_with_rider','to_shop','received'));
+alter table public.orders add column if not exists fee_received_at timestamptz;
+update public.orders set fee_status = case payment_method when 'razorpay' then 'online' when 'upi' then 'to_shop' else 'due' end
+where fee_status = 'none' and delivery_fee > 0 and status in ('placed','accepted','packed','picked_up','out_for_delivery');
+
+create or replace function public.new_order_defaults() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  upi text := (select company_upi_id from public.settings where id = 1);
+begin
+  if not public.is_trusted() then
+    new.customer_id := auth.uid();
+    new.status := 'placed';
+    new.payment_status := 'pending';
+    new.delivery_partner_id := null;
+  end if;
+  new.fee_status := case
+    when coalesce(new.delivery_fee, 0) <= 0 then 'none'
+    when new.payment_method = 'razorpay' then 'online'
+    when new.payment_method = 'upi' then case when coalesce(trim(upi), '') <> '' then 'upi_claimed' else 'to_shop' end
+    else 'due' end;
+  new.fee_received_at := null;
+  new.history := jsonb_build_array(jsonb_build_object('status', 'placed', 'at', now()));
+  return new;
+end $$;
+
+create or replace function public.guard_order_update() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  is_owner boolean := exists (select 1 from public.shops s where s.id = old.shop_id and s.owner_id = auth.uid());
+  pin_ok boolean := coalesce(current_setting('app.pin_ok', true), '') = old.id::text;
+  needs_pin boolean := exists (select 1 from public.order_pins p where p.order_id = old.id);
+begin
+  if public.is_trusted() then
+    null; -- admin / server may change anything
+  else
+    -- money / item fields are frozen after placing the order
+    new.items := old.items; new.item_total := old.item_total;
+    new.delivery_fee := old.delivery_fee; new.discount := old.discount;
+    new.total := old.total; new.customer_id := old.customer_id;
+    new.shop_id := old.shop_id; new.promo_code := old.promo_code;
+    new.fee_received_at := old.fee_received_at;
+    -- the fee status only changes through deliver_with_pin (or admin)
+    if not pin_ok then new.fee_status := old.fee_status; end if;
+    if not is_owner then
+      new.payment_status := old.payment_status;
+      new.razorpay_payment_id := old.razorpay_payment_id;
+    end if;
+
+    if old.customer_id = auth.uid() and not is_owner then
+      if new.status <> old.status and not (new.status = 'cancelled' and old.status = 'placed') then
+        raise exception 'You can only cancel before the shop accepts the order';
+      end if;
+      new.delivery_partner_id := old.delivery_partner_id;
+    elsif is_owner then
+      if new.status not in ('placed','accepted','packed','rejected','cancelled','picked_up','out_for_delivery','delivered') then
+        new.status := old.status;
+      end if;
+      -- once a Mee Bazar rider has the order, only the rider (with the PIN) finishes it
+      if new.status = 'delivered' and old.status <> 'delivered' and old.delivery_partner_id is not null and needs_pin and not pin_ok then
+        raise exception 'The rider finishes this order with the customer''s delivery PIN';
+      end if;
+    elsif public.my_role() = 'delivery' then
+      if old.delivery_partner_id is null and new.delivery_partner_id = auth.uid()
+         and old.status in ('accepted','packed') then
+        null;
+      elsif old.delivery_partner_id = auth.uid() then
+        new.delivery_partner_id := old.delivery_partner_id;
+        if new.status not in ('picked_up','out_for_delivery','delivered') and new.status <> old.status then
+          new.status := old.status;
+        end if;
+        if new.status = 'delivered' and old.status <> 'delivered' and needs_pin and not pin_ok then
+          raise exception 'Ask the customer for the 4-digit delivery PIN';
+        end if;
+        if new.status = 'delivered' and old.payment_method = 'cod' then
+          new.payment_status := 'paid';
+        end if;
+      else
+        raise exception 'Not your order';
+      end if;
+    end if;
+  end if;
+
+  if new.status <> old.status then
+    new.history := old.history || jsonb_build_array(jsonb_build_object('status', new.status, 'at', now(), 'by', auth.uid()));
+    if new.status = 'delivered' then new.delivered_at := now(); end if;
+  end if;
+  return new;
+end $$;
+
+-- Rider finishes the order: checks the PIN (5 tries), records how the
+-- delivery fee was paid for COD ('upi' = customer scanned Mee Bazar QR,
+-- 'cash' = rider took it in cash). Returns 'ok', 'already', or 'wrong:<tries left>'.
+create or replace function public.deliver_with_pin(p_order uuid, p_pin text, p_fee text default null)
+returns text language plpgsql security definer set search_path = public as $$
+declare
+  o public.orders;
+  pr public.order_pins;
+begin
+  select * into o from public.orders where id = p_order for update;
+  if o.id is null then raise exception 'Order not found'; end if;
+  if o.delivery_partner_id is distinct from auth.uid() and not public.is_admin() then raise exception 'Not your order'; end if;
+  if o.status = 'delivered' then return 'already'; end if;
+  if o.status not in ('picked_up','out_for_delivery') then raise exception 'Pick up the order from the shop first'; end if;
+  select * into pr from public.order_pins where order_id = p_order for update;
+  if pr.order_id is not null then
+    if pr.wrong_tries >= 5 then raise exception 'Too many wrong PINs. Message Mee Bazar from this order to finish it.'; end if;
+    if trim(coalesce(p_pin, '')) <> pr.pin then
+      update public.order_pins set wrong_tries = wrong_tries + 1 where order_id = p_order;
+      return 'wrong:' || (4 - pr.wrong_tries);
+    end if;
+  end if;
+  perform set_config('app.pin_ok', p_order::text, true);
+  update public.orders set status = 'delivered',
+    fee_status = case when o.fee_status = 'due' and p_fee = 'upi' then 'upi_claimed'
+                      when o.fee_status = 'due' and p_fee = 'cash' then 'cash_with_rider'
+                      else o.fee_status end
+  where id = p_order;
+  perform set_config('app.pin_ok', '', true);
+  return 'ok';
+end $$;
+revoke execute on function public.deliver_with_pin(uuid, text, text) from public, anon;
+grant execute on function public.deliver_with_pin(uuid, text, text) to authenticated;
