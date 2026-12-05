@@ -52,7 +52,9 @@ function Notes({ crm, partyType, partyId, reload }) {
   )
 }
 
-export default function Crm({ db }) {
+// partnerMode: an Area Partner's own leads + shops in their area (db is
+// already cut down to the area), with their own target and no Customers view.
+export default function Crm({ db, target = TARGET_SHOPS, partnerMode = false }) {
   const [view, setView] = useState('shops')
   const [crm, setCrm] = useState(null)
   const [err, setErr] = useState('')
@@ -66,14 +68,14 @@ export default function Crm({ db }) {
     <>
       <div className="row"><h2 className="page-title">🤝 CRM</h2><button className="btn sm" onClick={reload}>↻ Refresh</button></div>
       <div className="chips">
-        {[['shops', '🏪 Shops'], ['customers', '🧑 Customers'], ['followups', `📅 Follow-ups${dueCount ? ` (${dueCount})` : ''}`]].map(([k, l]) => (
+        {[['shops', '🏪 Shops'], !partnerMode && ['customers', '🧑 Customers'], ['followups', `📅 Follow-ups${dueCount ? ` (${dueCount})` : ''}`]].filter(Boolean).map(([k, l]) => (
           <button key={k} className={view === k ? 'active' : ''} onClick={() => setView(k)}>{l}</button>
         ))}
       </div>
       {err && <div className="error">{err}</div>}
       {!err && !crm && <div className="empty">Loading…</div>}
-      {crm && view === 'shops' && <ShopsCrm db={db} crm={crm} reload={reload} />}
-      {crm && view === 'customers' && <CustomersCrm db={db} crm={crm} reload={reload} />}
+      {crm && view === 'shops' && <ShopsCrm db={db} crm={crm} reload={reload} target={target} />}
+      {crm && view === 'customers' && !partnerMode && <CustomersCrm db={db} crm={crm} reload={reload} />}
       {crm && view === 'followups' && <FollowUps db={db} crm={crm} reload={reload} />}
     </>
   )
@@ -122,7 +124,7 @@ function LeadForm({ initial, onDone }) {
   )
 }
 
-function ShopsCrm({ db, crm, reload }) {
+function ShopsCrm({ db, crm, reload, target = TARGET_SHOPS }) {
   const [mode, setMode] = useState('leads')
   const [stage, setStage] = useState('open')
   const [q, setQ] = useState('')
@@ -132,7 +134,7 @@ function ShopsCrm({ db, crm, reload }) {
 
   const realShops = db.shops.filter((s) => !s.isSample)
   const live = realShops.filter((s) => s.status === 'approved').length
-  const pct = Math.min(100, Math.round((live / TARGET_SHOPS) * 100))
+  const pct = target ? Math.min(100, Math.round((live / target) * 100)) : 0
 
   const leads = crm.leads.filter((l) =>
     (stage === 'all' || (stage === 'open' ? !['signed_up', 'lost'].includes(l.stage) : l.stage === stage))
@@ -171,7 +173,7 @@ function ShopsCrm({ db, crm, reload }) {
   return (
     <>
       <div className="card">
-        <div className="row"><b>🎯 Goal: {TARGET_SHOPS} live shops</b><b>{live} / {TARGET_SHOPS}</b></div>
+        <div className="row"><b>🎯 Goal: {target} live shops</b><b>{live} / {target}</b></div>
         <div className="crm-progress"><span style={{ width: pct + '%' }} /></div>
         <small className="muted">{pct}% done · {crm.leads.filter((l) => !['signed_up', 'lost'].includes(l.stage)).length} leads in pipeline · {realShops.filter((s) => s.status === 'pending').length} waiting approval</small>
       </div>
