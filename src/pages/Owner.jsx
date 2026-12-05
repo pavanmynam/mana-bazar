@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL,
-  shopLink, upiQrImage, fetchShopPayouts,
+  shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -106,7 +106,10 @@ function Orders({ db, orders }) {
       {list.map((o) => {
         const cust = db.users.find((u) => u.id === o.customerId)
         const i = ORDER_STEPS.indexOf(o.status)
-        const awaitingPay = o.payment === 'RAZORPAY' && o.paymentStatus !== 'paid'
+        const upiCheck = o.payment === 'UPI' && o.paymentStatus === 'pending' && !['cancelled', 'rejected'].includes(o.status)
+        const awaitingPay = (o.payment === 'RAZORPAY' && o.paymentStatus !== 'paid') || upiCheck
+        // Direct UPI: the shop receives the items amount; the delivery fee went to Mee Bazar.
+        const shopAmount = o.payment === 'UPI' ? upiSplit(o).shopAmount : o.total
         const rider = o.partnerId ? db.users.find((u) => u.id === o.partnerId) : null
         // Once a Mee Bazar rider takes the order, the rider app moves it on.
         const next = awaitingPay || i < 0 || (rider && i >= ORDER_STEPS.indexOf('packed')) ? null : ORDER_STEPS[i + 1]
@@ -114,12 +117,23 @@ function Orders({ db, orders }) {
           <div key={o.id} className={'card order-card' + (o.status === 'placed' ? ' new' : '')}>
             <div className="row"><b>#{o.code}</b><StatusBadge s={o.status} /></div>
             <small className="muted">{timeAgo(o.createdAt)} · {o.payment === 'RAZORPAY' ? 'ONLINE' : o.payment}
-              {o.payment === 'RAZORPAY' && (o.paymentStatus === 'paid' ? ' · ✅ Paid' : ' · ⏳ Waiting for customer payment')}</small>
+              {o.payment === 'RAZORPAY' && (o.paymentStatus === 'paid' ? ' · ✅ Paid' : ' · ⏳ Waiting for customer payment')}
+              {o.payment === 'UPI' && o.paymentStatus === 'paid' && ' · ✅ UPI received'}</small>
             <ul className="items">{o.items.map((it) => <li key={it.productId}>{it.emoji} {it.name} × <b>{it.qty}</b> <span>{money(it.price * it.qty)}</span></li>)}</ul>
-            <div className="row"><span>👤 {cust?.name} · 📞 {cust?.phone}</span><b>{money(o.total)}</b></div>
+            <div className="row"><span>👤 {cust?.name} · 📞 {cust?.phone}</span><b>{money(shopAmount)}</b></div>
+            {shopAmount !== o.total && <small className="muted">Customer paid you {money(shopAmount)} · delivery fee {money(o.total - shopAmount)} went to Mee Bazar</small>}
             <small className="muted">📍 {o.address}</small>
             {rider && <small className="rider-chip">🛵 Rider: <b>{rider.name}</b> · <a href={`tel:${rider.phone}`}>📞 {rider.phone}</a>{['accepted', 'packed'].includes(o.status) && ' · coming to pick up'}</small>}
             {o.note && <small className="note">📝 {o.note}</small>}
+            {upiCheck && (
+              <div className="warn" style={{ marginTop: 8 }}>
+                📱 Open your UPI app (GPay / PhonePe / bank SMS) and check: did <b>{money(shopAmount)}</b> come from {cust?.name || 'the customer'}?
+                <div className="actions">
+                  <button className="btn danger" onClick={() => confirm(`Not received ${money(shopAmount)}? This will reject the order.`) && confirmUpiPayment(o.id, false)}>❌ Not received</button>
+                  <button className="btn primary" onClick={() => confirm(`Confirm you received ${money(shopAmount)} in your UPI?`) && confirmUpiPayment(o.id, true)}>✅ Received {money(shopAmount)}</button>
+                </div>
+              </div>
+            )}
             {next && (
               <div className="actions">
                 {o.status === 'placed' && <button className="btn danger" onClick={() => confirm('Reject this order?') && setOrderStatus(o.id, 'rejected')}>Reject</button>}

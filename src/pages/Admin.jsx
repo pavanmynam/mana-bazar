@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from 'react'
-import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops } from '../store'
+import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, setFeeUpiId, markFeePaid } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Crm from './Crm'
@@ -169,12 +169,14 @@ function Shops({ db }) {
 
 function AllOrders({ db }) {
   const [status, setStatus] = useState('all')
-  const list = db.orders.filter((o) => status === 'all' || o.status === status)
+  const list = db.orders.filter((o) => status === 'all' || (status === 'fee_due' ? o.feeStatus === 'pending' && !['cancelled', 'rejected'].includes(o.status) : o.status === status))
+  const feeDue = db.orders.filter((o) => o.feeStatus === 'pending' && !['cancelled', 'rejected'].includes(o.status))
   return (
     <>
       <h2 className="page-title">All Orders</h2>
       <select className="filter" value={status} onChange={(e) => setStatus(e.target.value)}>
         <option value="all">All statuses</option>
+        <option value="fee_due">💰 Delivery fee to check ({feeDue.length})</option>
         {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
       </select>
       <div className="table-wrap">
@@ -189,7 +191,13 @@ function AllOrders({ db }) {
                   <td><b>#{o.code}</b><br /><small className="muted">{timeAgo(o.createdAt)}</small></td>
                   <td>{shop?.icon} {shop?.name}</td>
                   <td>{cust?.name}<br /><small className="muted">{cust?.phone}</small></td>
-                  <td>{money(o.total)}<br /><small className="muted">{o.payment}</small></td>
+                  <td>{money(o.total)}<br /><small className="muted">{o.payment}</small>
+                    {o.feeStatus === 'paid' && <><br /><small className="muted">✅ Fee {money(o.deliveryFee)} received</small></>}
+                    {o.feeStatus === 'pending' && !['cancelled', 'rejected'].includes(o.status) && <><br />
+                      <button className="btn ghost sm" title="Check Mee Bazar's UPI app first"
+                        onClick={async () => { if (!confirm(`Did the delivery fee ${money(o.deliveryFee)} for #${o.code} reach Mee Bazar's UPI?`)) return; const r = await markFeePaid(o.id); if (r.error) alert(r.error) }}>
+                        Fee {money(o.deliveryFee)} received?</button></>}
+                  </td>
                   <td><StatusBadge s={o.status} /></td>
                   <td>{!['delivered', 'cancelled', 'rejected'].includes(o.status) &&
                     <button className="btn ghost sm" onClick={() => confirm('Cancel this order?') && setOrderStatus(o.id, 'cancelled')}>Cancel</button>}</td>
@@ -292,6 +300,27 @@ function Users({ db }) {
   )
 }
 
+// Mee Bazar's own UPI ID. Customers paying by UPI send the item money to the
+// shop and the delivery fee here; Mee Bazar then pays riders from it.
+function FeeUpiCard({ db }) {
+  const [v, setV] = useState(db.settings.feeUpiId || '')
+  const [msg, setMsg] = useState('')
+  async function save() {
+    const r = await setFeeUpiId(v)
+    setMsg(r.error || 'Saved ✓')
+  }
+  return (
+    <div className="card form">
+      <h3 style={{ marginTop: 0 }}>💰 Mee Bazar UPI ID (delivery fees)</h3>
+      <small className="muted">When a customer pays by UPI, the item money goes straight to the shop and the delivery fee comes here.
+        Use this money to pay riders. Leave empty to send the full amount to the shop.</small>
+      <label>UPI ID<input value={v} onChange={(e) => setV(e.target.value)} placeholder="e.g. meebazar@okaxis" /></label>
+      <button className="btn primary" onClick={save}>Save</button>
+      {msg && <small className="muted" style={{ marginLeft: 10 }}>{msg}</small>}
+    </div>
+  )
+}
+
 function Settings({ db }) {
   const [f, setF] = useState(db.settings)
   const [saved, setSaved] = useState(false)
@@ -307,6 +336,7 @@ function Settings({ db }) {
         </div>
         <button className="btn primary" onClick={() => { updateSettings(f); setSaved(true); setTimeout(() => setSaved(false), 1500) }}>{saved ? 'Saved ✓' : 'Save'}</button>
       </div>
+      <FeeUpiCard db={db} />
       <DemoShopsSwitch db={db} />
       <AppLinksCard />
     </>

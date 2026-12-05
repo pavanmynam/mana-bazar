@@ -61,7 +61,7 @@ function mapOrder(r) {
     id: r.id, code: r.code, customerId: r.customer_id, shopId: r.shop_id, partnerId: r.delivery_partner_id,
     items: (r.items || []).map((i) => ({ productId: i.product_id, name: i.name, price: num(i.price), qty: i.qty, unit: i.unit, emoji: i.emoji })),
     itemTotal: num(r.item_total), deliveryFee: num(r.delivery_fee), discount: num(r.discount), total: num(r.total),
-    payment: String(r.payment_method || '').toUpperCase(), paymentStatus: r.payment_status,
+    payment: String(r.payment_method || '').toUpperCase(), paymentStatus: r.payment_status, feeStatus: r.fee_status || 'none',
     address: r.address, note: r.note, status: r.status, createdAt: Date.parse(r.created_at), lat: r.lat, lng: r.lng,
     deliveredAt: r.delivered_at ? Date.parse(r.delivered_at) : null,
     history: (r.history || []).map((h) => ({ status: h.status, at: Date.parse(h.at) })),
@@ -388,7 +388,9 @@ export async function refresh() {
       settings: cfg.error ? db.settings : cfg.data
         ? { deliveryFee: num(cfg.data.delivery_fee), freeDeliveryAbove: num(cfg.data.free_delivery_above), commission: num(cfg.data.commission_percent),
             // Demo shops stay hidden from customers unless the admin turns them on.
-            showDemoShops: cfg.data.show_demo_shops === true }
+            showDemoShops: cfg.data.show_demo_shops === true,
+            // Mee Bazar's own UPI ID: delivery fees of UPI orders are paid here.
+            feeUpiId: cfg.data.fee_upi_id || '' }
         : emptyDb.settings,
     }
     if (!adm.error) adminExists = !!adm.data
@@ -1033,6 +1035,36 @@ export async function placeOrder({ address, payment, note, promoCode, lat, lng }
   await refresh()
   return { id: data.id, code: data.code }
 }
+// ---------- direct UPI split (shop gets goods money, Mee Bazar gets delivery fee) ----------
+// How a UPI payment is split. For a placed order pass the order; for the
+// cart pass { total, deliveryFee } plus the settings (feeUpiId).
+export function upiSplit({ total, deliveryFee, feeStatus }, settings) {
+  const split = feeStatus ? feeStatus !== 'none' : !!(settings?.feeUpiId && deliveryFee > 0)
+  const fee = split ? deliveryFee : 0
+  return { shopAmount: Math.max(0, total - fee), feeAmount: fee }
+}
+// Shop owner: "I received the customer's UPI money" (database allows only the shop/admin).
+export async function confirmUpiPayment(id, received) {
+  const { error } = await supabase.from('orders').update(received ? { payment_status: 'paid' } : { payment_status: 'failed', status: 'rejected' }).eq('id', id)
+  report(error)
+  await refresh()
+}
+// Admin: the delivery fee reached Mee Bazar's UPI.
+export async function markFeePaid(id) {
+  const { error } = await supabase.from('orders').update({ fee_status: 'paid' }).eq('id', id)
+  report(error)
+  await refresh()
+  return error && /fee_status/.test(error.message || '') ? { error: 'Run the "25. DIRECT UPI SPLIT" SQL in Supabase first.' } : {}
+}
+export async function setFeeUpiId(upiId) {
+  const v = String(upiId || '').trim()
+  if (v && !/^[\w.-]{2,}@[A-Za-z]{2,}$/.test(v)) return { error: 'UPI ID looks like name@bank (e.g. meebazar@okaxis)' }
+  const { error } = await supabase.from('settings').update({ fee_upi_id: v || null }).eq('id', 1)
+  await refresh()
+  if (error) return { error: /fee_upi_id/.test(error.message || '') ? 'Run the "25. DIRECT UPI SPLIT" SQL in Supabase first, then try again.' : fail(error) }
+  return {}
+}
+
 export async function setOrderStatus(id, status) {
   const { error } = await supabase.from('orders').update({ status }).eq('id', id)
   report(error)

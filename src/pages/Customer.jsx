@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import {
   useStore, CATEGORIES, addToCart, cartTotals, placeOrder, setOrderStatus, updateUser,
   availablePromos, checkPromo, paymentsConfig, payOnline, fetchShopReviews, fetchOrderReview, submitReview, changeMyPassword,
-  money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
+  money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, upiSplit, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
   fetchRiderPosition, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
 } from '../store'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
@@ -540,7 +540,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
           ))}
         </div>
         {payment === 'UPI' && (
-          <UpiCheckout shop={shop} amount={t.total} confirmed={upiConfirmed} setConfirmed={setUpiConfirmed} />
+          <UpiCheckout shop={shop} split={upiSplit(t, db.settings)} feeUpiId={db.settings.feeUpiId} confirmed={upiConfirmed} setConfirmed={setUpiConfirmed} />
         )}
       </div>
       <PromoBox shopId={shop.id} itemTotal={base.itemTotal} promo={promo} setPromo={setPromo} />
@@ -609,25 +609,46 @@ function PromoBox({ shopId, itemTotal, promo, setPromo }) {
   )
 }
 
-function UpiCheckout({ shop, amount, confirmed, setConfirmed }) {
+function UpiPayBox({ step, upiId, payee, amount, what, orderRef }) {
+  const link = upiPayLink({ upiId, payeeName: payee, amount, orderId: orderRef })
+  return (
+    <div style={{ marginTop: 10 }}>
+      {step && <b>{step}. Pay {money(amount)} to {payee}</b>}
+      <small className="muted" style={{ display: 'block' }}>{what}</small>
+      <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', marginTop: 6 }}>
+        <img src={upiQrImage(link)} alt={`UPI QR code for ${payee}`} width={140} height={140} style={{ borderRadius: 8, border: '1px solid #eee' }} />
+        <div style={{ flex: 1, minWidth: 160 }}>
+          <a className="btn primary sm" href={link} style={{ display: 'inline-block', marginBottom: 8 }}>Open UPI app · {money(amount)}</a>
+          <div><small className="muted">UPI ID: {upiId}</small></div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+// Direct UPI: goods money goes straight to the shop; the delivery fee goes to
+// Mee Bazar (pays the rider). Mee Bazar never holds the shop's money.
+function UpiCheckout({ shop, split, feeUpiId, confirmed, setConfirmed }) {
   if (!shop.upiId) {
     return <div className="warn">This shop hasn't set up UPI yet — please choose Cash on Delivery.</div>
   }
-  const link = upiPayLink({ upiId: shop.upiId, payeeName: shop.name, amount, orderId: shop.id })
+  const two = split.feeAmount > 0 && split.shopAmount > 0
   return (
     <div className="card" style={{ marginTop: 10 }}>
-      <p className="muted" style={{ marginTop: 0 }}>Scan with any UPI app, or tap to open one directly. Money goes straight to {shop.name} — Mee Bazar never holds it.</p>
-      <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-        <img src={upiQrImage(link)} alt="UPI QR code" width={140} height={140} style={{ borderRadius: 8, border: '1px solid #eee' }} />
-        <div style={{ flex: 1, minWidth: 160 }}>
-          <a className="btn primary sm" href={link} style={{ display: 'inline-block', marginBottom: 8 }}>Open UPI app</a>
-          <div><small className="muted">UPI ID: {shop.upiId}</small></div>
-          <div><small className="muted">Amount: {money(amount)}</small></div>
-        </div>
-      </div>
+      <p className="muted" style={{ marginTop: 0 }}>
+        {two ? 'Two quick UPI payments from your own UPI app (GPay / PhonePe / Paytm):' : 'Scan with any UPI app, or tap to open one directly.'}
+      </p>
+      {split.shopAmount > 0 && (
+        <UpiPayBox step={two ? 1 : null} upiId={shop.upiId} payee={shop.name} amount={split.shopAmount} orderRef={shop.id}
+          what={`For your items — money goes straight to ${shop.name}. The shop confirms it before packing.`} />
+      )}
+      {split.feeAmount > 0 && (
+        <UpiPayBox step={two ? 2 : null} upiId={feeUpiId} payee="Mee Bazar" amount={split.feeAmount} orderRef="delivery"
+          what="Delivery fee — goes to Mee Bazar, which pays your delivery partner." />
+      )}
       <label className="radio" style={{ marginTop: 10 }}>
         <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-        I've completed the UPI payment
+        {two ? "I've completed both UPI payments" : "I've completed the UPI payment"}
       </label>
     </div>
   )
@@ -1007,7 +1028,7 @@ const HOME_TEXT = {
     buyAgainEmpty: 'Items from your delivered orders will show here.', buyAgainHint: 'From your past orders, with today\'s price.', startShopping: 'Start shopping',
     totalSpent: 'Total spent', thisMonth: 'This month', ordersCount: 'Orders', promoSaved: 'Saved with promos', payHistory: 'Payment history',
     fAll: 'All', fOnline: 'Online / UPI', fCash: 'Cash', noPayments: 'No payments yet', itemsWord: 'items',
-    pPaid: 'Paid', pCashPaid: 'Paid in cash', pCashOnDelivery: 'Pay on delivery', pPending: 'Not paid yet', pFailed: 'Payment failed',
+    pPaid: 'Paid', pCashPaid: 'Paid in cash', pCashOnDelivery: 'Pay on delivery', pPending: 'Not paid yet', pUpiCheck: 'Shop is checking your UPI payment', pFailed: 'Payment failed',
     pRefunded: 'Refunded', pRefundDue: 'Refund pending', pCancelled: 'Cancelled',
     nav: { home: 'Home', cart: 'Cart', orders: 'Orders', account: 'Account', profile: 'Profile' },
   },
@@ -1021,7 +1042,7 @@ const HOME_TEXT = {
     buyAgainEmpty: 'మీకు డెలివరీ అయిన ఆర్డర్ల ఐటమ్స్ ఇక్కడ కనిపిస్తాయి.', buyAgainHint: 'మీ పాత ఆర్డర్ల నుంచి, ఈరోజు ధరతో.', startShopping: 'షాపింగ్ మొదలుపెట్టండి',
     totalSpent: 'మొత్తం ఖర్చు', thisMonth: 'ఈ నెల', ordersCount: 'ఆర్డర్లు', promoSaved: 'ఆఫర్లతో ఆదా', payHistory: 'పేమెంట్ హిస్టరీ',
     fAll: 'అన్నీ', fOnline: 'ఆన్‌లైన్ / UPI', fCash: 'క్యాష్', noPayments: 'ఇంకా పేమెంట్లు లేవు', itemsWord: 'ఐటమ్స్',
-    pPaid: 'కట్టారు', pCashPaid: 'క్యాష్‌లో కట్టారు', pCashOnDelivery: 'డెలివరీకి క్యాష్', pPending: 'ఇంకా కట్టలేదు', pFailed: 'పేమెంట్ ఫెయిల్',
+    pPaid: 'కట్టారు', pCashPaid: 'క్యాష్‌లో కట్టారు', pCashOnDelivery: 'డెలివరీకి క్యాష్', pPending: 'ఇంకా కట్టలేదు', pUpiCheck: 'మీ UPI పేమెంట్‌ని షాప్ చెక్ చేస్తోంది', pFailed: 'పేమెంట్ ఫెయిల్',
     pRefunded: 'రీఫండ్ అయింది', pRefundDue: 'రీఫండ్ రావాలి', pCancelled: 'క్యాన్సిల్',
     nav: { home: 'హోమ్', cart: 'కార్ట్', orders: 'ఆర్డర్లు', account: 'అకౌంట్', profile: 'ప్రొఫైల్' },
   },
@@ -1035,7 +1056,7 @@ const HOME_TEXT = {
     buyAgainEmpty: 'आपके डिलीवर हुए ऑर्डर का सामान यहाँ दिखेगा।', buyAgainHint: 'आपके पुराने ऑर्डर से, आज के दाम पर।', startShopping: 'खरीदारी शुरू करें',
     totalSpent: 'कुल खर्च', thisMonth: 'इस महीने', ordersCount: 'ऑर्डर', promoSaved: 'ऑफ़र से बचत', payHistory: 'पेमेंट हिस्ट्री',
     fAll: 'सभी', fOnline: 'ऑनलाइन / UPI', fCash: 'कैश', noPayments: 'अभी कोई पेमेंट नहीं', itemsWord: 'सामान',
-    pPaid: 'भुगतान हो गया', pCashPaid: 'कैश दिया', pCashOnDelivery: 'डिलीवरी पर कैश', pPending: 'अभी भुगतान नहीं', pFailed: 'पेमेंट फेल',
+    pPaid: 'भुगतान हो गया', pCashPaid: 'कैश दिया', pCashOnDelivery: 'डिलीवरी पर कैश', pPending: 'अभी भुगतान नहीं', pUpiCheck: 'दुकान आपका UPI पेमेंट चेक कर रही है', pFailed: 'पेमेंट फेल',
     pRefunded: 'रिफ़ंड हो गया', pRefundDue: 'रिफ़ंड बाकी', pCancelled: 'कैंसल',
     nav: { home: 'होम', cart: 'कार्ट', orders: 'ऑर्डर', account: 'अकाउंट', profile: 'प्रोफ़ाइल' },
   },
@@ -1143,6 +1164,7 @@ function payState(o, t) {
   if (o.paymentStatus === 'paid') return ['paid', t.pPaid]
   if (o.payment === 'COD') return o.status === 'delivered' ? ['paid', t.pCashPaid] : ['muted', t.pCashOnDelivery]
   if (o.paymentStatus === 'failed') return ['warn', t.pFailed]
+  if (o.payment === 'UPI') return ['muted', t.pUpiCheck || t.pPending]
   return ['muted', t.pPending]
 }
 function Account({ db, user, t, open, goTab }) {

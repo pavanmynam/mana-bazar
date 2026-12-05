@@ -1095,3 +1095,46 @@ alter table public.payout_accounts add column if not exists cashfree_vendor_id t
 -- unless the admin turns them on in Admin -> Settings.
 -- ---------------------------------------------------------------------
 alter table public.settings add column if not exists show_demo_shops boolean not null default false;
+
+-- ---------------------------------------------------------------------
+-- 25. DIRECT UPI SPLIT: goods money to the shop, delivery fee to Mee Bazar
+-- Until Razorpay Route / Cashfree Easy Split can be switched on, a UPI
+-- order is paid with two UPI payments from the customer's own app:
+--   1. item total (after discount)  -> the shop's UPI ID (shop confirms)
+--   2. delivery fee                 -> Mee Bazar's UPI ID (admin confirms)
+-- Mee Bazar never holds the shop's money. If the admin has not set a
+-- Mee Bazar UPI ID, the whole amount goes to the shop as before.
+-- ---------------------------------------------------------------------
+alter table public.settings add column if not exists fee_upi_id text;
+alter table public.orders add column if not exists fee_status text not null default 'none'
+  check (fee_status in ('none','pending','paid'));
+
+-- Decided on the server when the order is created, never by the browser.
+create or replace function public.set_fee_status() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  fee_upi text := (select nullif(trim(fee_upi_id), '') from public.settings where id = 1);
+begin
+  if new.payment_method = 'upi' and new.delivery_fee > 0 and fee_upi is not null then
+    new.fee_status := 'pending';
+  else
+    new.fee_status := 'none';
+  end if;
+  return new;
+end $$;
+drop trigger if exists set_fee_status on public.orders;
+create trigger set_fee_status before insert on public.orders
+  for each row execute function public.set_fee_status();
+
+-- Only admin / server can mark the delivery fee as received.
+create or replace function public.guard_fee_status() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_trusted() then new.fee_status := old.fee_status; end if;
+  return new;
+end $$;
+drop trigger if exists guard_fee_status on public.orders;
+create trigger guard_fee_status before update on public.orders
+  for each row execute function public.guard_fee_status();
+
+revoke execute on function public.set_fee_status(), public.guard_fee_status() from public, anon, authenticated;
