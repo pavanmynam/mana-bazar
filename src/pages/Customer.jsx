@@ -3,7 +3,7 @@ import {
   useStore, CATEGORIES, addToCart, cartTotals, placeOrder, setOrderStatus, updateUser,
   availablePromos, checkPromo, paymentsConfig, payOnline, fetchShopReviews, fetchOrderReview, submitReview, changeMyPassword,
   money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
-  fetchRiderPosition, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
+  fetchRiderPosition, fetchDeliveryPin, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
 } from '../store'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
@@ -540,7 +540,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
           ))}
         </div>
         {payment === 'UPI' && (
-          <UpiCheckout shop={shop} amount={t.total} confirmed={upiConfirmed} setConfirmed={setUpiConfirmed} />
+          <UpiCheckout shop={shop} amount={t.total} fee={t.deliveryFee} companyUpi={db.settings.companyUpiId} setConfirmed={setUpiConfirmed} />
         )}
       </div>
       <PromoBox shopId={shop.id} itemTotal={base.itemTotal} promo={promo} setPromo={setPromo} />
@@ -550,6 +550,9 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
         {t.discount > 0 && <div className="discount"><span>Promo {promo.code}</span><span>− {money(t.discount)}</span></div>}
         {t.deliveryFee > 0 && <small>Add {money(db.settings.freeDeliveryAbove - t.itemTotal)} more for free delivery</small>}
         <div className="total"><span>To Pay</span><span>{money(t.total)}</span></div>
+        {t.deliveryFee > 0 && db.settings.companyUpiId && payment !== 'RAZORPAY' && (
+          <small className="muted">Items {money(t.total - t.deliveryFee)} → {shop.name} · Delivery fee {money(t.deliveryFee)} → Mee Bazar{payment === 'COD' ? ' (pay the rider: cash, or scan Mee Bazar QR on their phone)' : ''}</small>
+        )}
       </div>
       <button className="btn primary block lg" disabled={!upiReady || placing} onClick={order}>
         {placing ? 'Placing order…' : payment === 'UPI' && !upiConfirmed ? 'Confirm payment above first' : payment === 'RAZORPAY' ? `Place Order & Pay · ${money(t.total)}` : `Place Order · ${money(t.total)}`}
@@ -609,25 +612,48 @@ function PromoBox({ shopId, itemTotal, promo, setPromo }) {
   )
 }
 
-function UpiCheckout({ shop, amount, confirmed, setConfirmed }) {
+// Pay by UPI: items money straight to the shop's UPI, and the delivery fee
+// to Mee Bazar's own UPI (when the admin has set it). Mee Bazar never holds
+// the shop's money. Without a Mee Bazar UPI ID, the whole amount goes to the shop.
+function UpiCheckout({ shop, amount, fee = 0, companyUpi, setConfirmed }) {
+  const split = fee > 0 && !!companyUpi
+  const [paid, setPaid] = useState({ shop: false, fee: false })
+  useEffect(() => { setConfirmed(paid.shop && (!split || paid.fee)) }, [paid, split]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!shop.upiId) {
     return <div className="warn">This shop hasn't set up UPI yet — please choose Cash on Delivery.</div>
   }
-  const link = upiPayLink({ upiId: shop.upiId, payeeName: shop.name, amount, orderId: shop.id })
+  const shopAmount = split ? amount - fee : amount
+  return (
+    <>
+      <UpiPayBox step={split ? '1' : null} title={`Pay ${shop.name}`} upiId={shop.upiId} payee={shop.name} amount={shopAmount}
+        hint={`Items money goes straight to ${shop.name} — Mee Bazar never holds it.`}
+        checked={paid.shop} onCheck={(v) => setPaid((p) => ({ ...p, shop: v }))} />
+      {split && (
+        <UpiPayBox step="2" title="Pay delivery fee to Mee Bazar" upiId={companyUpi} payee="Mee Bazar" amount={fee}
+          hint="The delivery fee goes to Mee Bazar, which pays your delivery partner."
+          checked={paid.fee} onCheck={(v) => setPaid((p) => ({ ...p, fee: v }))} />
+      )}
+    </>
+  )
+}
+
+function UpiPayBox({ step, title, upiId, payee, amount, hint, checked, onCheck }) {
+  const link = upiPayLink({ upiId, payeeName: payee, amount, orderId: payee })
   return (
     <div className="card" style={{ marginTop: 10 }}>
-      <p className="muted" style={{ marginTop: 0 }}>Scan with any UPI app, or tap to open one directly. Money goes straight to {shop.name} — Mee Bazar never holds it.</p>
+      <b>{step ? `Step ${step} · ` : ''}{title} · {money(amount)}</b>
+      <p className="muted" style={{ marginTop: 4 }}>Scan with any UPI app, or tap to open one directly. {hint}</p>
       <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-        <img src={upiQrImage(link)} alt="UPI QR code" width={140} height={140} style={{ borderRadius: 8, border: '1px solid #eee' }} />
+        <img src={upiQrImage(link)} alt={`UPI QR code for ${payee}`} width={140} height={140} style={{ borderRadius: 8, border: '1px solid #eee' }} />
         <div style={{ flex: 1, minWidth: 160 }}>
           <a className="btn primary sm" href={link} style={{ display: 'inline-block', marginBottom: 8 }}>Open UPI app</a>
-          <div><small className="muted">UPI ID: {shop.upiId}</small></div>
+          <div><small className="muted">UPI ID: {upiId}</small></div>
           <div><small className="muted">Amount: {money(amount)}</small></div>
         </div>
       </div>
       <label className="radio" style={{ marginTop: 10 }}>
-        <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
-        I've completed the UPI payment
+        <input type="checkbox" checked={checked} onChange={(e) => onCheck(e.target.checked)} />
+        I've paid {money(amount)} to {payee}
       </label>
     </div>
   )
@@ -664,6 +690,12 @@ const ACTIVE = ['placed', 'accepted', 'packed', 'picked_up', 'out_for_delivery']
 // real road-ish distance (straight line × 1.3) at ~18 km/h city speed + 2 min
 // to hand over; before that, use the shop's prep time + travel estimate.
 function minsLeft(o, shop, rider, now) {
+  // Rider still riding to the shop: rider → shop → home.
+  if (rider && o.lat != null && shop?.lat != null && ['accepted', 'packed'].includes(o.status)) {
+    const d = (distanceKm(rider.lat, rider.lng, shop.lat, shop.lng) ?? 0) + (distanceKm(shop.lat, shop.lng, o.lat, o.lng) ?? 0)
+    const ride = Math.round((d * 1.3 / 18) * 60 + 4)
+    return Math.max(ride, Math.round((orderEta(o, shop).due - now) / 60000))
+  }
   if (rider && o.lat != null) {
     const d = distanceKm(rider.lat, rider.lng, o.lat, o.lng)
     if (d != null) return Math.max(1, Math.round((d * 1.3 / 18) * 60 + 2))
@@ -708,8 +740,18 @@ function EtaChip({ o, shop }) {
 function TrackOrder({ db, id, back }) {
   const now = useNow(5000)
   const o = db.orders.find((x) => x.id === id)
-  const riding = !!o?.partnerId && ['picked_up', 'out_for_delivery'].includes(o?.status)
+  // Live from the moment a rider takes the order (riding to the shop too).
+  const riding = !!o?.partnerId && ['accepted', 'packed', 'picked_up', 'out_for_delivery'].includes(o?.status)
+  const toShop = riding && ['accepted', 'packed'].includes(o?.status)
   const [rider, setRider] = useState(null)
+  const [pin, setPin] = useState(null)
+  const pinNeeded = !!o && ACTIVE.includes(o.status)
+  useEffect(() => {
+    if (!pinNeeded) return
+    let alive = true
+    fetchDeliveryPin(id).then((p) => { if (alive) setPin(p) })
+    return () => { alive = false }
+  }, [pinNeeded, id])
   useEffect(() => {
     if (!riding) { setRider(null); return }
     let alive = true
@@ -731,7 +773,7 @@ function TrackOrder({ db, id, back }) {
           <div className={'track-banner' + (o.status === 'delivered' ? ' done' : '')}>
             {o.status === 'delivered' ? <b>🎉 Delivered</b> : (() => {
               const m = minsLeft(o, shop, rider, now)
-              return <><small>{STEP_TEXT[o.status]}</small><b>{m > 0 ? `Arriving in ${m} min${m > 1 ? 's' : ''}` : 'Arriving any moment'}</b></>
+              return <><small>{toShop && riderUser ? `🛵 ${riderUser.name} is going to the shop to pick up` : ['accepted', 'packed'].includes(o.status) && !o.partnerId ? `${STEP_TEXT[o.status]} · finding a delivery partner` : STEP_TEXT[o.status]}</small><b>{m > 0 ? `Arriving in ${m} min${m > 1 ? 's' : ''}` : 'Arriving any moment'}</b></>
             })()}
             {rider && o.status !== 'delivered' && <span className="live-dot">LIVE</span>}
           </div>
@@ -742,10 +784,17 @@ function TrackOrder({ db, id, back }) {
         <p className="muted">{shop?.icon} {shop?.name} · 📞 {shop?.phone}</p>
         {o.status === 'delivered' && <div className="success">🎉 Delivered! Thank you for shopping with Mee Bazar.</div>}
         <OnlinePaymentStatus o={o} />
+        {pin && ACTIVE.includes(o.status) && (
+          <div className="delivery-pin">
+            <span>🔐 Delivery PIN</span>
+            <b>{pin.split('').map((d, i) => <i key={i}>{d}</i>)}</b>
+            <small>Tell this PIN to the rider only when you get your order. The rider can't finish the delivery without it.{/Receiver:/.test(o.note || '') ? ' Share it with the person receiving the order.' : ''}</small>
+          </div>
+        )}
         {riderUser && ACTIVE.includes(o.status) && (
           <div className="rider-chip">🛵 <b>{riderUser.name}</b> is your delivery partner
             {riderUser.phone && <a className="btn sm" href={`tel:${riderUser.phone}`}>📞 Call</a>}
-            {riding && <small>{rider ? '📍 Live location on map' : 'Live location will appear shortly'}</small>}
+            {riding && <small>{rider ? `📍 Live location on map${toShop ? ' · going to the shop' : ''}` : 'Live location will appear shortly'}</small>}
           </div>
         )}
         <OrderTimer o={o} shop={shop} />
