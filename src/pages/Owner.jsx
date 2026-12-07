@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL, enableRiderPush, riderPushState,
   shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
-  learnMaster,
+  learnMaster, rejectOrder, prescriptionUrl,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -146,7 +146,9 @@ function Orders({ db, orders }) {
             <small className="muted">{timeAgo(o.createdAt)} · {o.payment === 'RAZORPAY' ? 'ONLINE' : o.payment}
               {o.payment === 'RAZORPAY' && (o.paymentStatus === 'paid' ? ' · ✅ Paid' : ' · ⏳ Waiting for customer payment')}
               {o.payment === 'UPI' && o.paymentStatus === 'paid' && ' · ✅ UPI received'}</small>
-            <ul className="items">{o.items.map((it) => <li key={it.productId}>{it.emoji} {it.name} × <b>{it.qty}</b> <span>{money(it.price * it.qty)}</span></li>)}</ul>
+            <ul className="items">{o.items.map((it) => <li key={it.productId}>{it.emoji} {it.name}{it.rx && <span className="rx-tag">℞</span>} × <b>{it.qty}</b> <span>{money(it.price * it.qty)}</span></li>)}</ul>
+            {o.prescriptionPath && <PrescriptionBox order={o} />}
+            {o.rejectReason && <small className="note">❌ {o.rejectReason}</small>}
             <div className="row"><span>👤 {cust?.name} · 📞 {cust?.phone}</span><b>{money(shopAmount)}</b></div>
             {shopAmount !== o.total && <small className="muted">Customer paid you {money(shopAmount)} · delivery fee {money(o.total - shopAmount)} went to Mee Bazar</small>}
             <small className="muted">📍 {o.address}</small>
@@ -171,6 +173,32 @@ function Orders({ db, orders }) {
         )
       })}
     </>
+  )
+}
+
+// Rx order: the shop must look at the prescription before accepting, and can reject it.
+function PrescriptionBox({ order }) {
+  const [busy, setBusy] = useState(false)
+  async function open() {
+    setBusy(true)
+    const url = await prescriptionUrl(order.prescriptionPath)
+    setBusy(false)
+    if (url) window.open(url, '_blank', 'noopener')
+    else alert('Could not open the prescription. Please try again.')
+  }
+  async function reject() {
+    if (!confirm('Reject this order because the prescription is not valid? The customer will see this reason.')) return
+    await rejectOrder(order.id, 'Prescription not valid. Please order again with a clear, valid prescription from a doctor.')
+  }
+  return (
+    <div className="warn rx-box">
+      <div>℞ <b>Prescription attached</b> · check the doctor's name, date and medicines before you accept.</div>
+      <small className="muted">ప్రిస్క్రిప్షన్ చూసి, సరిగ్గా ఉంటేనే ఆర్డర్ ఒప్పుకోండి.</small>
+      <div className="actions">
+        <button type="button" className="btn" onClick={open} disabled={busy}>📄 {busy ? 'Opening…' : 'View prescription'}</button>
+        {order.status === 'placed' && <button type="button" className="btn danger" onClick={reject}>❌ Not valid</button>}
+      </div>
+    </div>
   )
 }
 
@@ -306,6 +334,10 @@ export function Products({ db, shop, starter = false }) {
               </span>
             </label>
           </div>
+          {shop.category === 'medical' && (
+            <label className="check-row"><input type="checkbox" checked={!!edit.rxRequired} onChange={(e) => setEdit({ ...edit, rxRequired: e.target.checked })} />
+              ℞ Needs a prescription (Schedule H / H1 medicine) <small className="muted">· ప్రిస్క్రిప్షన్ ఉంటేనే అమ్మాలి</small></label>
+          )}
           <label>Description<textarea rows={3} maxLength={1000} value={edit.description || ''} onChange={(e) => setEdit({ ...edit, description: e.target.value })} placeholder="Brand, quality, ingredients, how to use, pack details…" /></label>
           <b>Photos <small className="muted">(up to 3 — tap a photo to make it the cover)</small></b>
           <MultiPhotoPicker max={3} images={edit.images || []} onChange={(images) => setEdit((e2) => ({ ...e2, images }))} />
@@ -329,6 +361,7 @@ export function Products({ db, shop, starter = false }) {
               <b>{p.name}</b>
               <small>{p.unit}{p.type ? ` · ${p.type}` : ''}{p.stockQty != null ? ` · ${p.stockQty} left` : ''}{p.barcode ? ` · ▌▌ ${p.barcode}` : ''}</small>
               {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}
+              {p.rxRequired && <span className="rx-tag">℞ Prescription</span>}
               <div><span className="price">{money(p.price)}</span>{p.mrp > p.price && <s>{money(p.mrp)}</s>}</div>
             </div>
             <div className="p-actions">

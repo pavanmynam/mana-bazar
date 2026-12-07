@@ -84,6 +84,7 @@ function ShopReview({ s, owner, onClose }) {
   const allDone = CHECKS.every(([k]) => done(k))
   const cat = CATEGORIES.find((c) => c.id === s.category)
   const lic = licenceFor(s.category)
+  const needLicence = s.category === 'medical' && !s.isSample && !String(s.drugLicense || '').trim()
   const missingDocs = requiredDocs(s.category).filter((t) => !s.kycDocs.some((d) => d.type === t))
   function toggle(k, v) {
     const checklist = { ...s.checklist, [k]: v }
@@ -106,6 +107,7 @@ function ShopReview({ s, owner, onClose }) {
           <p><b>{lic.label.replace(' (optional)', '')}:</b> {s[lic.key] || '—'} · <b>GST:</b> {s.gst || '—'}</p>
           <p><b>Documents:</b> {s.kycDocs.length ? s.kycDocs.map((d) => <Fragment key={d.path}><DocLink doc={d} />{' '}</Fragment>) : <i className="muted">none uploaded</i>}</p>
           {missingDocs.length > 0 && <small className="error-text">Missing: {missingDocs.map(docLabel).join(', ')}</small>}
+          {needLicence && <small className="error-text">Medical shop: the drug licence number is required before approval.</small>}
           <p><b>KYC:</b> {s.kycStatus.replace('_', ' ')}</p>
         </div>
       </div>
@@ -118,9 +120,9 @@ function ShopReview({ s, owner, onClose }) {
       <label>Note to owner (shown if you send back)<input value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Shop photo is blurry, please upload again" /></label>
       <div className="actions">
         <button className="btn ghost" onClick={() => { if (!note.trim()) return alert('Write a note so the owner knows what to fix'); updateShop(s.id, { kycStatus: 'rejected', kycNote: note.trim() }) }}>Send back to owner</button>
-        <button className="btn primary" disabled={!allDone} title={allDone ? '' : 'Tick all checks first'}
+        <button className="btn primary" disabled={!allDone || needLicence} title={needLicence ? 'Add the drug licence number first' : allDone ? '' : 'Tick all checks first'}
           onClick={() => { updateShop(s.id, { status: 'approved', kycStatus: 'verified', kycNote: '' }); onClose() }}>
-          {allDone ? '✅ Approve shop' : `Approve (${CHECKS.filter(([k]) => done(k)).length}/${CHECKS.length} checks)`}
+          {needLicence ? 'Drug licence number needed' : allDone ? '✅ Approve shop' : `Approve (${CHECKS.filter(([k]) => done(k)).length}/${CHECKS.length} checks)`}
         </button>
       </div>
     </div>
