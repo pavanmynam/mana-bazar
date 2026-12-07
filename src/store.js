@@ -810,7 +810,7 @@ export async function saveProductsBulk(shopId, list) {
 export async function scanShelfFrames(frames) {
   try {
     const { data } = await supabase.auth.getSession()
-    const r = await fetch(`${apiBase()}/api/scan-items`, {
+    const r = await fetch(`${apiBase()}/api/agent?task=scan-items`, {
       method: 'POST',
       headers: { authorization: `Bearer ${data.session?.access_token}`, 'content-type': 'application/json' },
       body: JSON.stringify({ frames }),

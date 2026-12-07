@@ -1,4 +1,4 @@
-// POST /api/scan-items — shop owner shows their shelves on video, AI lists the products.
+// POST /api/agent?task=scan-items — shop owner shows their shelves on video, AI lists the products.
 // Body: { frames: [base64 JPEG, ...] }   (the browser cuts the video into still photos,
 //        so the upload stays small; Vercel allows at most ~4.5 MB per request)
 // Returns: { items: [{ name, unit, mrp, emoji, type }] }
@@ -7,7 +7,7 @@
 // Claude when ANTHROPIC_API_KEY is set. Keys live only in Vercel → Settings →
 // Environment Variables, never in the app code.
 import Anthropic from '@anthropic-ai/sdk'
-import { currentUser, db, json, preflight } from './_lib/server.js'
+import { currentUser, db, json } from './server.js'
 
 const MAX_FRAMES = 14
 const MAX_FRAME_BYTES = 450_000 // base64 characters per photo
@@ -22,8 +22,6 @@ For each product give:
 - "type": a short shelf group, e.g. "Rice & Atta", "Biscuits", "Soaps", "Medicines", "Oil & Ghee"
 Different sizes of the same product are different products. Skip anything you cannot read with confidence. Do not guess brands.
 Answer with JSON only, in this shape: {"items":[{"name":"","unit":"","mrp":null,"emoji":"","type":""}]}`
-
-export function OPTIONS() { return preflight() }
 
 async function withGemini(frames) {
   const model = process.env.GEMINI_MODEL || 'gemini-flash-latest'
@@ -81,7 +79,8 @@ function parseItems(text) {
   return items.slice(0, 300)
 }
 
-export async function POST(request) {
+// Runs inside /api/agent (the Vercel free plan allows only 12 functions).
+export async function scanItems(request) {
   const hasGemini = !!process.env.GEMINI_API_KEY, hasClaude = !!process.env.ANTHROPIC_API_KEY
   if (!hasGemini && !hasClaude) return json({ error: 'AI scan is not set up yet (add GEMINI_API_KEY in Vercel).' }, 503)
 

@@ -18,9 +18,6 @@
     },
     "api/payouts-cron.js": {
       "maxDuration": 300
-    },
-    "api/scan-items.js": {
-      "maxDuration": 60
     }
   },
   "crons": [
