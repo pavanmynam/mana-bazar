@@ -1631,3 +1631,6 @@ alter table public.orders add column if not exists rider_push_at timestamptz;
 -- New Supabase projects don't expose new tables to API roles automatically: server only.
 grant select, insert, update, delete on public.push_subscriptions to service_role;
 grant select, insert, update, delete on public.push_config to service_role;
+
+-- When the shop owner was alerted about this new order (sent only once).
+alter table public.orders add column if not exists shop_push_at timestamptz;

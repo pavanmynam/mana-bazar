@@ -1,6 +1,6 @@
-// Rider push notifications (Web Push): a new order reaches riders even when
-// Mee Bazar is minimized or the phone is locked.
-// Runs inside /api/agent (?task=push-key | push-subscribe | push-order),
+// Push notifications (Web Push) for riders and shop owners: a new order
+// reaches them even when Mee Bazar is minimized or the phone is locked.
+// Runs inside /api/agent (?task=push-key | push-subscribe | push-order | push-shop),
 // because the Vercel free plan allows only 12 functions.
 //
 // The VAPID key pair (the server's "signature" for push messages) is made
@@ -31,6 +31,24 @@ const km = (a, b, c, d) => {
   return 12742 * Math.atan2(Math.sqrt(x), Math.sqrt(1 - x))
 }
 
+async function sendAll(subs, message) {
+  if (!subs?.length) return 0
+  await vapid()
+  const payload = JSON.stringify(message)
+  let sent = 0
+  await Promise.all(subs.map(async (s) => {
+    try {
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 600, urgency: 'high' })
+      sent++
+    } catch (e) {
+      if (e.statusCode === 404 || e.statusCode === 410) { // phone unsubscribed or app removed
+        await db(`push_subscriptions?endpoint=eq.${encodeURIComponent(s.endpoint)}`, { method: 'DELETE', prefer: 'return=minimal' }).catch(() => {})
+      } else console.error('[push]', e.statusCode, e.body)
+    }
+  }))
+  return sent
+}
+
 export async function pushTask(task, request) {
   try {
     if (task === 'push-key') return json({ publicKey: (await vapid()).publicKey })
@@ -41,7 +59,7 @@ export async function pushTask(task, request) {
 
     if (task === 'push-subscribe') {
       const [p] = await db(`profiles?id=eq.${user.id}&select=role`)
-      if (p?.role !== 'delivery') return json({ error: 'Only riders get order alerts' }, 403)
+      if (!['delivery', 'owner'].includes(p?.role)) return json({ error: 'Only riders and shop owners get order alerts' }, 403)
       const s = body.subscription || {}
       if (!/^https:\/\//.test(s.endpoint || '') || !s.keys?.p256dh || !s.keys?.auth) return json({ error: 'bad subscription' }, 400)
       await db('push_subscriptions', {
@@ -49,6 +67,26 @@ export async function pushTask(task, request) {
         body: { endpoint: s.endpoint, user_id: user.id, p256dh: s.keys.p256dh, auth: s.keys.auth },
       })
       return json({ ok: true })
+    }
+
+    if (task === 'push-shop') {
+      // A customer placed an order: alert the shop owner once.
+      const id = String(body.orderId || '')
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'bad order' }, 400)
+      const claimed = await db(`orders?id=eq.${id}&customer_id=eq.${user.id}&status=eq.placed&shop_push_at=is.null&select=id,code,shop_id,items,total,payment_method`,
+        { method: 'PATCH', body: { shop_push_at: new Date().toISOString() } })
+      const o = claimed?.[0]
+      if (!o) return json({ ok: true, sent: 0 })
+      const [shop] = await db(`shops?id=eq.${o.shop_id}&select=owner_id`)
+      if (!shop?.owner_id) return json({ ok: true, sent: 0 })
+      const subs = await db(`push_subscriptions?user_id=eq.${shop.owner_id}&select=endpoint,p256dh,auth`)
+      const items = (o.items || []).reduce((n, i) => n + (i.qty || 0), 0)
+      const sent = await sendAll(subs, {
+        title: `🛒 New order #${o.code}`,
+        body: `${items} items · ₹${o.total} · Tap to accept`,
+        url: '/partner', tag: `shop-order-${o.id}`,
+      })
+      return json({ ok: true, sent })
     }
 
     if (task === 'push-order') {
@@ -64,24 +102,12 @@ export async function pushTask(task, request) {
       const ids = riders.filter((r) => { const d = km(shop?.lat, shop?.lng, r.current_lat, r.current_lng); return d == null || d <= NEAR_KM }).map((r) => r.id)
       if (!ids.length) return json({ ok: true, sent: 0 })
       const subs = await db(`push_subscriptions?user_id=in.(${ids.join(',')})&select=endpoint,p256dh,auth`)
-      await vapid()
       const items = (o.items || []).reduce((n, i) => n + (i.qty || 0), 0)
-      const payload = JSON.stringify({
+      const sent = await sendAll(subs, {
         title: '🛵 New delivery order',
         body: `${shop?.name || 'Shop'} · ${items} items${String(o.payment_method).toLowerCase() === 'cod' ? ` · Collect ₹${o.total}` : ' · Prepaid'}`,
         url: '/delivery', tag: `order-${o.id}`,
       })
-      let sent = 0
-      await Promise.all(subs.map(async (s) => {
-        try {
-          await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 600, urgency: 'high' })
-          sent++
-        } catch (e) {
-          if (e.statusCode === 404 || e.statusCode === 410) { // phone unsubscribed or app removed
-            await db(`push_subscriptions?endpoint=eq.${encodeURIComponent(s.endpoint)}`, { method: 'DELETE', prefer: 'return=minimal' }).catch(() => {})
-          } else console.error('[push]', e.statusCode, e.body)
-        }
-      }))
       return json({ ok: true, sent })
     }
     return json({ error: 'unknown task' }, 400)
