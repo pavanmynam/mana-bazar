@@ -5,6 +5,7 @@ import Owner from './pages/Owner'
 import Admin from './pages/Admin'
 import Delivery from './pages/Delivery'
 import AreaPartner from './pages/AreaPartner'
+import Sales from './pages/Sales'
 import Legal, { legalSlugFromPath } from './pages/Legal'
 import { InstallBanner, isStandalone } from './install'
 import { lazy, Suspense } from 'react'
@@ -73,7 +74,7 @@ function MainApp() {
           <img className="logo-img" src="/logo.png" alt="" width="38" height="38" />
           <div>
             <b>Mee Bazar <span className="te">మీ బజార్</span></b>
-            <small>{user.role === 'admin' ? 'Admin Panel' : user.role === 'owner' ? 'Shop Partner' : user.role === 'delivery' ? 'Delivery Partner' : user.role === 'area_partner' ? 'Area Partner' : 'మీ ఊరి షాపులు · ఇంటికే డెలివరీ'}</small>
+            <small>{user.role === 'admin' ? 'Admin Panel' : user.role === 'owner' ? 'Shop Partner' : user.role === 'delivery' ? 'Delivery Partner' : user.role === 'area_partner' ? 'Area Partner' : user.role === 'sales' ? 'Mee Bazar Sales' : 'మీ ఊరి షాపులు · ఇంటికే డెలివరీ'}</small>
           </div>
         </div>
         <div className="topbar-right">
@@ -87,11 +88,12 @@ function MainApp() {
       {user.role === 'admin' && <Admin user={user} />}
       {user.role === 'delivery' && <Delivery user={user} />}
       {user.role === 'area_partner' && <AreaPartner user={user} />}
+      {user.role === 'sales' && <Sales user={user} />}
     </div>
   )
 }
 
-const ROLE_NAME = { customer: 'Customer', owner: 'Shop Owner', delivery: 'Delivery Partner', admin: 'Admin', area_partner: 'Area Partner' }
+const ROLE_NAME = { customer: 'Customer', owner: 'Shop Owner', delivery: 'Delivery Partner', admin: 'Admin', area_partner: 'Area Partner', sales: 'Salesman' }
 function WrongRole({ user, want }) {
   return (
     <div className="auth">

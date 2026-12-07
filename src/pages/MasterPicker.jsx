@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CATEGORIES, fetchMaster, saveProductsBulk, uploadPhoto, offerMasterPhoto } from '../store'
+import PriceRule, { priceFromRule } from './PriceRule'
 
 // Shop owner: "Add from Mee Bazar catalog". Shows the master list of common
 // items for the shop's category (milk, groceries, footwear, bakery…) with
@@ -9,7 +10,9 @@ import { CATEGORIES, fetchMaster, saveProductsBulk, uploadPhoto, offerMasterPhot
 // list for every other shop.
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
-export default function MasterPicker({ shop, existing, onClose }) {
+// starter: tick every item of the category at the start (salesman "starter pack"):
+// the owner only unticks what the shop doesn't sell.
+export default function MasterPicker({ shop, existing, onClose, starter = false }) {
   const [cat, setCat] = useState(shop.category)
   const [items, setItems] = useState(null) // null = loading
   const [type, setType] = useState('')
@@ -25,11 +28,11 @@ export default function MasterPicker({ shop, existing, onClose }) {
     fetchMaster(cat).then((list) => {
       if (!live) return
       setItems(list.filter((m) => m.active).map((m) => ({
-        ...m, on: false, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: have.has(norm(m.name) + '|' + norm(m.unit)), busy: false,
-      })))
+        ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: have.has(norm(m.name) + '|' + norm(m.unit)), busy: false,
+      })).map((x) => ({ ...x, on: starter && !x.dup && cat === shop.category })))
     })
     return () => { live = false }
-  }, [cat, have])
+  }, [cat, have, starter, shop.category])
 
   const types = useMemo(() => [...new Set((items || []).map((x) => x.type).filter(Boolean))], [items])
   const fq = norm(q)
@@ -79,7 +82,9 @@ export default function MasterPicker({ shop, existing, onClose }) {
     <div className="card form vscan">
       <div className="row"><h3>📚 Mee Bazar catalog</h3><button className="btn ghost sm" onClick={onClose}>✕</button></div>
       <small className="note">
-        Tick the items you sell. Names, sizes and photos are ready — just check the <b>price</b> (we filled the usual MRP) and save.
+        {starter
+          ? <>⭐ <b>Starter pack:</b> all common items are ticked — <b>untick</b> what this shop doesn't sell, set the price rule, and save.</>
+          : <>Tick the items you sell. Names, sizes and photos are ready — just check the <b>price</b> (we filled the usual MRP) and save.</>}
       </small>
       <label>Category
         <select value={cat} onChange={(e) => setCat(e.target.value)}>
@@ -100,6 +105,7 @@ export default function MasterPicker({ shop, existing, onClose }) {
               {types.map((t) => <button type="button" key={t} className={'chip' + (type === t ? ' active' : '')} onClick={() => setType(t)}>{t}</button>)}
             </div>
           )}
+          <PriceRule onApply={(pct) => setItems((list) => list.map((x) => (Number(x.mrpIn) > 0 ? { ...x, price: priceFromRule(x.mrpIn, pct) } : x)))} />
           <div className="search"><span>🔍</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items" />{q && <button onClick={() => setQ('')}>✕</button>}</div>
           <div className="row">
             <small className="muted">{shown.length} items · {chosen.length} ticked</small>

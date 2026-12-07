@@ -1,0 +1,82 @@
+// POST /api/agent?task=onboard-shop  (salesman or admin login required)
+// Body: { ownerName, phone, password, shopName, category, address, lat, lng, upi }
+// -> { ok, shopId } or { error }
+//
+// The salesman is in the shop with the owner. This creates the owner's login
+// (mobile + the password the OWNER types) and their shop, marked as onboarded
+// by this salesman. The shop starts as 'pending' like any new shop; the
+// salesman can then add its items for 7 days (database rule sales_can_edit).
+import { currentUser, db, env, json } from './server.js'
+
+const clean = (s, max = 120) => String(s ?? '').trim().slice(0, max)
+
+async function authAdmin(path, { method = 'GET', body } = {}) {
+  const r = await fetch(`${env.supabaseUrl}/auth/v1/admin/${path}`, {
+    method,
+    headers: { apikey: env.serviceKey, authorization: `Bearer ${env.serviceKey}`, 'content-type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const data = await r.json().catch(() => null)
+  return { ok: r.ok, status: r.status, data }
+}
+
+export async function onboardShop(request) {
+  if (!env.serviceKey) return json({ error: 'Server is not set up (SUPABASE_SERVICE_ROLE_KEY missing in Vercel).' }, 503)
+  const user = await currentUser(request)
+  if (!user) return json({ error: 'Please login again' }, 401)
+  const [me] = await db(`profiles?id=eq.${user.id}&select=role,active`)
+  if (!me || me.active === false || !['sales', 'admin'].includes(me.role)) return json({ error: 'Only Mee Bazar salesmen can do this' }, 403)
+  if (me.role === 'sales') {
+    const [st] = await db(`sales_staff?id=eq.${user.id}&select=active`)
+    if (!st?.active) return json({ error: 'Your salesman access is paused. Please contact Mee Bazar admin.' }, 403)
+  }
+
+  const b = await request.json().catch(() => ({}))
+  const phone = String(b.phone || '').replace(/\D/g, '').slice(-10)
+  const password = String(b.password || '')
+  const ownerName = clean(b.ownerName, 80)
+  const shopName = clean(b.shopName, 80)
+  const category = clean(b.category, 40)
+  const address = clean(b.address, 300)
+  const upi = clean(b.upi, 80) || null
+  const lat = Number(b.lat), lng = Number(b.lng)
+  if (phone.length !== 10) return json({ error: 'Enter the owner\'s 10-digit mobile number' }, 400)
+  if (password.length < 6) return json({ error: 'Password must be at least 6 characters (owner should type it)' }, 400)
+  if (!ownerName || !shopName) return json({ error: 'Owner name and shop name are required' }, 400)
+  if (!address) return json({ error: 'Shop address is required' }, 400)
+  const [cat] = await db(`categories?id=eq.${encodeURIComponent(category)}&select=id,icon`)
+  if (!cat) return json({ error: 'Choose the shop category' }, 400)
+
+  // 1. Owner login (same email form as loginEmail() in src/store.js)
+  const email = `${phone}.owner@users.manabazar.app`
+  const made = await authAdmin('users', {
+    method: 'POST',
+    body: { email, password, email_confirm: true, user_metadata: { role: 'owner', name: ownerName, phone, address } },
+  })
+  if (!made.ok) {
+    const msg = JSON.stringify(made.data || '')
+    if (made.status === 422 || /already|exists|registered/i.test(msg)) {
+      return json({ error: 'This mobile number already has a shop owner account. The owner can login at meebazar.shop/partner (or use Forgot password).' }, 409)
+    }
+    return json({ error: 'Could not create the owner login. Please try again.' }, 500)
+  }
+  const ownerId = made.data?.id || made.data?.user?.id
+
+  // 2. The shop
+  try {
+    const [shop] = await db('shops', {
+      method: 'POST',
+      body: {
+        owner_id: ownerId, name: shopName, category_id: cat.id, icon: cat.icon || '🏪', address, phone, upi_id: upi,
+        lat: Number.isFinite(lat) && Math.abs(lat) <= 90 ? lat : null,
+        lng: Number.isFinite(lng) && Math.abs(lng) <= 180 ? lng : null,
+        onboarded_by: user.id,
+      },
+    })
+    return json({ ok: true, shopId: shop.id })
+  } catch (e) {
+    console.error('[onboard] shop insert failed', e)
+    await authAdmin(`users/${ownerId}`, { method: 'DELETE' }) // don't leave a login without a shop
+    return json({ error: 'Could not create the shop. Please try again.' }, 500)
+  }
+}

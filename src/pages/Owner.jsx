@@ -2,12 +2,14 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL, enableRiderPush, riderPushState,
   shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
+  learnMaster,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Scanner, { lookupBarcode } from './Scanner'
 import VideoItems from './VideoItems'
 import MasterPicker from './MasterPicker'
+import FastScan from './FastScan'
 import { PushAsk, SoundAsk } from './alerts'
 import { startRing, stopRing } from '../fx'
 import { LegalLinks } from './Legal'
@@ -196,7 +198,8 @@ export const PRODUCT_TYPES = {
   home_kitchen: ['Cookware', 'Pressure Cookers', 'Storage & Containers', 'Bottles & Tiffins', 'Cleaning', 'Home Decor', 'Bath'],
 }
 
-function Products({ db, shop }) {
+// Also used by the salesman app (starter = open the catalog starter pack first).
+export function Products({ db, shop, starter = false }) {
   const products = useMemo(() => db.products.filter((p) => p.shopId === shop.id), [db.products, shop.id])
   const [edit, setEdit] = useState(null)
   const [find, setFind] = useState('')
@@ -208,7 +211,8 @@ function Products({ db, shop }) {
   const [scan, setScan] = useState(null) // null | 'find' (open/add product) | 'field' (fill barcode in form)
   const [hint, setHint] = useState('')
   const [video, setVideo] = useState(false)
-  const [master, setMaster] = useState(false)
+  const [master, setMaster] = useState(starter && !db.products.some((p) => p.shopId === shop.id))
+  const [fast, setFast] = useState(false)
 
   async function onScan(code) {
     const mode = scan
@@ -243,6 +247,8 @@ function Products({ db, shop }) {
     if (Number(edit.mrp) && Number(edit.mrp) < Number(edit.price)) return alert('MRP cannot be less than the selling price')
     const r = await saveProduct({ ...edit, barcode: code, shopId: shop.id, price: Number(edit.price), mrp: Number(edit.mrp || edit.price) })
     if (r?.error) return
+    // A new barcoded pack teaches the Mee Bazar barcode memory (next shop gets it filled).
+    if (!edit.id && code) learnMaster(shop.category, { name: edit.name, unit: edit.unit, mrp: edit.mrp || edit.price, barcode: code, image: (edit.images || [])[0], emoji: edit.emoji, type: edit.type })
     setEdit(null); setHint('')
   }
 
@@ -252,22 +258,24 @@ function Products({ db, shop }) {
       <div className="row">
         <h3 className="section-title">{products.length} Products</h3>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn sm" onClick={() => { setMaster(true); setVideo(false); setEdit(null) }}>📚 Catalog</button>
-          <button className="btn sm" onClick={() => { setVideo(true); setMaster(false); setEdit(null) }}>📹 Video</button>
+          <button className="btn sm" onClick={() => { setMaster(true); setVideo(false); setFast(false); setEdit(null) }}>📚 Catalog</button>
+          <button className="btn sm" onClick={() => { setFast(true); setMaster(false); setVideo(false); setEdit(null) }}>⚡ Fast scan</button>
+          <button className="btn sm" onClick={() => { setVideo(true); setMaster(false); setFast(false); setEdit(null) }}>📹 Video</button>
           <button className="btn sm" onClick={() => setScan('find')}>📷 Scan</button>
           <button className="btn primary sm" onClick={() => { setEdit({ ...empty }); setHint(''); setMaster(false) }}>+ Add Product</button>
         </div>
       </div>
       {video && <VideoItems shop={shop} existing={products} onClose={() => setVideo(false)} />}
-      {master && <MasterPicker shop={shop} existing={products} onClose={() => setMaster(false)} />}
-      {!video && !master && products.length === 0 && !edit && (
+      {master && <MasterPicker shop={shop} existing={products} starter={starter && products.length === 0} onClose={() => setMaster(false)} />}
+      {fast && <FastScan shop={shop} existing={products} onClose={() => setFast(false)} />}
+      {!video && !master && !fast && products.length === 0 && !edit && (
         <button className="card center" onClick={() => setMaster(true)}>
           <div className="logo-big">📚</div>
           <b>Pick items from the Mee Bazar catalog</b>
           <small className="muted">Common items for your shop type with names and photos — tick what you sell, check prices, done.</small>
         </button>
       )}
-      {!video && !master && products.length === 0 && !edit && (
+      {!video && !master && !fast && products.length === 0 && !edit && (
         <button className="card center" onClick={() => setVideo(true)}>
           <div className="logo-big">📹</div>
           <b>Add all your items in 2 minutes</b>

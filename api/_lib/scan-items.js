@@ -104,7 +104,7 @@ export async function scanItems(request) {
   const user = await currentUser(request)
   if (!user) return json({ error: 'Please log in again' }, 401)
   const [p] = await db(`profiles?id=eq.${user.id}&select=role,active`)
-  if (!p || p.active === false || !['owner', 'admin'].includes(p.role)) return json({ error: 'Only shop owners can use this' }, 403)
+  if (!p || p.active === false || !['owner', 'admin', 'sales'].includes(p.role)) return json({ error: 'Only shop owners can use this' }, 403)
 
   const body = await request.json().catch(() => ({}))
   const frames = (Array.isArray(body.frames) ? body.frames : [])

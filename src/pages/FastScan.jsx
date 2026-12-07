@@ -1,0 +1,126 @@
+import { useRef, useState } from 'react'
+import Scanner, { lookupBarcode } from './Scanner'
+import PriceRule, { priceFromRule } from './PriceRule'
+import { lookupMasterBarcode, learnMaster, saveProductsBulk } from '../store'
+import { sfx } from '../fx'
+
+// Fast barcode scan: the camera stays on; every pack shown is added to a list
+// with a beep (name, size, MRP and photo from the Mee Bazar barcode memory, or
+// from Open Food Facts). Then one price rule, a quick check, and Save all.
+// New barcodes are taught to the master list so the next shop gets them filled.
+export default function FastScan({ shop, existing, onClose }) {
+  const [items, setItems] = useState([])
+  const [camera, setCamera] = useState(true)
+  const [err, setErr] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [flash, setFlash] = useState('')
+  const seen = useRef(new Set()) // codes already in the list
+  const inShop = new Set(existing.map((p) => p.barcode).filter(Boolean))
+
+  const set = (code, patch) => setItems((list) => list.map((x) => (x.code === code ? { ...x, ...patch } : x)))
+
+  async function onCode(code) {
+    if (inShop.has(code)) { sfx.error(); setFlash(`Already in your shop (${code})`); return }
+    sfx.add()
+    if (seen.current.has(code)) {
+      setItems((list) => list.map((x) => (x.code === code ? { ...x, qty: x.qty + 1 } : x)))
+      setFlash('Same pack again — count +1')
+      return
+    }
+    seen.current.add(code)
+    setItems((list) => [{ code, qty: 1, name: '', unit: '', mrp: '', price: '', image: null, emoji: '📦', type: '', from: 'looking' }, ...list])
+    setFlash('Added ✓')
+    const m = await lookupMasterBarcode(code)
+    if (m) return set(code, { name: m.name, unit: m.unit, mrp: m.mrp ?? '', price: m.mrp ?? '', image: m.image, emoji: m.emoji, type: m.type, from: 'master' })
+    const off = await lookupBarcode(code)
+    if (off) return set(code, { name: off.name, unit: off.unit || '', from: 'web' })
+    set(code, { from: 'new' })
+  }
+
+  const needName = items.filter((x) => !x.name.trim()).length
+  const needPrice = items.filter((x) => !(Number(x.price) > 0)).length
+
+  async function saveAll() {
+    if (!items.length) return setErr('Scan at least one pack')
+    if (needName) return setErr(`Type the name for ${needName} pack${needName > 1 ? 's' : ''} (or remove them)`)
+    if (needPrice) return setErr(`Type the price for ${needPrice} pack${needPrice > 1 ? 's' : ''}`)
+    const bad = items.find((x) => Number(x.mrp) > 0 && Number(x.mrp) < Number(x.price))
+    if (bad) return setErr(`${bad.name}: MRP cannot be less than the price`)
+    setErr(''); setSaving(true)
+    const r = await saveProductsBulk(shop.id, items.map((x) => {
+      const price = Number(x.price)
+      return {
+        name: x.name.trim(), unit: x.unit.trim(), emoji: x.emoji, type: x.type, barcode: x.code,
+        images: x.image ? [x.image] : [], price, mrp: Number(x.mrp) >= price ? Number(x.mrp) : price,
+      }
+    }))
+    setSaving(false)
+    if (r.error) return setErr(r.error)
+    // Teach new barcodes to the master list (next shop gets them filled in).
+    items.filter((x) => x.from !== 'master').forEach((x) => learnMaster(shop.category, { ...x, barcode: x.code }))
+    alert(`✅ ${r.count} items added to the shop`)
+    onClose()
+  }
+
+  if (camera) {
+    return (
+      <Scanner
+        continuous
+        title={`⚡ Fast scan · ${items.length} packs`}
+        onResult={onCode}
+        onClose={() => setCamera(false)}
+        footer={(
+          <div className="fscan-foot">
+            {flash && <small className="fscan-flash">{flash}</small>}
+            <div className="fscan-list">
+              {items.slice(0, 4).map((x) => (
+                <div key={x.code} className="fscan-row">
+                  <span>{x.from === 'looking' ? '⏳' : x.emoji}</span>
+                  <b>{x.name || (x.from === 'looking' ? 'Finding name…' : `New pack ${x.code}`)}</b>
+                  <small>{x.qty > 1 ? `×${x.qty}` : ''}</small>
+                </div>
+              ))}
+            </div>
+            <button className="btn primary block" onClick={() => setCamera(false)}>✅ Done — check {items.length} packs</button>
+          </div>
+        )}
+      />
+    )
+  }
+
+  return (
+    <div className="card form vscan">
+      <div className="row"><h3>⚡ Fast scan · {items.length} packs</h3><button className="btn ghost sm" onClick={onClose}>✕</button></div>
+      <button className="btn block" onClick={() => setCamera(true)}>📷 Scan more packs</button>
+      {items.length > 0 && (
+        <>
+          <PriceRule onApply={(pct) => setItems((list) => list.map((x) => (Number(x.mrp) > 0 ? { ...x, price: priceFromRule(x.mrp, pct) } : x)))} />
+          <small className="note">
+            {needName ? <>⚠️ <b>{needName}</b> new pack{needName > 1 ? 's' : ''} — type the name once, next shops get it automatically. </> : null}
+            Check names and prices, then save.
+          </small>
+        </>
+      )}
+      {items.map((x) => (
+        <div key={x.code} className="vscan-item">
+          <div className="vscan-head">
+            {x.image ? <img src={x.image} alt="" className="vscan-thumb" /> : <span className="vscan-thumb emoji">{x.emoji}</span>}
+            <input className="vscan-name" value={x.name} onChange={(e) => set(x.code, { name: e.target.value })} placeholder="Type pack name" aria-label="Pack name" />
+            <button type="button" className="icon-btn" aria-label="Remove" onClick={() => { seen.current.delete(x.code); setItems((l) => l.filter((y) => y.code !== x.code)) }}>🗑️</button>
+          </div>
+          <div className="vscan-grid">
+            <label>Size<input value={x.unit} onChange={(e) => set(x.code, { unit: e.target.value })} placeholder="100 g" /></label>
+            <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrp} onChange={(e) => set(x.code, { mrp: e.target.value })} /></label>
+            <label className="need">Price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.code, { price: e.target.value })} /></label>
+          </div>
+          <small className="muted">▌▌ {x.code}{x.from === 'master' ? ' · from Mee Bazar list' : x.from === 'web' ? ' · name from internet — check it' : ''}</small>
+        </div>
+      ))}
+      {err && <small className="error-text">{err}</small>}
+      <div className="actions">
+        <button className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
+        <button className="btn primary" disabled={saving || !items.length} onClick={saveAll}>{saving ? 'Saving…' : `✅ Save ${items.length} items`}</button>
+      </div>
+    </div>
+  )
+}

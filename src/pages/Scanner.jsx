@@ -8,11 +8,17 @@ const ZXING_URL = 'https://cdn.jsdelivr.net/npm/@zxing/browser@0.1.5/+esm'
 const FORMATS = ['qr_code', 'ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf']
 const CAMERA = { video: { facingMode: { ideal: 'environment' } }, audio: false }
 
-export default function Scanner({ title = 'Scan barcode / QR', onResult, onClose }) {
+// continuous: keep the camera on and report every new code (fast scan mode);
+// the same code is ignored for 2.5 s so one pack is not added twice.
+// footer: shown under the camera (e.g. the list scanned so far).
+export default function Scanner({ title = 'Scan barcode / QR', onResult, onClose, continuous = false, footer = null }) {
   const videoRef = useRef(null)
   const doneRef = useRef(false)
   const resultRef = useRef(onResult)
   resultRef.current = onResult
+  const lastRef = useRef({ code: '', at: 0 })
+  const contRef = useRef(continuous)
+  contRef.current = continuous
   const [status, setStatus] = useState('starting') // starting | scanning | error
   const [err, setErr] = useState('')
   const [manual, setManual] = useState('')
@@ -26,7 +32,11 @@ export default function Scanner({ title = 'Scan barcode / QR', onResult, onClose
     const finish = (text) => {
       const code = String(text || '').trim()
       if (doneRef.current || !code) return
-      doneRef.current = true
+      if (contRef.current) {
+        const now = Date.now()
+        if (code === lastRef.current.code && now - lastRef.current.at < 2500) return
+        lastRef.current = { code, at: now }
+      } else doneRef.current = true
       try { navigator.vibrate?.(80) } catch { /* not supported */ }
       resultRef.current(code)
     }
@@ -53,7 +63,7 @@ export default function Scanner({ title = 'Scan barcode / QR', onResult, onClose
             if (cancelled || doneRef.current) return
             try {
               const codes = await detector.detect(v)
-              if (codes.length) return finish(codes[0].rawValue)
+              if (codes.length) finish(codes[0].rawValue)
             } catch { /* frame not ready yet */ }
             timer = setTimeout(tick, 150)
           }
@@ -86,7 +96,10 @@ export default function Scanner({ title = 'Scan barcode / QR', onResult, onClose
 
   function submitManual(e) {
     e.preventDefault()
-    if (manual.trim()) { doneRef.current = true; onResult(manual.trim()) }
+    if (!manual.trim()) return
+    if (!continuous) doneRef.current = true
+    onResult(manual.trim())
+    setManual('')
   }
 
   return (
@@ -99,13 +112,14 @@ export default function Scanner({ title = 'Scan barcode / QR', onResult, onClose
         <video ref={videoRef} playsInline muted />
         <div className="scanner-frame" />
         {status === 'starting' && <div className="scanner-msg">Starting camera…</div>}
-        {status === 'scanning' && <div className="scanner-msg">Point the camera at the barcode or QR code</div>}
+        {status === 'scanning' && <div className="scanner-msg">{continuous ? 'Show packs one by one — beep = added' : 'Point the camera at the barcode or QR code'}</div>}
         {status === 'error' && <div className="scanner-msg err">{err}</div>}
       </div>
       <form className="scanner-manual" onSubmit={submitManual}>
         <input value={manual} onChange={(e) => setManual(e.target.value)} placeholder="Or type the barcode number" inputMode="numeric" />
-        <button className="btn primary sm">OK</button>
+        <button className="btn primary sm">{continuous ? 'Add' : 'OK'}</button>
       </form>
+      {footer}
     </div>
   )
 }

@@ -662,3 +662,18 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .vscan-grid input { padding: 8px; }
 .vscan-grid label.need { color: var(--brand); }
 .vscan-item summary { font-size: 12px; color: var(--muted); cursor: pointer; }
+
+/* Fast barcode scan (camera stays on) + price rule */
+.fscan-foot { background: #fff; padding: 10px 14px 16px; display: grid; gap: 8px; }
+.fscan-flash { text-align: center; font-weight: 600; color: var(--brand); }
+.fscan-list { display: grid; gap: 4px; max-height: 22vh; overflow: auto; }
+.fscan-row { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.fscan-row b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.price-rule { display: grid; gap: 4px; padding: 10px 12px; border-radius: 12px; background: var(--brand-l); }
+.price-rule-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.price-rule-row select { flex: 1; min-width: 150px; margin: 0; }
+.price-rule-row input { margin: 0; }
+.sales-shop { display: grid; gap: 4px; text-align: left; width: 100%; }
+.sales-steps { margin: 0; padding-left: 20px; display: grid; gap: 4px; font-size: 14px; }
+.auth-hero.role-sales { padding: 18px; border-radius: 18px; background: linear-gradient(135deg, #0f766e, #14b8a6); }
+.topbar.role-sales { border-bottom: 3px solid #14b8a6; }

@@ -46,6 +46,7 @@ function mapShop(r) {
     legalName: r.owner_legal_name || '', gst: r.gst_number || '', fssai: r.fssai_number || '',
     drugLicense: r.drug_license_number || '', tradeLicense: r.trade_license_number || '',
     kycNote: r.kyc_note || '', notice: r.notice || '', createdAt: Date.parse(r.created_at),
+    onboardedBy: r.onboarded_by || null,
   }
 }
 function mapProduct(r) {
@@ -143,7 +144,7 @@ async function fetchAllProducts() {
 // them, through the shop_private() database function.
 export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, ' +
   'is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km, rating_avg, rating_count, ' +
-  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice'
+  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, onboarded_by'
 async function withShopPrivate(rows, role) {
   if (!session.userId || !rows?.length || (role !== 'owner' && role !== 'admin')) return rows
   const ids = (role === 'admin' ? rows : rows.filter((r) => r.owner_id === session.userId)).map((r) => r.id)
@@ -325,8 +326,10 @@ export async function refresh() {
       const [c, f, sh] = await directMeta()
       // Riders and Area Partners never need the product catalogue.
       if (role === 'delivery' || role === 'area_partner') return [c, f, sh, null, null, 'some']
-      if (role === 'owner' || role === 'customer') {
-        const own = role === 'owner' ? (sh.data || []).filter((x) => x.owner_id === session.userId).map((x) => x.id) : []
+      if (role === 'owner' || role === 'customer' || role === 'sales') {
+        // A salesman loads only the shops they onboarded (with their items).
+        const own = role === 'owner' ? (sh.data || []).filter((x) => x.owner_id === session.userId).map((x) => x.id)
+          : role === 'sales' ? (sh.data || []).filter((x) => x.onboarded_by === session.userId).map((x) => x.id) : []
         return [c, f, sh, own.length ? await fetchProductsOfShops(own) : { data: [] }, null, 'some', own]
       }
       return [c, f, sh, await fetchAllProducts(), null, 'all']
@@ -559,7 +562,7 @@ function checkPassword(pw) {
 export async function login(phone, password, role) {
   if (role !== 'admin') { const bad = checkPhone(phone); if (bad) return bad }
   // An Area Partner is a customer account the admin upgraded: same mobile + password.
-  const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail(phone, role === 'area_partner' ? 'customer' : role), password })
+  const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail(phone, role === 'area_partner' || role === 'sales' ? 'customer' : role), password })
   if (error) return 'Wrong mobile number / password for this login type'
   const { data: prof } = await supabase.from('profiles').select('role, active').eq('id', data.user.id).maybeSingle()
   if (prof && !prof.active) { await supabase.auth.signOut(); return 'Your account is blocked. Contact admin.' }
@@ -854,6 +857,55 @@ export async function deleteMaster(id) {
   const { error } = await supabase.from('master_products').delete().eq('id', id)
   return error ? { error: fail(error) } : { ok: true }
 }
+// Barcode memory: a pack another shop already saved (name, size, MRP, photo).
+export async function lookupMasterBarcode(code) {
+  if (!/^\d{8,14}$/.test(code)) return null
+  const { data } = await supabase.from('master_products').select('*').eq('barcode', code).limit(1).maybeSingle()
+  return data ? masterRow(data) : null
+}
+// Teach the master list a new barcode (first shop to save it wins; admin can edit).
+export async function learnMaster(categoryId, p) {
+  if (!p?.barcode || !/^\d{8,14}$/.test(p.barcode)) return
+  const { error } = await supabase.rpc('master_learn', {
+    p_category: categoryId, p_name: p.name, p_unit: p.unit || '', p_mrp: Number(p.mrp) || null,
+    p_barcode: p.barcode, p_image: p.image || null, p_emoji: p.emoji || null, p_type: p.type || null,
+  })
+  if (error) console.warn(error)
+}
+
+// ---------- sales team ----------
+// Salesman: create the owner's login + shop in the shop (server). Returns { shopId } or { error }.
+export async function onboardShop(form) {
+  try {
+    const { data } = await supabase.auth.getSession()
+    const r = await fetch(`${apiBase()}/api/agent?task=onboard-shop`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${data.session?.access_token}`, 'content-type': 'application/json' },
+      body: JSON.stringify(form),
+    })
+    const out = await r.json().catch(() => ({}))
+    if (!r.ok || !out.shopId) return { error: out.error || 'Could not create the shop. Please try again.' }
+    await refresh()
+    return { shopId: out.shopId }
+  } catch {
+    return { error: 'No internet connection. Please try again.' }
+  }
+}
+export async function fetchMySales() {
+  const { data, error } = await supabase.from('sales_staff').select('*').eq('id', session.userId).maybeSingle()
+  return error ? { error: fail(error) } : { staff: data }
+}
+export async function fetchSalesStaff() {
+  const { data, error } = await supabase.from('sales_staff').select('*').order('created_at')
+  if (error) console.error(error)
+  return data || []
+}
+export async function adminSetSales(userId, on, target = 0) {
+  const { error } = await supabase.rpc('admin_set_sales', { p_user: userId, p_on: on, p_target: Number(target) || 0 })
+  await refresh()
+  return error ? fail(error) : null
+}
+
 // Shop owner's photo fills a master item that has no photo yet (first one wins).
 export async function offerMasterPhoto(masterId, url) {
   if (!masterId || !url) return
@@ -1381,7 +1433,7 @@ export async function resetPasswordWithOtp({ idToken, role, password }) {
   try {
     const r = await fetch(`${apiBase()}/api/reset-password`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ idToken, role: role === 'area_partner' ? 'customer' : role, password }),
+      body: JSON.stringify({ idToken, role: role === 'area_partner' || role === 'sales' ? 'customer' : role, password }),
     })
     const out = await r.json().catch(() => ({}))
     return r.ok && out.ok ? null : (out.error || 'Could not reset password, please try again')

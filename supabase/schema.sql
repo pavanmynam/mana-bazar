@@ -2262,3 +2262,128 @@ select v.c, v.t, v.n, v.u, v.p, v.e from (values
 ) as v(c, t, n, u, p, e)
 where exists (select 1 from public.categories c where c.id = v.c)
 on conflict do nothing;
+
+-- ---------------------------------------------------------------------
+-- 28. SALES TEAM (salesman onboards shops for the owner, in the shop)
+-- A salesman = a normal customer account that the admin turns into 'sales'
+-- (login at /sales). In the shop the salesman creates the owner's login and
+-- shop (server: /api/agent?task=onboard-shop), adds the items (catalog
+-- starter pack, fast barcode scan, shelf video) and sets prices. The owner
+-- types their own password. For 7 days the salesman can still fix that
+-- shop's items; after that only the owner (and admin) can.
+-- ---------------------------------------------------------------------
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check
+  check (role in ('customer','owner','delivery','admin','area_partner','sales'));
+
+create table if not exists public.sales_staff (
+  id           uuid primary key references public.profiles(id) on delete cascade,
+  target_shops int not null default 0 check (target_shops >= 0),
+  active       boolean not null default true,
+  created_at   timestamptz not null default now()
+);
+alter table public.sales_staff enable row level security;
+drop policy if exists sales_staff_read on public.sales_staff;
+create policy sales_staff_read on public.sales_staff for select using (id = auth.uid() or public.is_admin());
+drop policy if exists sales_staff_admin on public.sales_staff;
+create policy sales_staff_admin on public.sales_staff for all using (public.is_admin()) with check (public.is_admin());
+grant select, insert, update, delete on public.sales_staff to authenticated;
+grant select, insert, update, delete on public.sales_staff to service_role;
+
+alter table public.shops add column if not exists onboarded_by uuid references public.profiles(id) on delete set null;
+create index if not exists shops_onboarded_by_idx on public.shops (onboarded_by) where onboarded_by is not null;
+
+-- Nobody but admin / server changes who onboarded a shop.
+create or replace function public.protect_shop_onboarder() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_trusted() then
+    if tg_op = 'INSERT' then new.onboarded_by := null;
+    else new.onboarded_by := old.onboarded_by; end if;
+  end if;
+  return new;
+end $$;
+drop trigger if exists protect_shop_onboarder on public.shops;
+create trigger protect_shop_onboarder before insert or update on public.shops
+  for each row execute function public.protect_shop_onboarder();
+revoke execute on function public.protect_shop_onboarder() from public, anon, authenticated;
+
+-- An active salesman may still edit a shop they onboarded in the last 7 days.
+create or replace function public.sales_can_edit(sid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null and public.my_role() = 'sales'
+     and exists (select 1 from public.sales_staff t where t.id = auth.uid() and t.active)
+     and exists (select 1 from public.shops s where s.id = sid and s.onboarded_by = auth.uid()
+                 and s.created_at > now() - interval '7 days')
+$$;
+revoke execute on function public.sales_can_edit(uuid) from public, anon;
+grant execute on function public.sales_can_edit(uuid) to authenticated;
+
+drop policy if exists shops_sales_read on public.shops;
+create policy shops_sales_read on public.shops for select using (onboarded_by = auth.uid());
+drop policy if exists shops_sales_update on public.shops;
+create policy shops_sales_update on public.shops for update using (public.sales_can_edit(id));
+drop policy if exists products_sales_read on public.products;
+create policy products_sales_read on public.products for select
+  using (exists (select 1 from public.shops s where s.id = products.shop_id and s.onboarded_by = auth.uid()));
+drop policy if exists products_sales_write on public.products;
+create policy products_sales_write on public.products for all
+  using (public.sales_can_edit(shop_id)) with check (public.sales_can_edit(shop_id));
+
+-- Admin: turn a customer account into a salesman (or back).
+create or replace function public.admin_set_sales(p_user uuid, p_on boolean, p_target int default 0)
+returns void language plpgsql security definer set search_path = public as $$
+declare
+  r text := (select role from public.profiles where id = p_user);
+begin
+  if not public.is_admin() then raise exception 'Only admin can do this'; end if;
+  if r is null then raise exception 'User not found'; end if;
+  if p_on then
+    if r not in ('customer','sales') then
+      raise exception 'Only a customer account can become a salesman (this one is %)', r;
+    end if;
+    update public.profiles set role = 'sales' where id = p_user;
+    insert into public.sales_staff (id, target_shops) values (p_user, greatest(coalesce(p_target, 0), 0))
+    on conflict (id) do update set active = true, target_shops = greatest(coalesce(p_target, sales_staff.target_shops), 0);
+  else
+    if r <> 'sales' then return; end if;
+    update public.sales_staff set active = false where id = p_user;
+    update public.profiles set role = 'customer' where id = p_user;
+  end if;
+end $$;
+revoke execute on function public.admin_set_sales(uuid, boolean, int) from public, anon;
+grant execute on function public.admin_set_sales(uuid, boolean, int) to authenticated;
+
+-- Barcode memory: a barcode one shop saved fills the next shop's scan.
+create unique index if not exists master_products_barcode_uniq on public.master_products (barcode)
+  where barcode is not null and barcode <> '';
+
+create or replace function public.master_offer_photo(p_master uuid, p_url text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if public.my_role() not in ('owner','admin','sales') then return false; end if;
+  if p_url is null or p_url !~ '^https://[a-z0-9]+\.supabase\.co/storage/v1/object/public/product-images/' then return false; end if;
+  update public.master_products set image_url = p_url where id = p_master and image_url is null;
+  get diagnostics n = row_count;
+  return n > 0;
+end $$;
+
+create or replace function public.master_learn(p_category text, p_name text, p_unit text, p_mrp numeric,
+  p_barcode text, p_image text default null, p_emoji text default null, p_type text default null)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if public.my_role() not in ('owner','admin','sales') then return false; end if;
+  if p_barcode is null or p_barcode !~ '^\d{8,14}$' or coalesce(trim(p_name), '') = '' then return false; end if;
+  if not exists (select 1 from public.categories where id = p_category) then return false; end if;
+  if p_image is not null and p_image !~ '^https://[a-z0-9]+\.supabase\.co/storage/v1/object/public/product-images/' then p_image := null; end if;
+  insert into public.master_products (category_id, type, name, unit, mrp, emoji, image_url, barcode)
+  values (p_category, left(coalesce(trim(p_type), ''), 60), left(trim(p_name), 120), left(coalesce(nullif(trim(p_unit), ''), '1 pc'), 40),
+          case when p_mrp > 0 and p_mrp < 1000000 then p_mrp end, coalesce(nullif(p_emoji, ''), '📦'), p_image, p_barcode)
+  on conflict do nothing;
+  get diagnostics n = row_count;
+  return n > 0;
+end $$;
+revoke execute on function public.master_learn(text, text, text, numeric, text, text, text, text) from public, anon;
+grant execute on function public.master_learn(text, text, text, numeric, text, text, text, text) to authenticated;

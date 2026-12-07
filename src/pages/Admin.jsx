@@ -5,6 +5,7 @@ import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Crm from './Crm'
 import AdminPartners from './AdminPartners'
 import AdminCatalog from './AdminCatalog'
+import AdminSales from './AdminSales'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { AppLinksCard } from '../install'
 
@@ -30,9 +31,10 @@ export default function Admin() {
         {tab === 'crm' && <Crm db={db} />}
         {tab === 'partners' && <AdminPartners db={db} />}
         {tab === 'catalog' && <AdminCatalog />}
+        {tab === 'sales' && <AdminSales db={db} />}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
-        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['crm', '🤝', 'CRM'], ['partners', '🗺️', 'Partners'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['catalog', '📚', 'Catalog'], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['fees', '🏦', 'Delivery fees'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
+        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['crm', '🤝', 'CRM'], ['partners', '🗺️', 'Partners'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['catalog', '📚', 'Catalog'], ['sales', '🧑‍💼', 'Sales team'], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['fees', '🏦', 'Delivery fees'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
       ]} />
     </>
   )
