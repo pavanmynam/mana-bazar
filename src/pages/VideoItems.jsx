@@ -1,10 +1,12 @@
 import { useState } from 'react'
-import { scanShelfFrames, saveProductsBulk } from '../store'
+import { scanShelfFrames, saveProductsBulk, uploadPhoto } from '../store'
 
 // Shop owner: "Add items from a video". The owner records a slow video of the
 // shelves (or picks photos). The phone cuts the video into ~12 still photos,
-// sends them to the AI, and shows the list of products found. The owner
-// unticks wrong ones, types prices, and saves them all at once.
+// sends them to the AI, and shows the list of products found with every
+// product field filled where the AI could read it (name, size, MRP, type,
+// description, offer, barcode, stock count) plus a photo cut out of the
+// video. The owner checks, types prices, and saves them all at once.
 const MAX_FRAMES = 12
 const FRAME_PX = 1024
 
@@ -17,6 +19,27 @@ function toJpeg(source, w, h) {
   c.getContext('2d').drawImage(source, 0, 0, c.width, c.height)
   return c.toDataURL('image/jpeg', 0.72)
 }
+
+// Cut one product out of a video frame (box = [ymin, xmin, ymax, xmax] in 0-1000).
+async function cropFrame(dataUrl, box) {
+  const img = new Image()
+  await new Promise((ok, bad) => { img.onload = ok; img.onerror = bad; img.src = dataUrl })
+  const W = img.naturalWidth, H = img.naturalHeight
+  const pad = 0.06
+  let y0 = (box[0] / 1000 - pad) * H, x0 = (box[1] / 1000 - pad) * W, y1 = (box[2] / 1000 + pad) * H, x1 = (box[3] / 1000 + pad) * W
+  x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(W, x1); y1 = Math.min(H, y1)
+  const w = x1 - x0, h = y1 - y0
+  if (w < 24 || h < 24) return null
+  const side = Math.max(w, h)
+  const c = document.createElement('canvas')
+  c.width = c.height = Math.min(600, Math.round(side))
+  const g = c.getContext('2d')
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height)
+  const k = c.width / side
+  g.drawImage(img, x0, y0, w, h, (c.width - w * k) / 2, (c.height - h * k) / 2, w * k, h * k)
+  return c.toDataURL('image/jpeg', 0.85)
+}
+const dataUrlToFile = async (u, name) => new File([await (await fetch(u)).blob()], name, { type: 'image/jpeg' })
 
 async function framesFromVideo(file, onProgress) {
   const url = URL.createObjectURL(file)
@@ -70,10 +93,23 @@ export default function VideoItems({ shop, existing, onClose }) {
     const r = await scanShelfFrames(f.map((d) => d.split(',')[1]))
     if (r.error) { setStep('pick'); return setErr(r.error) }
     if (!r.items.length) { setStep('pick'); return setErr('No items found. Record closer to the shelf, slowly, with good light.') }
-    setItems(r.items.map((it) => {
+    setMsg('Cutting product photos…')
+    const codes = new Set(existing.map((p) => p.barcode).filter(Boolean))
+    const list = []
+    for (const it of r.items) {
       const dup = have.has(norm(`${it.name} ${it.unit}`))
-      return { ...it, on: !dup, dup, price: it.mrp ? String(it.mrp) : '' }
-    }))
+      let photo = null
+      if (it.frame != null && it.box && f[it.frame]) { try { photo = await cropFrame(f[it.frame], it.box) } catch { photo = null } }
+      // A barcode can be used once per shop: drop repeats so saving never fails.
+      const barcode = it.barcode && !codes.has(it.barcode) ? it.barcode : ''
+      if (barcode) codes.add(barcode)
+      list.push({
+        ...it, barcode, photo, usePhoto: !!photo, on: !dup, dup,
+        price: it.mrp ? String(it.mrp) : '', mrp: it.mrp ? String(it.mrp) : '',
+        stockQty: it.count ? String(it.count) : '', cost: '',
+      })
+    }
+    setItems(list)
     setStep('review')
   }
 
@@ -92,11 +128,28 @@ export default function VideoItems({ shop, existing, onClose }) {
   async function saveAll() {
     if (!chosen.length) return setErr('Tick at least one item')
     if (missingPrice) return setErr(`Type the price for ${missingPrice} ticked item${missingPrice > 1 ? 's' : ''} (or untick them)`)
+    const badMrp = chosen.find((x) => Number(x.mrp) > 0 && Number(x.mrp) < Number(x.price))
+    if (badMrp) return setErr(`${badMrp.name}: MRP cannot be less than the selling price`)
     setErr(''); setStep('saving')
-    const r = await saveProductsBulk(shop.id, chosen.map((x) => {
+    const out = []
+    let n = 0
+    for (const x of chosen) {
+      n++
+      let images = []
+      if (x.usePhoto && x.photo) {
+        setMsg(`Uploading photos… ${n}/${chosen.length}`)
+        const up = await uploadPhoto(await dataUrlToFile(x.photo, 'item.jpg'))
+        if (up.url) images = [up.url]
+      }
       const price = Number(x.price)
-      return { name: x.name, unit: x.unit, emoji: x.emoji, type: x.type, price, mrp: x.mrp && x.mrp >= price ? x.mrp : price }
-    }))
+      out.push({
+        name: x.name.trim(), unit: x.unit.trim(), emoji: x.emoji, type: x.type, description: x.description,
+        offer: x.offer, barcode: x.barcode, stockQty: x.stockQty, cost: x.cost, images,
+        price, mrp: Number(x.mrp) >= price ? Number(x.mrp) : price,
+      })
+    }
+    setMsg('Saving…')
+    const r = await saveProductsBulk(shop.id, out)
     if (r.error) { setStep('review'); return setErr(r.error) }
     alert(`✅ ${r.count} items added to your shop`)
     onClose()
@@ -129,23 +182,43 @@ export default function VideoItems({ shop, existing, onClose }) {
         <>
           <div className="vscan-frames">{frames.map((f, i) => <img key={i} src={f} alt="" />)}</div>
           <small className="note">
-            AI found <b>{items.length}</b> items. Check names, untick wrong ones, and type your <b>selling price</b>.
+            AI found <b>{items.length}</b> items and filled the details it could read. Check them, untick wrong ones, and type your <b>selling price</b>.
             {items.some((x) => x.dup) && ' Items already in your shop are unticked.'}
           </small>
           {items.map((x, i) => (
-            <div key={i} className={'vscan-row' + (x.on ? '' : ' off')}>
-              <input type="checkbox" checked={x.on} onChange={(e) => set(i, { on: e.target.checked })} aria-label="Add this item" />
-              <span className="nm">
-                <input value={x.name} onChange={(e) => set(i, { name: e.target.value })} aria-label="Item name" />
-                <small>{x.emoji} {x.unit || 'size?'}{x.mrp ? ` · MRP ₹${x.mrp}` : ''}{x.dup ? ' · already in your shop' : ''}</small>
-              </span>
-              <input type="number" min="0" inputMode="decimal" placeholder="₹ price" value={x.price} onChange={(e) => set(i, { price: e.target.value, on: true })} aria-label="Selling price" />
+            <div key={i} className={'vscan-item' + (x.on ? '' : ' off')}>
+              <div className="vscan-head">
+                <input type="checkbox" checked={x.on} onChange={(e) => set(i, { on: e.target.checked })} aria-label="Add this item" />
+                {x.photo && x.usePhoto ? <img src={x.photo} alt="" className="vscan-thumb" /> : <span className="vscan-thumb emoji">{x.emoji}</span>}
+                <input className="vscan-name" value={x.name} onChange={(e) => set(i, { name: e.target.value })} aria-label="Item name" />
+              </div>
+              {x.dup && <small className="muted">Already in your shop — tick only if it's a different item.</small>}
+              <div className="vscan-grid">
+                <label>Size<input value={x.unit} onChange={(e) => set(i, { unit: e.target.value })} placeholder="1 kg" /></label>
+                <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrp} onChange={(e) => set(i, { mrp: e.target.value })} /></label>
+                <label className="need">Price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(i, { price: e.target.value, on: true })} placeholder="Your price" /></label>
+                <label>Stock<input type="number" min="0" inputMode="numeric" value={x.stockQty} onChange={(e) => set(i, { stockQty: e.target.value })} placeholder="—" /></label>
+              </div>
+              <details>
+                <summary>More details {[x.type, x.offer && '🏷️', x.barcode && '▌▌', x.description && '📝'].filter(Boolean).join(' · ')}</summary>
+                <div className="vscan-grid two">
+                  <label>Type<input value={x.type} onChange={(e) => set(i, { type: e.target.value })} /></label>
+                  <label>Icon<input value={x.emoji} maxLength={4} onChange={(e) => set(i, { emoji: e.target.value })} /></label>
+                  <label>Offer<input value={x.offer} maxLength={40} onChange={(e) => set(i, { offer: e.target.value })} placeholder="e.g. Buy 2 get 1" /></label>
+                  <label>Barcode<input value={x.barcode} inputMode="numeric" onChange={(e) => set(i, { barcode: e.target.value.replace(/\D/g, '') })} /></label>
+                  <label>Cost price ₹ <small className="muted">(only you)</small><input type="number" min="0" value={x.cost} onChange={(e) => set(i, { cost: e.target.value })} /></label>
+                </div>
+                <label>Description<textarea rows={2} maxLength={1000} value={x.description} onChange={(e) => set(i, { description: e.target.value })} /></label>
+                {x.photo && (
+                  <label className="radio"><input type="checkbox" checked={x.usePhoto} onChange={(e) => set(i, { usePhoto: e.target.checked })} /> Use the photo from the video</label>
+                )}
+              </details>
             </div>
           ))}
           {err && <small className="error-text">{err}</small>}
           <div className="actions">
             <button className="btn ghost" disabled={step === 'saving'} onClick={() => { setStep('pick'); setItems([]); setFrames([]) }}>↺ Record again</button>
-            <button className="btn primary" disabled={step === 'saving'} onClick={saveAll}>{step === 'saving' ? 'Saving…' : `✅ Save ${chosen.length} items`}</button>
+            <button className="btn primary" disabled={step === 'saving'} onClick={saveAll}>{step === 'saving' ? (msg || 'Saving…') : `✅ Save ${chosen.length} items`}</button>
           </div>
         </>
       )}

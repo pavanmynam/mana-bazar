@@ -650,3 +650,15 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .new-order-alert .order-popup-ring { font-size: 30px; }
 .new-order-alert span:last-child { display: grid; gap: 2px; }
 .new-order-alert b { font-size: 17px; }
+.vscan-item { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.vscan-item.off { opacity: .5; }
+.vscan-head { display: grid; grid-template-columns: 22px 52px 1fr; gap: 8px; align-items: center; }
+.vscan-head input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
+.vscan-thumb { width: 52px; height: 52px; border-radius: 10px; object-fit: cover; background: var(--brand-l); display: grid; place-items: center; font-size: 26px; }
+.vscan-name { margin: 0; font-weight: 600; }
+.vscan-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.vscan-grid.two { grid-template-columns: 1fr 1fr; }
+.vscan-grid label, .vscan-item details label { margin: 0; font-size: 11px; }
+.vscan-grid input { padding: 8px; }
+.vscan-grid label.need { color: var(--brand); }
+.vscan-item summary { font-size: 12px; color: var(--muted); cursor: pointer; }
