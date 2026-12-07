@@ -1184,6 +1184,7 @@ declare
   is_owner boolean := exists (select 1 from public.shops s where s.id = old.shop_id and s.owner_id = auth.uid());
   pin_ok boolean := coalesce(current_setting('app.pin_ok', true), '') = old.id::text;
   needs_pin boolean := exists (select 1 from public.order_pins p where p.order_id = old.id);
+  active_n int;
 begin
   if public.is_trusted() then
     null; -- admin / server may change anything
@@ -1217,7 +1218,19 @@ begin
     elsif public.my_role() = 'delivery' then
       if old.delivery_partner_id is null and new.delivery_partner_id = auth.uid()
          and old.status in ('accepted','packed') then
-        null;
+        -- Batching: a rider may carry up to 5 orders at once. Extra orders
+        -- (when the rider already has one) must be from today (IST) so every
+        -- pickup and delivery finishes the same day.
+        select count(*) into active_n from public.orders o
+         where o.delivery_partner_id = auth.uid() and o.id <> old.id
+           and o.status in ('accepted','packed','picked_up','out_for_delivery');
+        if active_n >= 5 then
+          raise exception 'You already have 5 orders. Deliver them first.';
+        end if;
+        if active_n > 0 and (old.created_at at time zone 'Asia/Kolkata')::date
+                            <> (now() at time zone 'Asia/Kolkata')::date then
+          raise exception 'Only today''s orders can be added to your trip';
+        end if;
       elsif old.delivery_partner_id = auth.uid() then
         new.delivery_partner_id := old.delivery_partner_id;
         if new.status not in ('picked_up','out_for_delivery','delivered') and new.status <> old.status then

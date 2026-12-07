@@ -20,6 +20,31 @@ const navUrl = (lat, lng, address) => lat != null
   : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address || '')}`
 const km = (d) => (d == null ? '' : d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`)
 
+// Batching (same-way orders): a rider can carry up to MAX_ORDERS at once.
+// After the first order, only orders "on the way" are offered: the new shop
+// is close to the rider or to a shop they still have to visit, the new
+// customer is close to one of their current drops, and the order is from
+// today so every pickup and delivery finishes the same day.
+// (The database also enforces the 5-order and same-day rules.)
+const MAX_ORDERS = 5
+const SHOP_NEAR_KM = 2 // new pickup within 2 km of the rider / a pending pickup
+const DROP_NEAR_KM = 3 // new drop within 3 km of a current drop
+const isToday = (t) => t && new Date(t).toDateString() === new Date().toDateString()
+function onTheWay(o, active, db, pos) {
+  if (!isToday(o.createdAt)) return null
+  const s = db.shops.find((x) => x.id === o.shopId)
+  if (!s) return null
+  const pickups = active.filter((a) => ['accepted', 'packed'].includes(a.status))
+    .map((a) => db.shops.find((x) => x.id === a.shopId)).filter(Boolean)
+  const shopDists = [pos && distanceKm(pos.lat, pos.lng, s.lat, s.lng), ...pickups.map((p) => distanceKm(p.lat, p.lng, s.lat, s.lng))]
+    .filter((d) => d != null)
+  const dropDists = active.map((a) => distanceKm(a.lat, a.lng, o.lat, o.lng)).filter((d) => d != null)
+  if (!shopDists.length || !dropDists.length) return null
+  const shopGap = Math.min(...shopDists)
+  const dropGap = Math.min(...dropDists)
+  return shopGap <= SHOP_NEAR_KM && dropGap <= DROP_NEAR_KM ? { shopGap, dropGap } : null
+}
+
 function useRiderGps(active) {
   const [pos, setPos] = useState(null)
   const [err, setErr] = useState('')
@@ -60,7 +85,13 @@ export default function Delivery({ user }) {
 
   const mine = db.orders.filter((o) => o.partnerId === user.id)
   const active = mine.filter((o) => !DONE.includes(o.status))
-  const available = db.orders.filter((o) => !o.partnerId && ['accepted', 'packed'].includes(o.status))
+  const waiting = db.orders.filter((o) => !o.partnerId && ['accepted', 'packed'].includes(o.status))
+  const full = active.length >= MAX_ORDERS
+  // No order yet → every waiting order. Already carrying some → only same-way
+  // orders from today, until 5.
+  const way = new Map()
+  if (!full && active.length > 0) waiting.forEach((o) => { const w = onTheWay(o, active, db, pos); if (w) way.set(o.id, w) })
+  const available = full ? [] : active.length === 0 ? waiting : waiting.filter((o) => way.has(o.id))
   // Riders are not on the realtime feed (their GPS pings would reload every
   // screen), so the rider app refreshes the order list itself while online.
   useEffect(() => {
@@ -73,7 +104,7 @@ export default function Delivery({ user }) {
   // goes online pop up too. "Skip" only hides it from the popup (still listed).
   const seen = useRef(new Set())
   const [popupId, setPopupId] = useState(null)
-  const freeRider = online && active.length === 0
+  const freeRider = online && !full
   useEffect(() => {
     if (!freeRider) { setPopupId(null); return }
     if (popupId && available.some((o) => o.id === popupId)) return
@@ -136,10 +167,17 @@ export default function Delivery({ user }) {
         {online && <SoundAsk />}
         {active.map((o) => <ActiveDelivery key={o.id} o={o} db={db} pos={pos} />)}
 
-        {online && active.length === 0 && (
+        {online && full && (
+          <div className="empty">🛵 You have {MAX_ORDERS} orders — the maximum. Deliver them to get new orders.</div>
+        )}
+        {online && !full && (
           <>
-            <h3 className="section-title">📦 Orders waiting for a rider <small>· {available.length}</small></h3>
-            {available.length === 0 && <div className="empty">No orders right now. Keep the app open — new orders appear here with a sound.</div>}
+            {active.length === 0
+              ? <h3 className="section-title">📦 Orders waiting for a rider <small>· {available.length}</small></h3>
+              : <h3 className="section-title">🧭 Same-way orders · add to your trip <small>· {active.length}/{MAX_ORDERS} taken</small></h3>}
+            {available.length === 0 && (active.length === 0
+              ? <div className="empty">No orders right now. Keep the app open — new orders appear here with a sound.</div>
+              : <div className="empty">No other orders on your way right now. Orders near your pickups and drops will appear here with a sound.</div>)}
             {available
               .map((o) => {
                 const s = db.shops.find((x) => x.id === o.shopId)
@@ -155,6 +193,7 @@ export default function Delivery({ user }) {
                     {trip != null && <span>🏪→🏠 {km(trip)}</span>}
                     <span>{o.items.reduce((n, i) => n + i.qty, 0)} items</span>
                     <span>{o.payment === 'COD' ? `💵 Collect ${money(o.total)}` : '✅ Prepaid'}</span>
+                    {way.has(o.id) && <span>🧭 On your way · drop {km(way.get(o.id).dropGap)} from your drops</span>}
                   </div>
                   <button className="btn primary block" onClick={async () => {
                     const e = await acceptDelivery(o.id)
@@ -214,7 +253,7 @@ export default function Delivery({ user }) {
 
   return (
     <>
-      {popupOrder && <NewOrderPopup o={popupOrder} db={db} pos={pos} onClose={() => setPopupId(null)} />}
+      {popupOrder && <NewOrderPopup o={popupOrder} db={db} pos={pos} batch={active.length} onClose={() => setPopupId(null)} />}
       <main className="page">{body}</main>
       {me?.approved && (
         <BottomNav tab={tab} setTab={setTab} items={[
@@ -229,7 +268,7 @@ export default function Delivery({ user }) {
 // Accept takes the order; Skip (or time up) closes it — the order stays in
 // the list below in case the rider changes their mind.
 const POPUP_SECONDS = 30
-function NewOrderPopup({ o, db, pos, onClose }) {
+function NewOrderPopup({ o, db, pos, batch = 0, onClose }) {
   const [left, setLeft] = useState(POPUP_SECONDS)
   const [busy, setBusy] = useState(false)
   const s = db.shops.find((x) => x.id === o.shopId)
@@ -256,7 +295,8 @@ function NewOrderPopup({ o, db, pos, onClose }) {
     <div className="order-popup" role="alertdialog" aria-label="New delivery order">
       <div className="order-popup-card">
         <div className="order-popup-ring">🔔</div>
-        <h2>New delivery order!</h2>
+        <h2>{batch > 0 ? '🧭 Order on your way!' : 'New delivery order!'}</h2>
+        {batch > 0 && <small className="muted">Add to your trip · you have {batch}/{MAX_ORDERS} orders</small>}
         <div className="order-popup-timer"><i style={{ width: `${(left / POPUP_SECONDS) * 100}%` }} /></div>
         <small className="muted">{left}s to accept</small>
         <div className="order-popup-shop">
