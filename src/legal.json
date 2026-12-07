@@ -85,7 +85,7 @@
    {
     "h": "What we collect",
     "p": [
-     "<b>Account details:</b> name, mobile number, password (stored only in encrypted/hashed form), delivery address. <b>Order details:</b> items, amounts, payment method and status, notes. <b>Location:</b> your device location, only if you allow it, to show nearby shops and estimate delivery time. <b>Seller details:</b> shop name, address, phone, UPI ID and KYC/licence details. <b>Delivery partner details:</b> vehicle and licence details and live location while on delivery. <b>Technical data:</b> basic logs needed to run and secure the service."
+     "<b>Account details:</b> name, mobile number, password (stored only in encrypted/hashed form), delivery address. <b>Order details:</b> items, amounts, payment method and status, notes. <b>Prescriptions:</b> if you order a medicine that needs a prescription, the photo or PDF of the prescription you attach. <b>Location:</b> your device location, only if you allow it, to show nearby shops and estimate delivery time. <b>Seller details:</b> shop name, address, phone, UPI ID and KYC/licence details. <b>Delivery partner details:</b> vehicle and licence details and live location while on delivery. <b>Technical data:</b> basic logs needed to run and secure the service."
     ]
    },
    {
@@ -103,7 +103,7 @@
    {
     "h": "Who we share it with",
     "p": [
-     "The Seller and delivery partner handling your order see your name, phone number, delivery address and order details. Our service providers process data for us: Supabase (database and login), Vercel (website hosting), and Razorpay (online payments, when introduced). If you tap \"Notify shop on WhatsApp\", the order message is sent through WhatsApp by you. We may share data with authorities when the law requires it."
+     "The Seller and delivery partner handling your order see your name, phone number, delivery address and order details. A prescription you attach is seen only by the medical shop handling that order (and Mee Bazar admin for support); the delivery partner does not see it. Our service providers process data for us: Supabase (database and login), Vercel (website hosting), and Razorpay (online payments, when introduced). If you tap \"Notify shop on WhatsApp\", the order message is sent through WhatsApp by you. We may share data with authorities when the law requires it."
     ]
    },
    {
