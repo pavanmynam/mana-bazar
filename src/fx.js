@@ -42,6 +42,47 @@ export const sfx = {
   error: () => { tone(220, 0.15, 0.06, 'square') },
 }
 
+// Rider "new order" alarm (Rapido style): a loud two-tone ring + vibration
+// that repeats until stopRing(). It plays even when tap sounds are switched
+// off, because a rider must never miss an order. Browsers only allow sound
+// after the rider has tapped something (e.g. "Go online"), which unlocks audio.
+let ringTimer = null
+function ringOnce() {
+  try {
+    ctx ||= new (window.AudioContext || window.webkitAudioContext)()
+    if (ctx.state === 'suspended') ctx.resume()
+    const beep = (freq, at) => {
+      const t = ctx.currentTime + at
+      const o = ctx.createOscillator(), g = ctx.createGain()
+      o.type = 'square'
+      o.frequency.setValueAtTime(freq, t)
+      g.gain.setValueAtTime(0.0001, t)
+      g.gain.exponentialRampToValueAtTime(0.25, t + 0.01)
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.18)
+      o.connect(g); g.connect(ctx.destination)
+      o.start(t); o.stop(t + 0.2)
+    }
+    beep(988, 0); beep(1319, 0.22); beep(988, 0.44); beep(1319, 0.66)
+  } catch { /* no audio available */ }
+  try { navigator.vibrate?.([400, 150, 400, 150, 400]) } catch { /* not supported */ }
+}
+export function startRing() {
+  if (ringTimer) return
+  ringOnce()
+  ringTimer = setInterval(ringOnce, 1600)
+}
+export function stopRing() {
+  clearInterval(ringTimer); ringTimer = null
+  try { navigator.vibrate?.(0) } catch { /* not supported */ }
+}
+// Wake the audio engine during a tap so later rings are allowed to play.
+export function unlockAudio() {
+  try {
+    ctx ||= new (window.AudioContext || window.webkitAudioContext)()
+    if (ctx.state === 'suspended') ctx.resume()
+  } catch { /* no audio available */ }
+}
+
 // One listener for the whole app: picks a sound from what was tapped.
 export function installFx() {
   applyMotion()

@@ -791,6 +791,38 @@ export async function saveProduct(p) {
   return error ? { error: fail(error) } : { ok: true, id }
 }
 
+// Many products at once (AI video scan): one insert, one refresh.
+export async function saveProductsBulk(shopId, list) {
+  const rows = list.map((p) => ({
+    shop_id: shopId, name: p.name, price: p.price, mrp: p.mrp || p.price, unit: p.unit || '1 pc',
+    emoji: p.emoji || '📦', product_type: (p.type || '').trim() || null, in_stock: true,
+  }))
+  let error = null
+  for (let i = 0; i < rows.length && !error; i += 200) {
+    ;({ error } = await supabase.from('products').insert(rows.slice(i, i + 200)))
+  }
+  report(error)
+  await refresh()
+  return error ? { error: fail(error) } : { ok: true, count: rows.length }
+}
+
+// Send still photos from the owner's shelf video to the AI; returns { items } or { error }.
+export async function scanShelfFrames(frames) {
+  try {
+    const { data } = await supabase.auth.getSession()
+    const r = await fetch(`${apiBase()}/api/agent?task=scan-items`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${data.session?.access_token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ frames }),
+    })
+    const out = await r.json().catch(() => ({}))
+    if (!r.ok) return { error: out.error || 'AI scan failed. Please try again.' }
+    return { items: out.items || [] }
+  } catch {
+    return { error: 'No internet connection. Please try again.' }
+  }
+}
+
 // Owner-only buying cost for a shop's products: { [productId]: cost }
 export async function fetchCosts(productIds) {
   if (!productIds.length) return {}

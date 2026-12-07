@@ -159,6 +159,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
 
   return (
     <>
+      <LiveOrderCard db={db} user={user} t={t} openTrack={openTrack} />
       <div className="gm-hero">
         <div className="gm-top">
           <button className="deliver-to" onClick={() => setLocOpen(true)}>
@@ -191,7 +192,6 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
         </div>
       )}
       {locOpen && <LocationSheet userId={user.id} onClose={() => setLocOpen(false)} />}
-      {!query && <LiveOrderCard db={db} user={user} t={t} openTrack={openTrack} />}
       {!query && !cat && <QuickActions t={t} goTab={goTab} nearby={showNearby} />}
       {scanning && <Scanner title="Scan product barcode or shop QR" onResult={onScan} onClose={() => setScanning(false)} />}
       {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
@@ -1101,15 +1101,47 @@ const STATUS_PCT = { placed: 12, accepted: 32, packed: 52, picked_up: 72, out_fo
 
 // Home: the customer's running order, from the real order data (status +
 // the same ETA the tracking page shows). Tap to open live tracking.
+// After pickup it shows the real road: Rider ●──🛵──→ ● Home, with the
+// rider's live distance and minutes (GPS from the rider app every ~15 s).
 function LiveOrderCard({ db, user, t, openTrack }) {
   const now = useNow(30000)
   const o = db.orders.find((x) => x.customerId === user.id && ACTIVE.includes(x.status))
+  const onRoad = !!o?.partnerId && ['picked_up', 'out_for_delivery'].includes(o?.status)
+  const [rider, setRider] = useState(null)
+  useEffect(() => {
+    if (!onRoad) { setRider(null); return }
+    let alive = true
+    const tick = () => fetchRiderPosition(o.partnerId).then((p) => { if (alive) setRider(p) })
+    tick()
+    const iv = setInterval(tick, 10000)
+    return () => { alive = false; clearInterval(iv) }
+  }, [onRoad, o?.partnerId])
   if (!o) return null
   const shop = db.shops.find((s) => s.id === o.shopId)
+  const d = onRoad && rider && o.lat != null ? distanceKm(rider.lat, rider.lng, o.lat, o.lng) : null
+  if (d != null) {
+    const trip = shop?.lat != null ? distanceKm(shop.lat, shop.lng, o.lat, o.lng) : null
+    const done = trip ? Math.min(96, Math.max(4, (1 - d / trip) * 100)) : 50
+    const mins = minsLeft(o, shop, rider, now)
+    return (
+      <button className="gm-live top" onClick={() => openTrack(o.id)}>
+        <div className="row">
+          <span className="gm-live-title"><i className="pulse-dot" />{t.live} · #{o.code}</span>
+          <b className="gm-live-eta">{mins > 1 ? `${mins} ${t.mins}` : 'Arriving'}</b>
+        </div>
+        <div className="gm-road">
+          <span className="end"><b>🛵</b>Rider</span>
+          <span className="line"><i style={{ width: done + '%' }} /><span style={{ left: `calc(${done}% - 10px)` }}>🛵</span></span>
+          <span className="end"><b>🏠</b>You</span>
+        </div>
+        <small><span className="gm-road-km">{d < 1 ? `${Math.round(d * 1000)} m` : `${d.toFixed(1)} km`} away</span> · {STEP_TEXT[o.status]}</small>
+      </button>
+    )
+  }
   const left = Math.round((orderEta(o, shop).due - now) / 60000)
   const pct = STATUS_PCT[o.status] || 10
   return (
-    <button className="gm-live" onClick={() => openTrack(o.id)}>
+    <button className="gm-live top" onClick={() => openTrack(o.id)}>
       <div className="row">
         <span className="gm-live-title"><i className="pulse-dot" />{t.live} · #{o.code}</span>
         <b className="gm-live-eta">{left > 0 ? `${left} ${t.mins}` : 'Arriving'}</b>
