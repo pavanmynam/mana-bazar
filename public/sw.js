@@ -17,3 +17,26 @@ self.addEventListener('fetch', (e) => {
     return res
   }))
 })
+
+// Rider order alerts (Web Push): shows a notification even when Mee Bazar is
+// minimized or the phone is locked. Tapping it opens the rider app.
+self.addEventListener('push', (e) => {
+  let d = {}
+  try { d = e.data ? e.data.json() : {} } catch { d = { body: e.data && e.data.text() } }
+  e.waitUntil(self.registration.showNotification(d.title || '🛵 New delivery order', {
+    body: d.body || 'Open Mee Bazar to accept',
+    tag: d.tag || 'mb-order', renotify: true, requireInteraction: true,
+    vibrate: [500, 200, 500, 200, 500, 200, 500],
+    icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
+    data: { url: d.url || '/delivery' },
+  }))
+})
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close()
+  const url = new URL((e.notification.data && e.notification.data.url) || '/delivery', self.location.origin).href
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    const open = list.find((c) => c.url.startsWith(url))
+    if (open) return open.focus()
+    return self.clients.openWindow(url)
+  }))
+})

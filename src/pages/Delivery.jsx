@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   useStore, reloadData, setRiderOnline, sendRiderLocation, acceptDelivery, setOrderStatus, deliverWithPin,
-  money, timeAgo, distanceKm, STATUS_LABEL, upiPayLink, upiQrImage,
+  money, timeAgo, distanceKm, STATUS_LABEL, upiPayLink, upiQrImage, enableRiderPush, riderPushState,
 } from '../store'
 import { BottomNav, StatusBadge, Stat } from './ui'
 import { ChangePassword, DeleteMyAccount, FxSettings, HelpChat } from './Customer'
@@ -89,6 +89,9 @@ export default function Delivery({ user }) {
     }
   }, [freeRider, available, popupId, db.shops])
   const popupOrder = popupId ? available.find((o) => o.id === popupId) : null
+  const [push, setPush] = useState(riderPushState())
+  // Already allowed: make sure this phone is registered (new phone, cleared data…).
+  useEffect(() => { if (online && riderPushState() === 'granted') enableRiderPush().then(setPush) }, [online])
   const [soundOn, setSoundOn] = useState(audioUnlocked())
   useEffect(() => onAudioUnlock(() => setSoundOn(true)), [])
   useEffect(() => {
@@ -120,7 +123,7 @@ export default function Delivery({ user }) {
           <button className={'btn ' + (online ? 'ghost' : 'primary')} onClick={() => {
             if (!online) {
               unlockAudio() // this tap lets the order ring play later
-              try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission() } catch { /* not supported */ }
+              enableRiderPush().then(setPush) // order alerts even when the app is minimized
             }
             if (!online && navigator.geolocation) {
               navigator.geolocation.getCurrentPosition(
@@ -130,6 +133,7 @@ export default function Delivery({ user }) {
           }}>{online ? 'Go offline' : 'Go online'}</button>
         </div>
 
+        {online && push !== 'on' && <PushAsk push={push} setPush={setPush} />}
         {online && !soundOn && (
           <button className="warn sound-ask" onClick={() => unlockAudio()}>
             🔕 <b>Order sound is off.</b> Tap here once to turn on the order ring.
@@ -229,6 +233,25 @@ export default function Delivery({ user }) {
         ]} />
       )}
     </>
+  )
+}
+
+const isIos = /iPhone|iPad|iPod/i.test(navigator.userAgent)
+const installed = window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true
+// Asks the rider to allow notifications so orders reach them when Mee Bazar is closed.
+function PushAsk({ push, setPush }) {
+  const [busy, setBusy] = useState(false)
+  if (isIos && !installed) {
+    return <div className="warn">📲 <b>Get order alerts when the app is closed:</b> in Safari tap <b>Share ⬆️ → Add to Home Screen</b>, then open Mee Bazar from the home screen icon and allow notifications.</div>
+  }
+  if (push === 'unsupported') return <div className="warn">📲 This browser can't show order alerts when closed. Please use <b>Google Chrome</b> and keep Mee Bazar open.</div>
+  if (push === 'denied') {
+    return <div className="warn">🔕 <b>Notifications are blocked.</b> Tap the 🔒 lock next to the website address → <b>Permissions / Site settings</b> → <b>Notifications → Allow</b>, then reload. Without this, orders only ring while Mee Bazar is open.</div>
+  }
+  return (
+    <button className="warn sound-ask" disabled={busy} onClick={async () => { setBusy(true); setPush(await enableRiderPush()); setBusy(false) }}>
+      📲 <b>{push === 'error' ? 'Could not turn on alerts — tap to try again.' : 'Turn on order alerts'}</b> {busy ? 'Please wait…' : 'Get new orders even when Mee Bazar is minimized or the phone is locked. Tap and choose Allow.'}
+    </button>
   )
 }
 

@@ -9,6 +9,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { currentUser, db, json, preflight } from './_lib/server.js'
 import { TOOL_BY_NAME, TOOL_DEFS } from './_lib/agent-tools.js'
 import { scanItems } from './_lib/scan-items.js'
+import { pushTask } from './_lib/push.js'
 
 const MODEL = process.env.AGENT_MODEL || 'claude-opus-5-5'
 const MAX_STEPS = 8
@@ -47,7 +48,9 @@ const toolUses = (msg) => (Array.isArray(msg?.content) ? msg.content.filter((b) 
 
 export async function POST(request) {
   // Shop owner AI shelf scan shares this function (Vercel free plan: max 12 functions).
-  if (new URL(request.url).searchParams.get('task') === 'scan-items') return scanItems(request)
+  const task = new URL(request.url).searchParams.get('task')
+  if (task === 'scan-items') return scanItems(request)
+  if (task?.startsWith('push-')) return pushTask(task, request) // rider order alerts
   if (!process.env.ANTHROPIC_API_KEY) return json({ error: 'Agent is not set up yet (ANTHROPIC_API_KEY missing in Vercel).' }, 503)
   if (!(await requireAdmin(request))) return json({ error: 'Admin login required' }, 401)
 
