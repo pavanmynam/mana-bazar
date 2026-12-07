@@ -769,7 +769,7 @@ export async function saveProduct(p) {
   if ('type' in p) row.product_type = (p.type || '').trim() || null
   if ('offer' in p) row.offer_text = (p.offer || '').trim() || null
   if ('stockQty' in p) row.stock_qty = p.stockQty === '' || p.stockQty == null ? null : Math.max(0, parseInt(p.stockQty, 10) || 0)
-  if ('images' in p) { row.images = (p.images || []).slice(0, 5); row.image_url = row.images[0] || null }
+  if ('images' in p) { row.images = (p.images || []).slice(0, 3); row.image_url = row.images[0] || null }
   let error, id = p.id
   if (p.id) {
     row.updated_at = new Date().toISOString()

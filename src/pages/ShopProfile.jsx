@@ -47,7 +47,7 @@ export function PhotoPicker({ url, onChange, label = 'Add photo', big }) {
 }
 
 // Up to `max` photos; first one is the cover.
-export function MultiPhotoPicker({ images, onChange, max = 5 }) {
+export function MultiPhotoPicker({ images, onChange, max = 3 }) {
   const [busy, setBusy] = useState(false)
   async function add(e) {
     const files = [...(e.target.files || [])].slice(0, max - images.length)

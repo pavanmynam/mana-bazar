@@ -288,8 +288,8 @@ function Products({ db, shop }) {
             </label>
           </div>
           <label>Description<textarea rows={3} maxLength={1000} value={edit.description || ''} onChange={(e) => setEdit({ ...edit, description: e.target.value })} placeholder="Brand, quality, ingredients, how to use, pack details…" /></label>
-          <b>Photos <small className="muted">(up to 5 — tap a photo to make it the cover)</small></b>
-          <MultiPhotoPicker images={edit.images || []} onChange={(images) => setEdit((e2) => ({ ...e2, images }))} />
+          <b>Photos <small className="muted">(up to 3 — tap a photo to make it the cover)</small></b>
+          <MultiPhotoPicker max={3} images={edit.images || []} onChange={(images) => setEdit((e2) => ({ ...e2, images }))} />
           {Number(edit.cost) > 0 && Number(edit.price) > 0 && (
             <small className="muted">Your margin: {money(Number(edit.price) - Number(edit.cost))} per unit ({Math.round(((Number(edit.price) - Number(edit.cost)) / Number(edit.price)) * 100)}%)</small>
           )}
