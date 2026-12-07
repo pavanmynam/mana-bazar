@@ -1,7 +1,7 @@
 // POST /api/agent?task=scan-items — shop owner shows their shelves on video, AI lists the products.
 // Body: { frames: [base64 JPEG, ...] }   (the browser cuts the video into still photos,
 //        so the upload stays small; Vercel allows at most ~4.5 MB per request)
-// Returns: { items: [{ name, unit, mrp, emoji, type }] }
+// Returns: { items: [{ name, unit, mrp, emoji, type, description, offer, barcode, count, frame, box }] }
 //
 // Uses Google Gemini when GEMINI_API_KEY is set in Vercel (cheaper), otherwise
 // Claude when ANTHROPIC_API_KEY is set. Keys live only in Vercel → Settings →
@@ -12,7 +12,7 @@ import { currentUser, db, json } from './server.js'
 const MAX_FRAMES = 14
 const MAX_FRAME_BYTES = 450_000 // base64 characters per photo
 
-const PROMPT = `These photos are frames from one video of an Indian shop's shelves (kirana, supermarket, medical, bakery, etc.).
+const PROMPT = `These photos are frames from one video of an Indian shop's shelves (kirana, supermarket, medical, bakery, etc.). Photo numbers start at 0, in the order given.
 List every DIFFERENT product you can clearly identify. The same product seen in several frames must appear only once.
 For each product give:
 - "name": brand + product name in English as printed on the pack, e.g. "Aashirvaad Whole Wheat Atta", "Parle-G Biscuits", "Dolo 650 Tablets"
@@ -20,8 +20,14 @@ For each product give:
 - "mrp": the printed MRP in rupees as a number only if you can clearly read it, else null
 - "emoji": one emoji that fits the product
 - "type": a short shelf group, e.g. "Rice & Atta", "Biscuits", "Soaps", "Medicines", "Oil & Ghee"
+- "description": one short helpful line for customers (what it is / key feature printed on the pack), max 15 words; "" if unsure
+- "offer": an offer printed on the pack, e.g. "₹10 off", "Buy 2 get 1 free", "20% extra"; "" if none
+- "barcode": the barcode number only if its digits are clearly readable, else ""
+- "count": how many packs of this exact product you can see (best estimate, at least 1)
+- "frame": the photo number where the product is seen most clearly
+- "box": where it is in that photo as [ymin, xmin, ymax, xmax], each 0-1000
 Different sizes of the same product are different products. Skip anything you cannot read with confidence. Do not guess brands.
-Answer with JSON only, in this shape: {"items":[{"name":"","unit":"","mrp":null,"emoji":"","type":""}]}`
+Answer with JSON only, in this shape: {"items":[{"name":"","unit":"","mrp":null,"emoji":"","type":"","description":"","offer":"","barcode":"","count":1,"frame":0,"box":[0,0,1000,1000]}]}`
 
 async function withGemini(frames) {
   const model = process.env.GEMINI_MODEL || 'gemini-flash-latest'
@@ -42,7 +48,7 @@ async function withClaude(frames) {
   const client = new Anthropic()
   const msg = await client.messages.create({
     model: process.env.SCAN_MODEL || 'claude-haiku-5-5',
-    max_tokens: 6000,
+    max_tokens: 12000,
     messages: [{
       role: 'user',
       content: [
@@ -54,7 +60,7 @@ async function withClaude(frames) {
   return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
 }
 
-function parseItems(text) {
+function parseItems(text, frameCount = 0) {
   const m = /\{[\s\S]*\}/.exec(text || '')
   if (!m) return []
   let raw
@@ -69,11 +75,22 @@ function parseItems(text) {
     if (seen.has(key)) continue
     seen.add(key)
     const mrp = Number(it?.mrp)
+    const box = Array.isArray(it?.box) && it.box.length === 4 && it.box.every((v) => Number.isFinite(Number(v)))
+      ? it.box.map((v) => Math.max(0, Math.min(1000, Math.round(Number(v))))) : null
+    const frame = Number.isInteger(Number(it?.frame)) ? Number(it.frame) : null
+    const count = Math.round(Number(it?.count))
+    const barcode = String(it?.barcode || '').replace(/\D/g, '')
     items.push({
       name, unit,
       mrp: Number.isFinite(mrp) && mrp > 0 && mrp < 100000 ? Math.round(mrp * 100) / 100 : null,
       emoji: String(it?.emoji || '📦').slice(0, 4),
       type: String(it?.type || '').trim().slice(0, 40),
+      description: String(it?.description || '').trim().slice(0, 200),
+      offer: String(it?.offer || '').trim().slice(0, 40),
+      barcode: barcode.length >= 8 && barcode.length <= 14 ? barcode : '',
+      count: Number.isFinite(count) && count > 0 ? Math.min(count, 999) : null,
+      frame: frame != null && frame >= 0 && frame < frameCount ? frame : null,
+      box: box && box[2] > box[0] && box[3] > box[1] ? box : null,
     })
   }
   return items.slice(0, 300)
@@ -98,7 +115,7 @@ export async function scanItems(request) {
 
   try {
     const text = hasGemini ? await withGemini(frames) : await withClaude(frames)
-    return json({ items: parseItems(text) })
+    return json({ items: parseItems(text, frames.length) })
   } catch (e) {
     console.error('[scan-items]', e)
     return json({ error: 'AI could not read the video right now. Please try again in a minute.' }, 502)

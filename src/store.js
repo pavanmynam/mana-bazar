@@ -792,14 +792,30 @@ export async function saveProduct(p) {
 }
 
 // Many products at once (AI video scan): one insert, one refresh.
+// Each item: { name, price, mrp, unit, emoji, type, description, offer, barcode, stockQty, images, cost }
 export async function saveProductsBulk(shopId, list) {
   const rows = list.map((p) => ({
     shop_id: shopId, name: p.name, price: p.price, mrp: p.mrp || p.price, unit: p.unit || '1 pc',
     emoji: p.emoji || '📦', product_type: (p.type || '').trim() || null, in_stock: true,
+    description: (p.description || '').trim() || null, offer_text: (p.offer || '').trim() || null,
+    barcode: (p.barcode || '').trim() || null,
+    stock_qty: p.stockQty === '' || p.stockQty == null ? null : Math.max(0, parseInt(p.stockQty, 10) || 0),
+    images: (p.images || []).slice(0, 3), image_url: (p.images || [])[0] || null,
   }))
   let error = null
+  const ids = []
   for (let i = 0; i < rows.length && !error; i += 200) {
-    ;({ error } = await supabase.from('products').insert(rows.slice(i, i + 200)))
+    let data
+    ;({ data, error } = await supabase.from('products').insert(rows.slice(i, i + 200)).select('id'))
+    ids.push(...(data || []).map((r) => r.id))
+  }
+  if (!error) {
+    const costs = ids.map((id, i) => ({ id, cost: Number(list[i]?.cost) })).filter((c) => c.cost > 0)
+      .map((c) => ({ product_id: c.id, cost_price: c.cost, updated_at: new Date().toISOString() }))
+    if (costs.length) {
+      const r = await supabase.from('product_costs').upsert(costs)
+      if (r.error) console.error(r.error)
+    }
   }
   report(error)
   await refresh()
