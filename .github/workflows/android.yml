@@ -44,7 +44,11 @@ jobs:
         run: npm run build
 
       - name: Create Android project
-        run: npx cap add android
+        run: |
+          npx cap add android
+          # Play Console's automatic protection needs Android 7.0 (API 24) or newer
+          sed -i -E 's/minSdkVersion = [0-9]+/minSdkVersion = 24/' android/variables.gradle
+          grep -q "minSdkVersion = 24" android/variables.gradle
 
       - name: Permissions (camera for scanner, location for nearby shops) and version
         run: |
