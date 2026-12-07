@@ -1112,6 +1112,7 @@ export async function placeOrder({ address, payment, note, promoCode, lat, lng }
     p_promo_code: promoCode || null,
   })
   if (error) return { error: fail(error) }
+  pushApi('push-shop', { orderId: data.id }).catch(() => {}) // alert the shop owner's phone
   session = { ...session, cart: null }
   emit()
   await refresh()
@@ -1157,7 +1158,7 @@ const b64ToBytes = (b64) => {
   const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'))
   return Uint8Array.from(s, (c) => c.charCodeAt(0))
 }
-// Rider: allow notifications and register this phone for order alerts.
+// Rider or shop owner: allow notifications and register this phone for order alerts.
 // Returns 'on' | 'denied' | 'unsupported' | 'error'.
 export async function enableRiderPush() {
   try {

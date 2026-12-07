@@ -1,12 +1,14 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
 import {
-  useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL,
+  useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL, enableRiderPush, riderPushState,
   shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Scanner, { lookupBarcode } from './Scanner'
 import VideoItems from './VideoItems'
+import { PushAsk, SoundAsk } from './alerts'
+import { startRing, stopRing } from '../fx'
 import { LegalLinks } from './Legal'
 import { DeleteMyAccount, ChangePassword, FxSettings } from './Customer'
 import { ShopProfileEditor, MultiPhotoPicker } from './ShopProfile'
@@ -48,6 +50,18 @@ export default function Owner({ user }) {
     if (shop?.status === 'approved' && newCount > prevNewCount.current) playNewOrderBeep()
     prevNewCount.current = newCount
   }, [newCount, shop?.status])
+  // Swiggy-partner style: a new order keeps ringing until the owner taps "View order".
+  const [seenNew, setSeenNew] = useState(() => new Set())
+  const unseen = shop?.status === 'approved' ? orders.filter((o) => o.status === 'placed' && !seenNew.has(o.id)) : []
+  const ringing = unseen.length > 0
+  useEffect(() => {
+    if (ringing) startRing(); else stopRing()
+    return () => stopRing()
+  }, [ringing])
+  const viewNew = () => { stopRing(); setSeenNew((s) => new Set([...s, ...unseen.map((o) => o.id)])); setTab('orders') }
+  // Order alerts on this phone even when Mee Bazar is minimized.
+  const [push, setPush] = useState(riderPushState())
+  useEffect(() => { if (shop?.status === 'approved' && riderPushState() === 'granted') enableRiderPush().then(setPush) }, [shop?.status])
 
   if (!shop) return <main className="page"><div className="empty">Shop not found</div></main>
 
@@ -70,6 +84,15 @@ export default function Owner({ user }) {
   return (
     <>
       <main className="page">
+        {ringing && (
+          <button className="new-order-alert" onClick={viewNew}>
+            <span className="order-popup-ring">🔔</span>
+            <span><b>New order{unseen.length > 1 ? `s (${unseen.length})` : ` #${unseen[0].code}`}!</b>
+              <small>{unseen[0].items.reduce((n, i) => n + i.qty, 0)} items · {money(unseen[0].total)} · tap to view &amp; accept</small></span>
+          </button>
+        )}
+        {push !== 'on' && <PushAsk push={push} setPush={setPush} />}
+        <SoundAsk />
         <div className="owner-head">
           <div>
             <h2>{shop.icon} {shop.name}</h2>
