@@ -1134,8 +1134,51 @@ export async function setOrderStatus(id, status) {
   const { error } = await supabase.from('orders').update({ status }).eq('id', id)
   report(error)
   if (!error && status === 'delivered') settlePayout(id) // don't wait; the daily job retries
+  if (!error && ['accepted', 'packed'].includes(status)) notifyRiders(id) // push alert to nearby online riders
   await refresh()
 }
+
+// ---------- Rider push alerts (Web Push) ----------
+async function pushApi(task, body) {
+  const { data } = await supabase.auth.getSession()
+  const r = await fetch(`${apiBase()}/api/agent?task=${task}`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${data.session?.access_token || ''}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body || {}),
+  })
+  const out = await r.json().catch(() => ({}))
+  if (!r.ok) throw new Error(out.error || 'push failed')
+  return out
+}
+// Shop accepted/packed an order: the server alerts online riders once (it checks the order itself).
+function notifyRiders(orderId) { pushApi('push-order', { orderId }).catch(() => {}) }
+
+const b64ToBytes = (b64) => {
+  const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'))
+  return Uint8Array.from(s, (c) => c.charCodeAt(0))
+}
+// Rider: allow notifications and register this phone for order alerts.
+// Returns 'on' | 'denied' | 'unsupported' | 'error'.
+export async function enableRiderPush() {
+  try {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return 'unsupported'
+    const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
+    if (perm !== 'granted') return 'denied'
+    const reg = (await navigator.serviceWorker.getRegistration()) || (await navigator.serviceWorker.register('/sw.js'))
+    await navigator.serviceWorker.ready
+    let sub = await reg.pushManager.getSubscription()
+    if (!sub) {
+      const { publicKey } = await pushApi('push-key')
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(publicKey) })
+    }
+    await pushApi('push-subscribe', { subscription: sub.toJSON() })
+    return 'on'
+  } catch (e) {
+    console.error(e)
+    return 'error'
+  }
+}
+export const riderPushState = () => (!('Notification' in window) || !('PushManager' in window) ? 'unsupported' : Notification.permission)
 
 // ---------- Razorpay Route payouts ----------
 // Asks the server to send the shop's and rider's shares of a delivered online order.

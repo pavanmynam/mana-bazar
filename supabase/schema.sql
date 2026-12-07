@@ -1603,3 +1603,28 @@ revoke execute on function public.partner_review_shop(uuid, text, text), public.
   from public, anon;
 grant execute on function public.partner_review_shop(uuid, text, text), public.admin_set_area_partner(uuid, boolean, int)
   to authenticated;
+
+-- ---------------------------------------------------------------------
+-- RIDER PUSH NOTIFICATIONS (new order alerts while the app is minimized)
+-- Server-only tables: row security on, no policies (Vercel service role only).
+-- ---------------------------------------------------------------------
+create table if not exists public.push_subscriptions (
+  endpoint   text primary key,
+  user_id    uuid not null references public.profiles(id) on delete cascade,
+  p256dh     text not null,
+  auth       text not null,
+  created_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_user_idx on public.push_subscriptions(user_id);
+alter table public.push_subscriptions enable row level security;
+
+create table if not exists public.push_config (
+  id          int primary key default 1 check (id = 1),
+  public_key  text not null,
+  private_key text not null,
+  created_at  timestamptz not null default now()
+);
+alter table public.push_config enable row level security;
+
+-- When riders were last alerted about this order (so it is sent only once).
+alter table public.orders add column if not exists rider_push_at timestamptz;
