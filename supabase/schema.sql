@@ -1628,3 +1628,6 @@ alter table public.push_config enable row level security;
 
 -- When riders were last alerted about this order (so it is sent only once).
 alter table public.orders add column if not exists rider_push_at timestamptz;
+-- New Supabase projects don't expose new tables to API roles automatically: server only.
+grant select, insert, update, delete on public.push_subscriptions to service_role;
+grant select, insert, update, delete on public.push_config to service_role;
