@@ -7,6 +7,7 @@ import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from '
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Scanner, { lookupBarcode } from './Scanner'
 import VideoItems from './VideoItems'
+import MasterPicker from './MasterPicker'
 import { PushAsk, SoundAsk } from './alerts'
 import { startRing, stopRing } from '../fx'
 import { LegalLinks } from './Legal'
@@ -207,6 +208,7 @@ function Products({ db, shop }) {
   const [scan, setScan] = useState(null) // null | 'find' (open/add product) | 'field' (fill barcode in form)
   const [hint, setHint] = useState('')
   const [video, setVideo] = useState(false)
+  const [master, setMaster] = useState(false)
 
   async function onScan(code) {
     const mode = scan
@@ -250,13 +252,22 @@ function Products({ db, shop }) {
       <div className="row">
         <h3 className="section-title">{products.length} Products</h3>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn sm" onClick={() => { setVideo(true); setEdit(null) }}>📹 Video</button>
+          <button className="btn sm" onClick={() => { setMaster(true); setVideo(false); setEdit(null) }}>📚 Catalog</button>
+          <button className="btn sm" onClick={() => { setVideo(true); setMaster(false); setEdit(null) }}>📹 Video</button>
           <button className="btn sm" onClick={() => setScan('find')}>📷 Scan</button>
-          <button className="btn primary sm" onClick={() => { setEdit({ ...empty }); setHint('') }}>+ Add Product</button>
+          <button className="btn primary sm" onClick={() => { setEdit({ ...empty }); setHint(''); setMaster(false) }}>+ Add Product</button>
         </div>
       </div>
       {video && <VideoItems shop={shop} existing={products} onClose={() => setVideo(false)} />}
-      {!video && products.length === 0 && !edit && (
+      {master && <MasterPicker shop={shop} existing={products} onClose={() => setMaster(false)} />}
+      {!video && !master && products.length === 0 && !edit && (
+        <button className="card center" onClick={() => setMaster(true)}>
+          <div className="logo-big">📚</div>
+          <b>Pick items from the Mee Bazar catalog</b>
+          <small className="muted">Common items for your shop type with names and photos — tick what you sell, check prices, done.</small>
+        </button>
+      )}
+      {!video && !master && products.length === 0 && !edit && (
         <button className="card center" onClick={() => setVideo(true)}>
           <div className="logo-big">📹</div>
           <b>Add all your items in 2 minutes</b>

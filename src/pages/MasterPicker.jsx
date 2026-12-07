@@ -1,0 +1,146 @@
+import { useEffect, useMemo, useState } from 'react'
+import { CATEGORIES, fetchMaster, saveProductsBulk, uploadPhoto, offerMasterPhoto } from '../store'
+
+// Shop owner: "Add from Mee Bazar catalog". Shows the master list of common
+// items for the shop's category (milk, groceries, footwear, bakery…) with
+// names, sizes and photos already filled. The owner ticks what they sell,
+// checks the price (pre-filled with the usual MRP) and saves them all at once.
+// Items without a photo get a 📷 button — that photo also fills the master
+// list for every other shop.
+const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+
+export default function MasterPicker({ shop, existing, onClose }) {
+  const [cat, setCat] = useState(shop.category)
+  const [items, setItems] = useState(null) // null = loading
+  const [type, setType] = useState('')
+  const [q, setQ] = useState('')
+  const [err, setErr] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const have = useMemo(() => new Set(existing.map((p) => norm(p.name) + '|' + norm(p.unit))), [existing])
+
+  useEffect(() => {
+    let live = true
+    setItems(null); setType(''); setErr('')
+    fetchMaster(cat).then((list) => {
+      if (!live) return
+      setItems(list.filter((m) => m.active).map((m) => ({
+        ...m, on: false, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: have.has(norm(m.name) + '|' + norm(m.unit)), busy: false,
+      })))
+    })
+    return () => { live = false }
+  }, [cat, have])
+
+  const types = useMemo(() => [...new Set((items || []).map((x) => x.type).filter(Boolean))], [items])
+  const fq = norm(q)
+  const shown = (items || []).filter((x) => (!type || x.type === type) && (!fq || norm(x.name).includes(fq)))
+  const set = (id, patch) => setItems((list) => list.map((x) => (x.id === id ? { ...x, ...patch } : x)))
+  const chosen = (items || []).filter((x) => x.on)
+  const allShownOn = shown.filter((x) => !x.dup).length > 0 && shown.filter((x) => !x.dup).every((x) => x.on)
+
+  function tickAll() {
+    const ids = new Set(shown.filter((x) => !x.dup).map((x) => x.id))
+    setItems((list) => list.map((x) => (ids.has(x.id) ? { ...x, on: !allShownOn } : x)))
+  }
+
+  async function addPhoto(x, e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    set(x.id, { busy: true })
+    const r = await uploadPhoto(file)
+    if (r.error) { set(x.id, { busy: false }); return alert(r.error) }
+    set(x.id, { image: r.url, busy: false })
+    offerMasterPhoto(x.id, r.url)
+  }
+
+  async function saveAll() {
+    if (!chosen.length) return setErr('Tick the items you sell')
+    const noPrice = chosen.filter((x) => !(Number(x.price) > 0))
+    if (noPrice.length) return setErr(`Type the price for: ${noPrice.slice(0, 3).map((x) => x.name).join(', ')}${noPrice.length > 3 ? '…' : ''}`)
+    const badMrp = chosen.find((x) => Number(x.mrpIn) > 0 && Number(x.mrpIn) < Number(x.price))
+    if (badMrp) return setErr(`${badMrp.name}: MRP cannot be less than your price`)
+    setErr(''); setSaving(true)
+    const r = await saveProductsBulk(shop.id, chosen.map((x) => {
+      const price = Number(x.price)
+      return {
+        name: x.name, unit: x.unit, emoji: x.emoji, type: x.type, barcode: x.barcode,
+        images: x.image ? [x.image] : [], price, mrp: Number(x.mrpIn) >= price ? Number(x.mrpIn) : price,
+      }
+    }))
+    setSaving(false)
+    if (r.error) return setErr(r.error)
+    alert(`✅ ${r.count} items added to your shop`)
+    onClose()
+  }
+
+  const catName = CATEGORIES.find((c) => c.id === cat)
+  return (
+    <div className="card form vscan">
+      <div className="row"><h3>📚 Mee Bazar catalog</h3><button className="btn ghost sm" onClick={onClose}>✕</button></div>
+      <small className="note">
+        Tick the items you sell. Names, sizes and photos are ready — just check the <b>price</b> (we filled the usual MRP) and save.
+      </small>
+      <label>Category
+        <select value={cat} onChange={(e) => setCat(e.target.value)}>
+          {CATEGORIES.map((c) => (
+            <option key={c.id} value={c.id}>{c.icon} {c.name}{c.id === shop.category ? ' (your shop)' : ''}</option>
+          ))}
+        </select>
+      </label>
+
+      {items === null && <div className="center"><p>Loading {catName?.name || ''} items…</p></div>}
+      {items && items.length === 0 && <div className="empty">No catalog items for this category yet. Use + Add Product or 📹 Video.</div>}
+
+      {items && items.length > 0 && (
+        <>
+          {types.length > 1 && (
+            <div className="chips scroll">
+              <button type="button" className={'chip' + (!type ? ' active' : '')} onClick={() => setType('')}>All</button>
+              {types.map((t) => <button type="button" key={t} className={'chip' + (type === t ? ' active' : '')} onClick={() => setType(t)}>{t}</button>)}
+            </div>
+          )}
+          <div className="search"><span>🔍</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items" />{q && <button onClick={() => setQ('')}>✕</button>}</div>
+          <div className="row">
+            <small className="muted">{shown.length} items · {chosen.length} ticked</small>
+            <button type="button" className="btn sm" onClick={tickAll}>{allShownOn ? 'Untick all' : '☑️ Tick all'}</button>
+          </div>
+
+          {shown.map((x) => (
+            <div key={x.id} className={'vscan-item' + (x.on ? '' : ' off')}>
+              <div className="vscan-head">
+                <input type="checkbox" checked={x.on} disabled={x.dup} onChange={(e) => set(x.id, { on: e.target.checked })} aria-label={`Add ${x.name}`} />
+                {x.image
+                  ? <img src={x.image} alt="" className="vscan-thumb" loading="lazy" />
+                  : (
+                    <label className="vscan-thumb emoji" title="Add photo" style={{ cursor: 'pointer' }}>
+                      {x.busy ? '⏳' : x.emoji}
+                      <input type="file" accept="image/*" onChange={(e) => addPhoto(x, e)} hidden />
+                    </label>
+                  )}
+                <div style={{ flex: 1, minWidth: 0 }} onClick={() => !x.dup && set(x.id, { on: !x.on })}>
+                  <b>{x.name}</b>
+                  <div><small className="muted">{x.unit}{x.type ? ` · ${x.type}` : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
+                </div>
+              </div>
+              {x.dup
+                ? <small className="muted">✔ Already in your shop</small>
+                : x.on && (
+                  <div className="vscan-grid two">
+                    <label className="need">Your price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.id, { price: e.target.value })} /></label>
+                    <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrpIn} onChange={(e) => set(x.id, { mrpIn: e.target.value })} /></label>
+                  </div>
+                )}
+            </div>
+          ))}
+
+          {err && <small className="error-text">{err}</small>}
+          <div className="actions">
+            <button className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
+            <button className="btn primary" disabled={saving || !chosen.length} onClick={saveAll}>{saving ? 'Saving…' : `✅ Add ${chosen.length} items`}</button>
+          </div>
+        </>
+      )}
+    </div>
+  )
+}

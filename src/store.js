@@ -822,6 +822,45 @@ export async function saveProductsBulk(shopId, list) {
   return error ? { error: fail(error) } : { ok: true, count: rows.length }
 }
 
+// ---------- master catalog (Mee Bazar's list of common items per category) ----------
+const masterRow = (r) => ({ id: r.id, category: r.category_id, type: r.type || '', name: r.name, unit: r.unit,
+  mrp: r.mrp == null ? null : Number(r.mrp), emoji: r.emoji || '📦', image: r.image_url || null, barcode: r.barcode || '',
+  sort: r.sort, active: r.active })
+// All master items of one category (or every category when categoryId is empty).
+export async function fetchMaster(categoryId) {
+  const out = []
+  for (let start = 0; ; start += 1000) {
+    let q = supabase.from('master_products').select('*').order('type').order('sort').order('name').range(start, start + 999)
+    if (categoryId) q = q.eq('category_id', categoryId)
+    const { data, error } = await q
+    if (error) { console.error(error); return out }
+    out.push(...data.map(masterRow))
+    if (data.length < 1000) return out
+  }
+}
+// Admin: add / edit one master item. Returns { ok } or { error }.
+export async function saveMaster(m) {
+  const row = { category_id: m.category, type: (m.type || '').trim(), name: (m.name || '').trim(), unit: (m.unit || '').trim() || '1 pc',
+    mrp: m.mrp === '' || m.mrp == null ? null : Number(m.mrp), emoji: m.emoji || '📦', image_url: m.image || null,
+    barcode: (m.barcode || '').trim() || null, active: m.active !== false }
+  if (!row.name) return { error: 'Name is required' }
+  const { error } = m.id
+    ? await supabase.from('master_products').update(row).eq('id', m.id)
+    : await supabase.from('master_products').insert(row)
+  if (error) return { error: error.code === '23505' ? 'This item with the same size is already in the list' : fail(error) }
+  return { ok: true }
+}
+export async function deleteMaster(id) {
+  const { error } = await supabase.from('master_products').delete().eq('id', id)
+  return error ? { error: fail(error) } : { ok: true }
+}
+// Shop owner's photo fills a master item that has no photo yet (first one wins).
+export async function offerMasterPhoto(masterId, url) {
+  if (!masterId || !url) return
+  const { error } = await supabase.rpc('master_offer_photo', { p_master: masterId, p_url: url })
+  if (error) console.warn(error)
+}
+
 // Send still photos from the owner's shelf video to the AI; returns { items } or { error }.
 export async function scanShelfFrames(frames) {
   try {
