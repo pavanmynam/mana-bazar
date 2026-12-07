@@ -2323,11 +2323,21 @@ drop policy if exists shops_sales_read on public.shops;
 create policy shops_sales_read on public.shops for select using (onboarded_by = auth.uid());
 drop policy if exists shops_sales_update on public.shops;
 create policy shops_sales_update on public.shops for update using (public.sales_can_edit(id));
+-- Products policies are only for logged-in users, and the shop lookup runs as
+-- security definer: customers can't read shops.onboarded_by, and anon can't run
+-- sales_can_edit, so a plain subquery here broke product loading for everyone.
+create or replace function public.shop_onboarded_by_me(p_shop uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null
+     and exists (select 1 from public.shops s where s.id = p_shop and s.onboarded_by = auth.uid())
+$$;
+revoke all on function public.shop_onboarded_by_me(uuid) from public, anon;
+grant execute on function public.shop_onboarded_by_me(uuid) to authenticated;
 drop policy if exists products_sales_read on public.products;
-create policy products_sales_read on public.products for select
-  using (exists (select 1 from public.shops s where s.id = products.shop_id and s.onboarded_by = auth.uid()));
+create policy products_sales_read on public.products for select to authenticated
+  using (public.shop_onboarded_by_me(shop_id));
 drop policy if exists products_sales_write on public.products;
-create policy products_sales_write on public.products for all
+create policy products_sales_write on public.products for all to authenticated
   using (public.sales_can_edit(shop_id)) with check (public.sales_can_edit(shop_id));
 
 -- Admin: turn a customer account into a salesman (or back).
