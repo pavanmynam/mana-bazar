@@ -6,7 +6,7 @@ import {
 import { BottomNav, StatusBadge, Stat } from './ui'
 import { ChangePassword, DeleteMyAccount, FxSettings, HelpChat } from './Customer'
 import { LegalLinks } from './Legal'
-import { sfx, startRing, stopRing, unlockAudio } from '../fx'
+import { sfx, startRing, stopRing, unlockAudio, audioUnlocked, onAudioUnlock, testRing } from '../fx'
 
 // Rider app (Mee Bazar Delivery): go online → see packed orders nearby →
 // accept → pick up at shop → deliver (customer's 4-digit PIN) → for COD,
@@ -89,6 +89,8 @@ export default function Delivery({ user }) {
     }
   }, [freeRider, available, popupId, db.shops])
   const popupOrder = popupId ? available.find((o) => o.id === popupId) : null
+  const [soundOn, setSoundOn] = useState(audioUnlocked())
+  useEffect(() => onAudioUnlock(() => setSoundOn(true)), [])
   useEffect(() => {
     if (popupOrder) startRing(); else stopRing()
     return () => stopRing()
@@ -128,6 +130,17 @@ export default function Delivery({ user }) {
           }}>{online ? 'Go offline' : 'Go online'}</button>
         </div>
 
+        {online && !soundOn && (
+          <button className="warn sound-ask" onClick={() => unlockAudio()}>
+            🔕 <b>Order sound is off.</b> Tap here once to turn on the order ring.
+          </button>
+        )}
+        {online && soundOn && (
+          <div className="row sound-ok">
+            <small className="muted">🔔 Order ring is on · keep phone volume up</small>
+            <button className="btn ghost sm" onClick={() => testRing()}>Test sound</button>
+          </div>
+        )}
         {active.map((o) => <ActiveDelivery key={o.id} o={o} db={db} pos={pos} />)}
 
         {online && active.length === 0 && (

@@ -643,3 +643,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .vscan-frames { display: flex; gap: 4px; overflow-x: auto; }
 .vscan-frames img { height: 56px; border-radius: 6px; }
 @media (prefers-reduced-motion: reduce) { .order-popup-ring { animation: none; } }
+
+.sound-ask { display: block; width: 100%; text-align: left; margin-bottom: 12px; cursor: pointer; }
+.sound-ok { margin: -4px 0 12px; align-items: center; }
