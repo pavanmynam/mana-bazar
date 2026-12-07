@@ -6,7 +6,7 @@ import {
 import { BottomNav, StatusBadge, Stat } from './ui'
 import { ChangePassword, DeleteMyAccount, FxSettings, HelpChat } from './Customer'
 import { LegalLinks } from './Legal'
-import { sfx } from '../fx'
+import { sfx, startRing, stopRing, unlockAudio } from '../fx'
 
 // Rider app (Mee Bazar Delivery): go online → see packed orders nearby →
 // accept → pick up at shop → deliver (customer's 4-digit PIN) → for COD,
@@ -64,11 +64,35 @@ export default function Delivery({ user }) {
   // screen), so the rider app refreshes the order list itself while online.
   useEffect(() => {
     if (!online) return
-    const t = setInterval(() => reloadData(), 20000)
+    const t = setInterval(() => reloadData(), 12000)
     return () => clearInterval(t)
   }, [online])
-  const prevCount = useRef(available.length)
-  useEffect(() => { if (online && available.length > prevCount.current) sfx.success(); prevCount.current = available.length }, [available.length, online])
+  // Rapido-style alert: every order a rider has not seen yet pops up full
+  // screen with a ring, one at a time. Orders already waiting when the rider
+  // goes online pop up too. "Skip" only hides it from the popup (still listed).
+  const seen = useRef(new Set())
+  const [popupId, setPopupId] = useState(null)
+  const freeRider = online && active.length === 0
+  useEffect(() => {
+    if (!freeRider) { setPopupId(null); return }
+    if (popupId && available.some((o) => o.id === popupId)) return
+    const next = available.find((o) => !seen.current.has(o.id))
+    setPopupId(next ? next.id : null)
+    if (next) {
+      seen.current.add(next.id)
+      if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+        const s = db.shops.find((x) => x.id === next.shopId)
+        navigator.serviceWorker?.ready.then((r) => r.showNotification('🛵 New delivery order', {
+          body: `${s?.name || 'Shop'} · ${next.items.reduce((n, i) => n + i.qty, 0)} items`, tag: 'mb-new-order', renotify: true, requireInteraction: true,
+        })).catch(() => {})
+      }
+    }
+  }, [freeRider, available, popupId, db.shops])
+  const popupOrder = popupId ? available.find((o) => o.id === popupId) : null
+  useEffect(() => {
+    if (popupOrder) startRing(); else stopRing()
+    return () => stopRing()
+  }, [popupOrder])
 
   let body
   if (!me) {
@@ -92,6 +116,10 @@ export default function Delivery({ user }) {
             <small>{online ? (err || (pos ? 'Sharing live location with customers · keep Mee Bazar open while delivering' : 'Getting GPS…')) : 'Go online to receive delivery orders'}</small>
           </div>
           <button className={'btn ' + (online ? 'ghost' : 'primary')} onClick={() => {
+            if (!online) {
+              unlockAudio() // this tap lets the order ring play later
+              try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission() } catch { /* not supported */ }
+            }
             if (!online && navigator.geolocation) {
               navigator.geolocation.getCurrentPosition(
                 (p) => setRiderOnline(true, { lat: p.coords.latitude, lng: p.coords.longitude }),
@@ -180,6 +208,7 @@ export default function Delivery({ user }) {
 
   return (
     <>
+      {popupOrder && <NewOrderPopup o={popupOrder} db={db} pos={pos} onClose={() => setPopupId(null)} />}
       <main className="page">{body}</main>
       {me?.approved && (
         <BottomNav tab={tab} setTab={setTab} items={[
@@ -187,6 +216,57 @@ export default function Delivery({ user }) {
         ]} />
       )}
     </>
+  )
+}
+
+// Full-screen "new order" card with a 30-second countdown, like Rapido.
+// Accept takes the order; Skip (or time up) closes it — the order stays in
+// the list below in case the rider changes their mind.
+const POPUP_SECONDS = 30
+function NewOrderPopup({ o, db, pos, onClose }) {
+  const [left, setLeft] = useState(POPUP_SECONDS)
+  const [busy, setBusy] = useState(false)
+  const s = db.shops.find((x) => x.id === o.shopId)
+  const toShop = pos && s ? distanceKm(pos.lat, pos.lng, s.lat, s.lng) : null
+  const trip = s ? distanceKm(s.lat, s.lng, o.lat, o.lng) : null
+  const close = useRef(onClose)
+  close.current = onClose
+  useEffect(() => {
+    const t = setInterval(() => setLeft((n) => {
+      if (n <= 1) { clearInterval(t); setTimeout(() => close.current(), 0); return 0 }
+      return n - 1
+    }), 1000)
+    return () => clearInterval(t)
+  }, [o.id])
+  async function accept() {
+    stopRing()
+    setBusy(true)
+    const e = await acceptDelivery(o.id)
+    setBusy(false)
+    if (e) alert(e); else sfx.success()
+    onClose()
+  }
+  return (
+    <div className="order-popup" role="alertdialog" aria-label="New delivery order">
+      <div className="order-popup-card">
+        <div className="order-popup-ring">🔔</div>
+        <h2>New delivery order!</h2>
+        <div className="order-popup-timer"><i style={{ width: `${(left / POPUP_SECONDS) * 100}%` }} /></div>
+        <small className="muted">{left}s to accept</small>
+        <div className="order-popup-shop">
+          <b>{s?.icon} {s?.name}</b>
+          <small className="muted">{s?.address}</small>
+        </div>
+        <div className="job-meta">
+          {toShop != null && <span>🛵→🏪 {km(toShop)}</span>}
+          {trip != null && <span>🏪→🏠 {km(trip)}</span>}
+          <span>{o.items.reduce((n, i) => n + i.qty, 0)} items</span>
+          <span>{o.payment === 'COD' ? `💵 Collect ${money(o.total)}` : '✅ Prepaid'}</span>
+        </div>
+        <button className="btn primary block big" disabled={busy} onClick={accept}>{busy ? 'Accepting…' : '✅ Accept order'}</button>
+        <button className="btn ghost block" onClick={() => { stopRing(); onClose() }}>Skip</button>
+      </div>
+    </div>
   )
 }
 

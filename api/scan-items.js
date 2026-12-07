@@ -1,0 +1,107 @@
+// POST /api/scan-items — shop owner shows their shelves on video, AI lists the products.
+// Body: { frames: [base64 JPEG, ...] }   (the browser cuts the video into still photos,
+//        so the upload stays small; Vercel allows at most ~4.5 MB per request)
+// Returns: { items: [{ name, unit, mrp, emoji, type }] }
+//
+// Uses Google Gemini when GEMINI_API_KEY is set in Vercel (cheaper), otherwise
+// Claude when ANTHROPIC_API_KEY is set. Keys live only in Vercel → Settings →
+// Environment Variables, never in the app code.
+import Anthropic from '@anthropic-ai/sdk'
+import { currentUser, db, json, preflight } from './_lib/server.js'
+
+const MAX_FRAMES = 14
+const MAX_FRAME_BYTES = 450_000 // base64 characters per photo
+
+const PROMPT = `These photos are frames from one video of an Indian shop's shelves (kirana, supermarket, medical, bakery, etc.).
+List every DIFFERENT product you can clearly identify. The same product seen in several frames must appear only once.
+For each product give:
+- "name": brand + product name in English as printed on the pack, e.g. "Aashirvaad Whole Wheat Atta", "Parle-G Biscuits", "Dolo 650 Tablets"
+- "unit": pack size if visible, e.g. "5 kg", "500 ml", "250 g", "15 tablets"; "" if not visible
+- "mrp": the printed MRP in rupees as a number only if you can clearly read it, else null
+- "emoji": one emoji that fits the product
+- "type": a short shelf group, e.g. "Rice & Atta", "Biscuits", "Soaps", "Medicines", "Oil & Ghee"
+Different sizes of the same product are different products. Skip anything you cannot read with confidence. Do not guess brands.
+Answer with JSON only, in this shape: {"items":[{"name":"","unit":"","mrp":null,"emoji":"","type":""}]}`
+
+export function OPTIONS() { return preflight() }
+
+async function withGemini(frames) {
+  const model = process.env.GEMINI_MODEL || 'gemini-flash-latest'
+  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: PROMPT }, ...frames.map((data) => ({ inline_data: { mime_type: 'image/jpeg', data } }))] }],
+      generationConfig: { temperature: 0.1, responseMimeType: 'application/json' },
+    }),
+  })
+  const out = await r.json().catch(() => null)
+  if (!r.ok) throw new Error(`gemini ${r.status}: ${out?.error?.message || 'error'}`)
+  return (out?.candidates?.[0]?.content?.parts || []).map((p) => p.text || '').join('')
+}
+
+async function withClaude(frames) {
+  const client = new Anthropic()
+  const msg = await client.messages.create({
+    model: process.env.SCAN_MODEL || 'claude-haiku-5-5',
+    max_tokens: 6000,
+    messages: [{
+      role: 'user',
+      content: [
+        ...frames.map((data) => ({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data } })),
+        { type: 'text', text: PROMPT },
+      ],
+    }],
+  })
+  return msg.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
+}
+
+function parseItems(text) {
+  const m = /\{[\s\S]*\}/.exec(text || '')
+  if (!m) return []
+  let raw
+  try { raw = JSON.parse(m[0]) } catch { return [] }
+  const seen = new Set()
+  const items = []
+  for (const it of Array.isArray(raw?.items) ? raw.items : []) {
+    const name = String(it?.name || '').trim().slice(0, 120)
+    if (!name) continue
+    const unit = String(it?.unit || '').trim().slice(0, 30)
+    const key = `${name} ${unit}`.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    if (seen.has(key)) continue
+    seen.add(key)
+    const mrp = Number(it?.mrp)
+    items.push({
+      name, unit,
+      mrp: Number.isFinite(mrp) && mrp > 0 && mrp < 100000 ? Math.round(mrp * 100) / 100 : null,
+      emoji: String(it?.emoji || '📦').slice(0, 4),
+      type: String(it?.type || '').trim().slice(0, 40),
+    })
+  }
+  return items.slice(0, 300)
+}
+
+export async function POST(request) {
+  const hasGemini = !!process.env.GEMINI_API_KEY, hasClaude = !!process.env.ANTHROPIC_API_KEY
+  if (!hasGemini && !hasClaude) return json({ error: 'AI scan is not set up yet (add GEMINI_API_KEY in Vercel).' }, 503)
+
+  const user = await currentUser(request)
+  if (!user) return json({ error: 'Please log in again' }, 401)
+  const [p] = await db(`profiles?id=eq.${user.id}&select=role,active`)
+  if (!p || p.active === false || !['owner', 'admin'].includes(p.role)) return json({ error: 'Only shop owners can use this' }, 403)
+
+  const body = await request.json().catch(() => ({}))
+  const frames = (Array.isArray(body.frames) ? body.frames : [])
+    .map((f) => String(f || '').replace(/^data:image\/\w+;base64,/, ''))
+    .filter((f) => f.length > 100 && f.length <= MAX_FRAME_BYTES && /^[A-Za-z0-9+/=]+$/.test(f))
+    .slice(0, MAX_FRAMES)
+  if (!frames.length) return json({ error: 'No photos from the video. Please record again.' }, 400)
+
+  try {
+    const text = hasGemini ? await withGemini(frames) : await withClaude(frames)
+    return json({ items: parseItems(text) })
+  } catch (e) {
+    console.error('[scan-items]', e)
+    return json({ error: 'AI could not read the video right now. Please try again in a minute.' }, 502)
+  }
+}

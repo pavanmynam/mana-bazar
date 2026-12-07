@@ -6,6 +6,7 @@ import {
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Scanner, { lookupBarcode } from './Scanner'
+import VideoItems from './VideoItems'
 import { LegalLinks } from './Legal'
 import { DeleteMyAccount, ChangePassword, FxSettings } from './Customer'
 import { ShopProfileEditor, MultiPhotoPicker } from './ShopProfile'
@@ -182,6 +183,7 @@ function Products({ db, shop }) {
   const [limit, sentinel, more] = useShowMore(40, fq)
   const [scan, setScan] = useState(null) // null | 'find' (open/add product) | 'field' (fill barcode in form)
   const [hint, setHint] = useState('')
+  const [video, setVideo] = useState(false)
 
   async function onScan(code) {
     const mode = scan
@@ -225,10 +227,19 @@ function Products({ db, shop }) {
       <div className="row">
         <h3 className="section-title">{products.length} Products</h3>
         <div style={{ display: 'flex', gap: 8 }}>
+          <button className="btn sm" onClick={() => { setVideo(true); setEdit(null) }}>📹 Video</button>
           <button className="btn sm" onClick={() => setScan('find')}>📷 Scan</button>
           <button className="btn primary sm" onClick={() => { setEdit({ ...empty }); setHint('') }}>+ Add Product</button>
         </div>
       </div>
+      {video && <VideoItems shop={shop} existing={products} onClose={() => setVideo(false)} />}
+      {!video && products.length === 0 && !edit && (
+        <button className="card center" onClick={() => setVideo(true)}>
+          <div className="logo-big">📹</div>
+          <b>Add all your items in 2 minutes</b>
+          <small className="muted">Record a video of your shelves — AI lists the items, you only type prices.</small>
+        </button>
+      )}
       {edit && (
         <form className="card form" onSubmit={save}>
           <h3>{edit.id ? 'Edit Product' : 'New Product'}</h3>
