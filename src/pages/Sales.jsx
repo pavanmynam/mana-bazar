@@ -33,7 +33,7 @@ export default function Sales({ user }) {
 
   if (!me) return <main className="page"><div className="empty">Loading…</div></main>
   if (me.error) return <main className="page"><div className="error">{me.error}</div></main>
-  if (!me.staff?.active) return <main className="page"><div className="empty">Your salesman access is paused. Please contact Mee Bazar admin.</div></main>
+  if (!me.staff?.active) return <main className="page"><div className="empty">Your BDM access is paused. Please contact Mee Bazar admin.</div></main>
 
   const shop = open && mine.find((s) => s.id === open.id)
   let body
@@ -59,7 +59,7 @@ function Home({ db, mine, orders, target, openShop, newShop }) {
   const noOrder = live.filter((s) => !orders[s.id]?.today).length
   return (
     <>
-      <h2 className="page-title">🧑‍💼 Salesman</h2>
+      <h2 className="page-title">🧑‍💼 BDM</h2>
       <div className="stats">
         <Stat icon="📅" label="Today" value={todays.length} tone="green" />
         <Stat icon="🏪" label={target ? `Total (target ${target})` : 'Total shops'} value={mine.length} />

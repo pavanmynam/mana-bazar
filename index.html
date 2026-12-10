@@ -8,16 +8,16 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <script>
       // Each login is its own installable app: customer (/), shop owner (/partner),
-      // rider (/delivery) and admin (/admin) get their own name and start page.
+      // rider (/delivery), admin (/admin), area partner (/area) and BDM (/bdm, old /sales) get their own name and start page.
       (function () {
         var p = location.pathname.toLowerCase()
-        var role = /^\/(partner|shop|owner)/.test(p) ? 'partner' : /^\/(delivery|rider)/.test(p) ? 'delivery' : /^\/admin/.test(p) ? 'admin' : /^\/area/.test(p) ? 'area' : 'customer'
+        var role = /^\/(partner|shop|owner)/.test(p) ? 'partner' : /^\/(delivery|rider)/.test(p) ? 'delivery' : /^\/admin/.test(p) ? 'admin' : /^\/area/.test(p) ? 'area' : /^\/(bdm|sales)/.test(p) ? 'bdm' : 'customer'
         var link = document.createElement('link')
         link.rel = 'manifest'
         link.href = '/manifest-' + role + '.webmanifest'
         var meta = document.createElement('meta')
         meta.name = 'apple-mobile-web-app-title'
-        meta.content = { customer: 'Mee Bazar', partner: 'MB Partner', delivery: 'MB Rider', admin: 'MB Admin', area: 'MB Area' }[role]
+        meta.content = { customer: 'Mee Bazar', partner: 'MB Partner', delivery: 'MB Rider', admin: 'MB Admin', area: 'MB Area', bdm: 'MB BDM' }[role]
         document.head.append(link, meta)
       })()
     </script>

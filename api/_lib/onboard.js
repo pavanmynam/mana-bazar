@@ -25,10 +25,10 @@ export async function onboardShop(request) {
   const user = await currentUser(request)
   if (!user) return json({ error: 'Please login again' }, 401)
   const [me] = await db(`profiles?id=eq.${user.id}&select=role,active`)
-  if (!me || me.active === false || !['sales', 'admin'].includes(me.role)) return json({ error: 'Only Mee Bazar salesmen can do this' }, 403)
+  if (!me || me.active === false || !['sales', 'admin'].includes(me.role)) return json({ error: 'Only Mee Bazar BDMs can do this' }, 403)
   if (me.role === 'sales') {
     const [st] = await db(`sales_staff?id=eq.${user.id}&select=active`)
-    if (!st?.active) return json({ error: 'Your salesman access is paused. Please contact Mee Bazar admin.' }, 403)
+    if (!st?.active) return json({ error: 'Your BDM access is paused. Please contact Mee Bazar admin.' }, 403)
   }
 
   const b = await request.json().catch(() => ({}))
