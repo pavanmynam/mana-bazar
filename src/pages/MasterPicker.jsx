@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CATEGORIES, fetchMaster, saveProductsBulk, uploadPhoto, offerMasterPhoto } from '../store'
 import PriceRule, { priceFromRule } from './PriceRule'
+import { PhotoStrip } from './NameSuggest'
 
 // Shop owner: "Add from Mee Bazar catalog". Shows the master list of common
 // items for the shop's category (milk, groceries, footwear, bakery…) with
@@ -114,7 +115,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
 
           {shown.map((x) => (
             <div key={x.id} className={'vscan-item' + (x.on ? '' : ' off')}>
-              <div className="vscan-head">
+              <div className={'vscan-head' + (x.image ? '' : ' with-find')}>
                 <input type="checkbox" checked={x.on} disabled={x.dup} onChange={(e) => set(x.id, { on: e.target.checked })} aria-label={`Add ${x.name}`} />
                 {x.image
                   ? <img src={x.image} alt="" className="vscan-thumb" loading="lazy" />
@@ -128,7 +129,9 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
                   <b>{x.name}</b>
                   <div><small className="muted">{x.unit}{x.type ? ` · ${x.type}` : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
                 </div>
+                {!x.image && <button type="button" className="btn sm" onClick={() => set(x.id, { findPhoto: !x.findPhoto })} aria-label="Find photo online">🔍</button>}
               </div>
+              {!x.image && x.findPhoto && <PhotoStrip q={x.name} onPhoto={(u) => { set(x.id, { image: u, findPhoto: false }); offerMasterPhoto(x.id, u) }} />}
               {x.dup
                 ? <small className="muted">✔ Already in your shop</small>
                 : x.on && (

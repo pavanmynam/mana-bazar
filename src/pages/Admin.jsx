@@ -1,6 +1,7 @@
 import { Fragment, useState, useEffect } from 'react'
 import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, markFeesReceived, FEE_STATUS_LABEL } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
+import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Crm from './Crm'
 import AdminPartners from './AdminPartners'
@@ -78,7 +79,7 @@ const CHECKS = [
   ['phone', 'Called the owner — phone number verified'],
 ]
 
-function ShopReview({ s, owner, onClose }) {
+function ShopReview({ s, owner, items, salesman, onClose }) {
   const [note, setNote] = useState(s.kycNote || '')
   const done = (k) => (k === 'phone' ? s.phoneVerified && s.checklist.phone : !!s.checklist[k])
   const allDone = CHECKS.every(([k]) => done(k))
@@ -86,6 +87,7 @@ function ShopReview({ s, owner, onClose }) {
   const lic = licenceFor(s.category)
   const needLicence = s.category === 'medical' && !s.isSample && !String(s.drugLicense || '').trim()
   const missingDocs = requiredDocs(s.category).filter((t) => !s.kycDocs.some((d) => d.type === t))
+  const rd = shopReadiness(s, items)
   function toggle(k, v) {
     const checklist = { ...s.checklist, [k]: v }
     updateShop(s.id, k === 'phone' ? { checklist, phoneVerified: v } : { checklist })
@@ -109,8 +111,14 @@ function ShopReview({ s, owner, onClose }) {
           {missingDocs.length > 0 && <small className="error-text">Missing: {missingDocs.map(docLabel).join(', ')}</small>}
           {needLicence && <small className="error-text">Medical shop: the drug licence number is required before approval.</small>}
           <p><b>KYC:</b> {s.kycStatus.replace('_', ' ')}</p>
+          {salesman && <p><b>Added by salesman:</b> {salesman.name} · {salesman.phone}</p>}
         </div>
       </div>
+      <h4>{rd.ready ? '✅ Shop is ready' : '⚠️ Shop not ready yet'}</h4>
+      <div className="job-meta">
+        {[...rd.checks, ...rd.soft].map((c) => <span key={c.key} className={c.ok || rd.soft.includes(c) ? '' : 'error-text'}>{c.ok ? '✅' : rd.soft.includes(c) ? '➖' : '❌'} {c.label}</span>)}
+      </div>
+      {s.lat != null && <small><a href={`https://www.google.com/maps?q=${s.lat},${s.lng}`} target="_blank" rel="noreferrer">📍 Open location on Google Maps</a></small>}
       <h4>Approval checklist</h4>
       {CHECKS.map(([k, label]) => (
         <label key={k} className="check-row">
@@ -121,7 +129,7 @@ function ShopReview({ s, owner, onClose }) {
       <div className="actions">
         <button className="btn ghost" onClick={() => { if (!note.trim()) return alert('Write a note so the owner knows what to fix'); updateShop(s.id, { kycStatus: 'rejected', kycNote: note.trim() }) }}>Send back to owner</button>
         <button className="btn primary" disabled={!allDone || needLicence} title={needLicence ? 'Add the drug licence number first' : allDone ? '' : 'Tick all checks first'}
-          onClick={() => { updateShop(s.id, { status: 'approved', kycStatus: 'verified', kycNote: '' }); onClose() }}>
+          onClick={() => { if (!rd.ready && !confirm(`${s.name} is missing: ${rd.missing.map((c) => c.label).join(', ')}. Customers may see an incomplete shop. Approve anyway?`)) return; updateShop(s.id, { status: 'approved', kycStatus: 'verified', kycNote: '' }); onClose() }}>
           {needLicence ? 'Drug licence number needed' : allDone ? '✅ Approve shop' : `Approve (${CHECKS.filter(([k]) => done(k)).length}/${CHECKS.length} checks)`}
         </button>
       </div>
@@ -133,6 +141,9 @@ function Shops({ db }) {
   const [reviewId, setReviewId] = useState(null)
   const [filter, setFilter] = useState('all')
   const list = db.shops.filter((s) => filter === 'all' || s.status === filter)
+  const itemsOf = new Map()
+  for (const p of db.products) itemsOf.set(p.shopId, (itemsOf.get(p.shopId) || 0) + 1)
+  const userOf = (id) => id && db.users.find((u) => u.id === id)
   return (
     <>
       <h2 className="page-title">Shops</h2>
@@ -145,7 +156,7 @@ function Shops({ db }) {
       </div>
       {reviewId && db.shops.find((x) => x.id === reviewId) && (() => {
         const rs = db.shops.find((x) => x.id === reviewId)
-        return <ShopReview s={rs} owner={db.users.find((u) => u.id === rs.ownerId)} onClose={() => setReviewId(null)} />
+        return <ShopReview s={rs} owner={db.users.find((u) => u.id === rs.ownerId)} items={itemsOf.get(rs.id) || 0} salesman={userOf(rs.onboardedBy)} onClose={() => setReviewId(null)} />
       })()}
       <div className="table-wrap">
         <table>
@@ -157,7 +168,9 @@ function Shops({ db }) {
               return (
                 <tr key={s.id}>
                   <td><b>{s.icon} {s.name}</b>{s.isSample && <small className="badge">demo</small>}<br /><small className="muted">{s.address}</small>
-                    {s.status === 'pending' && <><br /><small className="muted">KYC: {s.kycStatus.replace('_', ' ')} · {CHECKS.filter(([k]) => (k === 'phone' ? s.phoneVerified && s.checklist.phone : s.checklist[k])).length}/{CHECKS.length} checks</small></>}</td>
+                    {s.status === 'pending' && <><br /><small className="muted">KYC: {s.kycStatus.replace('_', ' ')} · {CHECKS.filter(([k]) => (k === 'phone' ? s.phoneVerified && s.checklist.phone : s.checklist[k])).length}/{CHECKS.length} checks</small>
+                    {(() => { const rd = shopReadiness(s, itemsOf.get(s.id) || 0); return <><br /><small className={rd.ready ? 'muted' : 'error-text'}>{rd.ready ? '✅ Ready' : `⚠️ Missing: ${rd.missing.map((c) => c.label).join(', ')}`}</small></> })()}
+                    {userOf(s.onboardedBy) && <><br /><small className="muted">🧑‍💼 by {userOf(s.onboardedBy).name}</small></>}</>}</td>
                   <td>{c?.icon} {c?.name}</td>
                   <td>{owner?.name}<br /><small className="muted">{owner?.phone}</small></td>
                   <td>{db.orders.filter((o) => o.shopId === s.id).length}</td>

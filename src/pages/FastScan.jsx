@@ -3,6 +3,8 @@ import Scanner, { lookupBarcode } from './Scanner'
 import PriceRule, { priceFromRule } from './PriceRule'
 import { lookupMasterBarcode, learnMaster, saveProductsBulk } from '../store'
 import { sfx } from '../fx'
+import { importPhoto } from '../productInfo'
+import { NameSuggest, PhotoStrip } from './NameSuggest'
 
 // Fast barcode scan: the camera stays on; every pack shown is added to a list
 // with a beep (name, size, MRP and photo from the Mee Bazar barcode memory, or
@@ -33,8 +35,12 @@ export default function FastScan({ shop, existing, onClose }) {
     const m = await lookupMasterBarcode(code)
     if (m) return set(code, { name: m.name, unit: m.unit, mrp: m.mrp ?? '', price: m.mrp ?? '', image: m.image, emoji: m.emoji, type: m.type, from: 'master' })
     const off = await lookupBarcode(code)
-    if (off) return set(code, { name: off.name, unit: off.unit || '', from: 'web' })
-    set(code, { from: 'new' })
+    if (!off) return set(code, { from: 'new' })
+    set(code, { name: off.name, unit: off.unit || '', from: 'web', photoBusy: !!off.image })
+    if (off.image) {
+      const r = await importPhoto(off.image) // copy into our storage so the master list can keep it
+      set(code, { photoBusy: false, ...(r.url ? { image: r.url } : {}) })
+    }
   }
 
   const needName = items.filter((x) => !x.name.trim()).length
@@ -42,6 +48,7 @@ export default function FastScan({ shop, existing, onClose }) {
 
   async function saveAll() {
     if (!items.length) return setErr('Scan at least one pack')
+    if (items.some((x) => x.from === 'looking' || x.photoBusy)) return setErr('Wait a moment — still loading names / photos')
     if (needName) return setErr(`Type the name for ${needName} pack${needName > 1 ? 's' : ''} (or remove them)`)
     if (needPrice) return setErr(`Type the price for ${needPrice} pack${needPrice > 1 ? 's' : ''}`)
     const bad = items.find((x) => Number(x.mrp) > 0 && Number(x.mrp) < Number(x.price))
@@ -104,7 +111,7 @@ export default function FastScan({ shop, existing, onClose }) {
       {items.map((x) => (
         <div key={x.code} className="vscan-item">
           <div className="vscan-head">
-            {x.image ? <img src={x.image} alt="" className="vscan-thumb" /> : <span className="vscan-thumb emoji">{x.emoji}</span>}
+            {x.image ? <img src={x.image} alt="" className="vscan-thumb" /> : <span className="vscan-thumb emoji">{x.photoBusy ? '⏳' : x.emoji}</span>}
             <input className="vscan-name" value={x.name} onChange={(e) => set(x.code, { name: e.target.value })} placeholder="Type pack name" aria-label="Pack name" />
             <button type="button" className="icon-btn" aria-label="Remove" onClick={() => { seen.current.delete(x.code); setItems((l) => l.filter((y) => y.code !== x.code)) }}>🗑️</button>
           </div>
@@ -113,6 +120,13 @@ export default function FastScan({ shop, existing, onClose }) {
             <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrp} onChange={(e) => set(x.code, { mrp: e.target.value })} /></label>
             <label className="need">Price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.code, { price: e.target.value })} /></label>
           </div>
+          {x.from === 'new' && <NameSuggest category={shop.category} value={x.name} onPick={async (p) => {
+            set(x.code, { name: p.name, unit: p.unit || x.unit, mrp: x.mrp || (p.mrp ?? ''), price: x.price || (p.mrp ?? ''), type: p.type || x.type, emoji: p.emoji || x.emoji, image: p.image || x.image, from: 'picked' })
+            if (p.webImage && !x.image) { set(x.code, { photoBusy: true }); const r = await importPhoto(p.webImage); set(x.code, { photoBusy: false, ...(r.url ? { image: r.url } : {}) }) }
+          }} />}
+          {!x.image && !x.photoBusy && x.name.trim().length >= 3 && (x.findPhoto
+            ? <PhotoStrip q={x.name} onPhoto={(u) => set(x.code, { image: u, findPhoto: false })} />
+            : <button type="button" className="btn sm" onClick={() => set(x.code, { findPhoto: true })}>🔍 Find photo</button>)}
           <small className="muted">▌▌ {x.code}{x.from === 'master' ? ' · from Mee Bazar list' : x.from === 'web' ? ' · name from internet — check it' : ''}</small>
         </div>
       ))}
