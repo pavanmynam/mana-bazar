@@ -124,18 +124,22 @@ export default function Scanner({ title = 'Scan barcode / QR', onResult, onClose
   )
 }
 
-// Free product lookup (Open Food Facts) to pre-fill name/size for a new barcode.
+// Free product lookup (Open Food Facts) to pre-fill name/size/photo for a new barcode.
 // Returns null when unknown or offline — the owner just types the details.
 export async function lookupBarcode(code) {
   if (!/^\d{8,14}$/.test(code)) return null
   try {
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,quantity`)
+    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=product_name,brands,quantity,image_front_url,image_front_small_url`)
     if (!r.ok) return null
     const j = await r.json()
     if (j.status !== 1 || !j.product?.product_name) return null
     const brand = (j.product.brands || '').split(',')[0].trim()
     const name = j.product.product_name.trim()
-    return { name: brand && !name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${name}` : name, unit: (j.product.quantity || '').trim() }
+    return {
+      name: brand && !name.toLowerCase().includes(brand.toLowerCase()) ? `${brand} ${name}` : name,
+      unit: (j.product.quantity || '').trim(),
+      image: j.product.image_front_url || j.product.image_front_small_url || null, // web photo: copy with importPhoto()
+    }
   } catch {
     return null
   }

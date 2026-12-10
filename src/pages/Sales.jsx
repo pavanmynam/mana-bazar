@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop } from '../store'
+import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders } from '../store'
+import { PhotoPicker } from './ShopProfile'
+import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat } from './ui'
 import { Products } from './Owner'
 
@@ -17,7 +19,14 @@ export default function Sales({ user }) {
   const [tab, setTab] = useState('home')
   const [me, setMe] = useState(null)
   const [open, setOpen] = useState(null) // { id, starter }
+  const [orders, setOrders] = useState({}) // shopId -> { today, todayDelivered, total, delivered }
   useEffect(() => { fetchMySales().then(setMe) }, [])
+  useEffect(() => {
+    const load = () => fetchSalesShopOrders().then(setOrders)
+    load()
+    const t = setInterval(load, 60000)
+    return () => clearInterval(t)
+  }, [tab, open])
   useEffect(() => { window.scrollTo(0, 0) }, [tab, open])
 
   const mine = useMemo(() => db.shops.filter((s) => s.onboardedBy === user.id).sort((a, b) => b.createdAt - a.createdAt), [db.shops, user.id])
@@ -28,9 +37,9 @@ export default function Sales({ user }) {
 
   const shop = open && mine.find((s) => s.id === open.id)
   let body
-  if (shop) body = <ShopDetail db={db} shop={shop} starter={open.starter} back={() => setOpen(null)} />
+  if (shop) body = <ShopDetail db={db} shop={shop} orders={orders[shop.id]} starter={open.starter} back={() => setOpen(null)} />
   else if (tab === 'new') body = <NewShop onDone={(id) => { setTab('home'); setOpen({ id, starter: true }) }} />
-  else body = <Home db={db} mine={mine} target={me.staff.target_shops} openShop={(id) => setOpen({ id, starter: false })} newShop={() => setTab('new')} />
+  else body = <Home db={db} mine={mine} orders={orders} target={me.staff.target_shops} openShop={(id) => setOpen({ id, starter: false })} newShop={() => setTab('new')} />
 
   return (
     <>
@@ -42,11 +51,12 @@ export default function Sales({ user }) {
   )
 }
 
-function Home({ db, mine, target, openShop, newShop }) {
+function Home({ db, mine, orders, target, openShop, newShop }) {
   const today = dayKey(Date.now())
   const todays = mine.filter((s) => dayKey(s.createdAt) === today)
   const live = mine.filter((s) => s.status === 'approved')
   const items = (id) => db.products.filter((p) => p.shopId === id).length
+  const noOrder = live.filter((s) => !orders[s.id]?.today).length
   return (
     <>
       <h2 className="page-title">🧑‍💼 Salesman</h2>
@@ -54,18 +64,25 @@ function Home({ db, mine, target, openShop, newShop }) {
         <Stat icon="📅" label="Today" value={todays.length} tone="green" />
         <Stat icon="🏪" label={target ? `Total (target ${target})` : 'Total shops'} value={mine.length} />
         <Stat icon="✅" label="Live" value={live.length} />
+        <Stat icon="📦" label="Orders today" value={mine.reduce((n, s) => n + (orders[s.id]?.today || 0), 0)} tone={noOrder ? 'orange' : 'green'} />
       </div>
+      {noOrder > 0 && <small className="error-text">⚠️ {noOrder} live shop{noOrder > 1 ? 's' : ''} got no order today</small>}
       <button className="btn primary block big" onClick={newShop}>➕ New shop onboard cheyandi</button>
       <h3 className="section-title">My shops <small>· {mine.length}</small></h3>
       {mine.length === 0 && <div className="empty">Inka shops levu. Shop ki velli "New shop" press cheyandi.</div>}
       {mine.map((s) => {
         const c = CATEGORIES.find((x) => x.id === s.category)
         const n = items(s.id)
+        const o = orders[s.id]
+        const rd = shopReadiness(s, n, { licence: false })
         return (
           <button key={s.id} className="card sales-shop" onClick={() => openShop(s.id)}>
             <div className="row"><b>{c?.icon || s.icon} {s.name}</b><StatusBadge s={s.status} /></div>
             <small className="muted">{c?.name} · 📞 {s.phone} · {new Date(s.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</small>
             <small className={n ? 'muted' : 'error-text'}>{n ? `📦 ${n} items` : '⚠️ No items yet — tap to add'}</small>
+            {s.status === 'approved'
+              ? <small className={o?.today ? 'muted' : 'error-text'}>🧾 Today {o?.today || 0} order{o?.today === 1 ? '' : 's'} ({o?.todayDelivered || 0} delivered) · total {o?.total || 0}</small>
+              : !rd.ready && <small className="error-text">Missing: {rd.missing.map((c) => c.label).join(', ')}</small>}
           </button>
         )
       })}
@@ -74,7 +91,7 @@ function Home({ db, mine, target, openShop, newShop }) {
 }
 
 function NewShop({ onDone }) {
-  const [f, setF] = useState({ ownerName: '', phone: '', password: '', shopName: '', category: CATEGORIES[0]?.id || 'grocery', address: '', upi: '', lat: null, lng: null })
+  const [f, setF] = useState({ ownerName: '', phone: '', password: '', shopName: '', category: CATEGORIES[0]?.id || 'grocery', address: '', upi: '', lat: null, lng: null, photoUrl: '' })
   const [showPw, setShowPw] = useState(false)
   const [gps, setGps] = useState('') // '' | 'getting' | 'ok' | error text
   const [busy, setBusy] = useState(false)
@@ -93,11 +110,14 @@ function NewShop({ onDone }) {
 
   async function submit(e) {
     e.preventDefault()
+    if (!f.photoUrl) return setErr('Shop photo teeyandi (name board kanipinchela)')
     if (f.lat == null) return setErr('Shop lopala nunchoni 📍 location press cheyandi')
     setErr(''); setBusy(true)
-    const r = await onboardShop({ ...f, phone: f.phone.replace(/\D/g, '') })
+    const { photoUrl, ...form } = f
+    const r = await onboardShop({ ...form, phone: f.phone.replace(/\D/g, '') })
+    if (r.error) { setBusy(false); return setErr(r.error) }
+    await updateShop(r.shopId, { photoUrl }) // salesman may edit their new shop (sales_can_edit)
     setBusy(false)
-    if (r.error) return setErr(r.error)
     onDone(r.shopId)
   }
 
@@ -119,6 +139,8 @@ function NewShop({ onDone }) {
           {CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}
         </select>
       </label>
+      <b>Shop photo <small className="muted">(bayati nunchi, name board kanipinchela)</small></b>
+      <PhotoPicker big url={f.photoUrl} onChange={(u) => setF((x) => ({ ...x, photoUrl: u }))} label="Take shop photo" />
       <label>Shop address<textarea rows={2} value={f.address} onChange={set('address')} placeholder="Door no, street, area, landmark" required /></label>
       <button type="button" className={'btn block' + (gps === 'ok' ? '' : ' primary')} onClick={locate} disabled={gps === 'getting'}>
         {gps === 'getting' ? '📍 Getting location…' : gps === 'ok' ? '✅ Shop location saved (tap to update)' : '📍 Shop location (shop lopala nunchoni press cheyandi)'}
@@ -131,11 +153,14 @@ function NewShop({ onDone }) {
   )
 }
 
-function ShopDetail({ db, shop, starter, back }) {
+function ShopDetail({ db, shop, orders, starter, back }) {
   const c = CATEGORIES.find((x) => x.id === shop.category)
   const canEdit = Date.now() - shop.createdAt < EDIT_DAYS * 86400000
   const n = db.products.filter((p) => p.shopId === shop.id).length
   const [upi, setUpi] = useState(shop.upiId || '')
+  const [lic, setLic] = useState('')
+  const [licSaved, setLicSaved] = useState(false)
+  const rd = shopReadiness(shop, n, { licence: false })
   return (
     <>
       <button className="btn ghost sm" onClick={() => { reloadData(); back() }}>← My shops</button>
@@ -144,7 +169,16 @@ function ShopDetail({ db, shop, starter, back }) {
         <small className="muted">{c?.name} · 📞 {shop.phone} · 📦 {n} items</small>
         <small className="muted">{shop.address}</small>
         {shop.status !== 'approved' && <small className="note">Mee Bazar admin approve chesaka customers ki kanipistundi.</small>}
+        {shop.status === 'approved' && <small className={orders?.today ? 'muted' : 'error-text'}>🧾 Today {orders?.today || 0} orders ({orders?.todayDelivered || 0} delivered) · total {orders?.total || 0} ({orders?.delivered || 0} delivered)</small>}
       </div>
+      {shop.status !== 'approved' && (
+        <div className="card">
+          <b>{rd.ready ? '✅ Ready for approval' : '⏳ Approval ki inka kavali'}</b>
+          {rd.checks.map((k) => <small key={k.key} className={k.ok ? 'muted' : 'error-text'}>{k.ok ? '✅' : '❌'} {k.label}</small>)}
+          {rd.soft.map((k) => <small key={k.key} className="muted">{k.ok ? '✅' : '➖'} {k.label}{k.ok ? '' : ' (optional)'}</small>)}
+          {shop.category === 'medical' && <small className="muted">💊 Medical shop: drug licence number kinda save cheyandi — adi lekunda admin approve cheyaleru.</small>}
+        </div>
+      )}
       {canEdit ? (
         <>
           <div className="card form">
@@ -154,6 +188,21 @@ function ShopDetail({ db, shop, starter, back }) {
                 <button type="button" className="btn sm" disabled={upi.trim() === (shop.upiId || '')} onClick={() => updateShop(shop.id, { upiId: upi.trim() })}>Save</button>
               </span>
             </label>
+            <b>Shop photo</b>
+            <PhotoPicker big url={shop.photoUrl} onChange={(u) => updateShop(shop.id, { photoUrl: u })} label="Take shop photo" />
+            {!shop.lat && <button type="button" className="btn block" onClick={() => navigator.geolocation?.getCurrentPosition(
+              (p) => updateShop(shop.id, { lat: p.coords.latitude, lng: p.coords.longitude }),
+              () => alert('Location permission ivvandi, shop lopala nunchoni malli try cheyandi'),
+              { enableHighAccuracy: true, timeout: 15000 })}>📍 Save shop location (shop lopala nunchoni)</button>}
+            {shop.category === 'medical' && (
+              <label>Drug licence number
+                <span style={{ display: 'flex', gap: 6 }}>
+                  <input value={lic} onChange={(e) => { setLic(e.target.value); setLicSaved(false) }} placeholder={licSaved ? 'Saved ✓' : 'e.g. TS/HYD/20B/…'} style={{ flex: 1 }} />
+                  <button type="button" className="btn sm" disabled={!lic.trim()} onClick={async () => { await updateShop(shop.id, { drugLicense: lic.trim() }); setLic(''); setLicSaved(true) }}>Save</button>
+                </span>
+                {licSaved && <small className="muted">✅ Licence saved</small>}
+              </label>
+            )}
           </div>
           <Products db={db} shop={shop} starter={starter} />
         </>

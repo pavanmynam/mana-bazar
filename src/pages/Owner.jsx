@@ -3,13 +3,15 @@ import { OTC_ONLY } from '../platform'
 import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL, enableRiderPush, riderPushState,
   shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
-  learnMaster, rejectOrder, prescriptionUrl,
+  learnMaster, rejectOrder, prescriptionUrl, lookupMasterBarcode, offerMasterPhoto,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Scanner, { lookupBarcode } from './Scanner'
 import VideoItems from './VideoItems'
 import MasterPicker from './MasterPicker'
+import { NameSuggest, PhotoStrip } from './NameSuggest'
+import { importPhoto } from '../productInfo'
 import FastScan from './FastScan'
 import { PushAsk, SoundAsk } from './alerts'
 import { startRing, stopRing } from '../fx'
@@ -244,6 +246,30 @@ export function Products({ db, shop, starter = false }) {
   const [video, setVideo] = useState(false)
   const [master, setMaster] = useState(starter && !db.products.some((p) => p.shopId === shop.id))
   const [fast, setFast] = useState(false)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [findPhoto, setFindPhoto] = useState(false)
+  const [masterId, setMasterId] = useState(null) // master item the form was filled from (teach its photo)
+
+  // Copy a web photo into our storage and put it first in the form's photos.
+  async function addWebPhoto(url, forId) {
+    setPhotoBusy(true)
+    const r = await importPhoto(url)
+    setPhotoBusy(false)
+    if (r.error) return
+    setEdit((e) => (e && (forId === undefined || e.barcode === forId) ? { ...e, images: [r.url, ...(e.images || []).filter((u) => u !== r.url)].slice(0, 3) } : e))
+    return r.url
+  }
+
+  async function pickSuggestion(x) {
+    setEdit((e) => ({
+      ...e, name: x.name, unit: x.unit || e.unit, type: e.type || x.type || '', emoji: x.emoji || e.emoji,
+      mrp: e.mrp || (x.mrp ?? ''), price: e.price || (x.mrp ?? ''),
+      images: x.image ? [x.image, ...(e.images || []).filter((u) => u !== x.image)].slice(0, 3) : (e.images || []),
+    }))
+    setMasterId(x.masterId || null)
+    setFindPhoto(!x.image && !x.webImage)
+    if (x.webImage) await addWebPhoto(x.webImage)
+  }
 
   async function onScan(code) {
     const mode = scan
@@ -260,11 +286,19 @@ export function Products({ db, shop, starter = false }) {
       return
     }
     setEdit({ ...empty, barcode: code })
+    setMasterId(null); setFindPhoto(false)
     setHint('New barcode — looking up product name…')
+    const m = await lookupMasterBarcode(code)
+    if (m) {
+      setEdit((e) => (e && e.barcode === code ? { ...e, name: e.name || m.name, unit: e.unit || m.unit, mrp: e.mrp || (m.mrp ?? ''), price: e.price || (m.mrp ?? ''), type: e.type || m.type, emoji: m.emoji || e.emoji, images: m.image ? [m.image] : (e.images || []) } : e))
+      setHint('Filled from the Mee Bazar list — check the price and Save.')
+      return
+    }
     const info = await lookupBarcode(code)
     if (info) {
       setEdit((e) => (e && e.barcode === code ? { ...e, name: e.name || info.name, unit: e.unit || info.unit } : e))
-      setHint('Name filled from the barcode — check it, add your price, and Save.')
+      setHint(info.image ? 'Name and photo from the barcode — check them, add your price, and Save.' : 'Name filled from the barcode — check it, add your price, and Save.')
+      if (info.image) await addWebPhoto(info.image, code)
     } else {
       setHint('New product — type the name and price, then Save.')
     }
@@ -280,7 +314,9 @@ export function Products({ db, shop, starter = false }) {
     if (r?.error) return
     // A new barcoded pack teaches the Mee Bazar barcode memory (next shop gets it filled).
     if (!edit.id && code) learnMaster(shop.category, { name: edit.name, unit: edit.unit, mrp: edit.mrp || edit.price, barcode: code, image: (edit.images || [])[0], emoji: edit.emoji, type: edit.type })
-    setEdit(null); setHint('')
+    // A catalog item that had no photo gets this one (first photo wins, for every shop).
+    if (!edit.id && masterId && (edit.images || [])[0]) offerMasterPhoto(masterId, edit.images[0])
+    setEdit(null); setHint(''); setMasterId(null); setFindPhoto(false)
   }
 
   return (
@@ -293,7 +329,7 @@ export function Products({ db, shop, starter = false }) {
           <button className="btn sm" onClick={() => { setFast(true); setMaster(false); setVideo(false); setEdit(null) }}>⚡ Fast scan</button>
           <button className="btn sm" onClick={() => { setVideo(true); setMaster(false); setFast(false); setEdit(null) }}>📹 Video</button>
           <button className="btn sm" onClick={() => setScan('find')}>📷 Scan</button>
-          <button className="btn primary sm" onClick={() => { setEdit({ ...empty }); setHint(''); setMaster(false) }}>+ Add Product</button>
+          <button className="btn primary sm" onClick={() => { setEdit({ ...empty }); setHint(''); setMaster(false); setMasterId(null); setFindPhoto(false) }}>+ Add Product</button>
         </div>
       </div>
       {video && <VideoItems shop={shop} existing={products} onClose={() => setVideo(false)} />}
@@ -318,7 +354,10 @@ export function Products({ db, shop, starter = false }) {
           <h3>{edit.id ? 'Edit Product' : 'New Product'}</h3>
           {hint && <small className="note">{hint}</small>}
           <div className="grid2">
-            <label>Name<input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="e.g. Basmati Rice" /></label>
+            <label className="span2">Name <small className="muted">(type 2–3 letters and pick)</small>
+              <input value={edit.name} onChange={(e) => { setEdit({ ...edit, name: e.target.value }); setMasterId(null) }} placeholder="e.g. Basmati Rice" autoComplete="off" />
+            </label>
+            <div className="span2"><NameSuggest category={shop.category} value={edit.name} hide={!!edit.id} onPick={pickSuggestion} /></div>
             <label>Icon (emoji)<input value={edit.emoji} onChange={(e) => setEdit({ ...edit, emoji: e.target.value })} maxLength={4} /></label>
             <label>Selling Price ₹<input type="number" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>
             <label>MRP ₹<input type="number" value={edit.mrp} onChange={(e) => setEdit({ ...edit, mrp: e.target.value })} /></label>
@@ -342,7 +381,12 @@ export function Products({ db, shop, starter = false }) {
               ℞ Needs a prescription (Schedule H / H1 medicine) <small className="muted">· ప్రిస్క్రిప్షన్ ఉంటేనే అమ్మాలి</small></label>
           )}
           <label>Description<textarea rows={3} maxLength={1000} value={edit.description || ''} onChange={(e) => setEdit({ ...edit, description: e.target.value })} placeholder="Brand, quality, ingredients, how to use, pack details…" /></label>
-          <b>Photos <small className="muted">(up to 3 — tap a photo to make it the cover)</small></b>
+          <b>Photos <small className="muted">(up to 3 — tap a photo to make it the cover)</small>{photoBusy && <small className="muted"> · ⏳ loading photo…</small>}</b>
+          {!(edit.images || []).length && !photoBusy && edit.name.trim().length >= 3 && (
+            findPhoto
+              ? <PhotoStrip q={edit.name} onPhoto={(u) => { setEdit((e) => ({ ...e, images: [u, ...(e.images || [])].slice(0, 3) })); setFindPhoto(false) }} />
+              : <button type="button" className="btn sm" onClick={() => setFindPhoto(true)}>🔍 Find photo online</button>
+          )}
           <MultiPhotoPicker max={3} images={edit.images || []} onChange={(images) => setEdit((e2) => ({ ...e2, images }))} />
           {Number(edit.cost) > 0 && Number(edit.price) > 0 && (
             <small className="muted">Your margin: {money(Number(edit.price) - Number(edit.cost))} per unit ({Math.round(((Number(edit.price) - Number(edit.cost)) / Number(edit.price)) * 100)}%)</small>

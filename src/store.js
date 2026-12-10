@@ -897,6 +897,14 @@ export async function fetchMySales() {
   const { data, error } = await supabase.from('sales_staff').select('*').eq('id', session.userId).maybeSingle()
   return error ? { error: fail(error) } : { staff: data }
 }
+// Salesman: today / total orders per onboarded shop. Returns { [shopId]: { today, todayDelivered, total, delivered } }.
+export async function fetchSalesShopOrders() {
+  const { data, error } = await supabase.rpc('sales_shop_orders')
+  if (error) { console.warn(error); return {} }
+  const out = {}
+  for (const r of data || []) out[r.shop_id] = { today: r.today, todayDelivered: r.today_delivered, total: r.total, delivered: r.delivered }
+  return out
+}
 export async function fetchSalesStaff() {
   const { data, error } = await supabase.from('sales_staff').select('*').order('created_at')
   if (error) console.error(error)

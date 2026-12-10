@@ -2548,3 +2548,23 @@ begin
 end $$;
 revoke execute on function public.place_order(uuid, jsonb, text, double precision, double precision, text, text, text, boolean, text) from public, anon;
 grant execute on function public.place_order(uuid, jsonb, text, double precision, double precision, text, text, text, boolean, text) to authenticated;
+
+-- Salesman: order counts for the shops they onboarded (they cannot read orders themselves).
+-- "today" uses the India day. Cancelled / rejected orders are not counted.
+create or replace function public.sales_shop_orders()
+returns table (shop_id uuid, today int, today_delivered int, total int, delivered int)
+language sql stable security definer set search_path = public as $$
+  select o.shop_id,
+    count(*) filter (where o.created_at >= (date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')
+                     and o.status not in ('cancelled','rejected'))::int,
+    count(*) filter (where o.created_at >= (date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata')
+                     and o.status = 'delivered')::int,
+    count(*) filter (where o.status not in ('cancelled','rejected'))::int,
+    count(*) filter (where o.status = 'delivered')::int
+  from public.orders o
+  join public.shops s on s.id = o.shop_id
+  where auth.uid() is not null and s.onboarded_by = auth.uid()
+  group by o.shop_id
+$$;
+revoke all on function public.sales_shop_orders() from public, anon;
+grant execute on function public.sales_shop_orders() to authenticated;
