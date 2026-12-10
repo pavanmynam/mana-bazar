@@ -145,7 +145,16 @@ async function fetchAllProducts() {
 // them, through the shop_private() database function.
 export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, ' +
   'is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km, rating_avg, rating_count, ' +
-  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, onboarded_by'
+  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice'
+// shops.onboarded_by is not readable directly (selecting it fails the whole
+// read); admin and salesmen get it through shop_onboarders().
+async function withOnboarders(rows, role) {
+  if (!session.userId || !rows?.length || (role !== 'sales' && role !== 'admin')) return rows
+  const { data, error } = await supabase.rpc('shop_onboarders', { shop_ids: rows.map((r) => r.id) })
+  if (error) { console.warn(error); return rows }
+  const by = new Map((data || []).map((r) => [r.id, r.onboarded_by]))
+  return rows.map((r) => (by.has(r.id) ? { ...r, onboarded_by: by.get(r.id) } : r))
+}
 async function withShopPrivate(rows, role) {
   if (!session.userId || !rows?.length || (role !== 'owner' && role !== 'admin')) return rows
   const ids = (role === 'admin' ? rows : rows.filter((r) => r.owner_id === session.userId)).map((r) => r.id)
@@ -325,6 +334,7 @@ export async function refresh() {
     // (setCustomerArea) and any other shop when it is opened (ensureShopProducts).
     const directAll = async () => {
       const [c, f, sh] = await directMeta()
+      if (!sh.error) sh.data = await withOnboarders(sh.data, role)
       // Riders and Area Partners never need the product catalogue.
       if (role === 'delivery' || role === 'area_partner') return [c, f, sh, null, null, 'some']
       if (role === 'owner' || role === 'customer' || role === 'sales') {
@@ -444,8 +454,8 @@ async function applyChanges() {
     const row = p.new
     if (!row?.id) continue
     if (table === 'products' && !isShopLoaded(row.shop_id)) continue // a shop this phone has not opened
-    // Owners/admin always re-read shops, so their private KYC fields come along.
-    const shopStaff = table === 'shops' && (myRole === 'owner' || myRole === 'admin')
+    // Owners/admin/salesmen always re-read shops, so private KYC fields and onboarded_by come along.
+    const shopStaff = table === 'shops' && (myRole === 'owner' || myRole === 'admin' || myRole === 'sales')
     if (table === 'orders' || shopStaff || (BIG_COLS[table] || []).some((k) => !(k in row))) refetch[table].add(row.id)
     else upserts[table].set(row.id, MAPPERS[table](row))
   }
@@ -455,7 +465,7 @@ async function applyChanges() {
       if (!ids.length) return
       let { data, error } = await supabase.from(table).select(table === 'shops' ? SHOP_PUBLIC_COLUMNS : '*').in('id', ids)
       if (error) throw error
-      if (table === 'shops') data = await withShopPrivate(data, myRole)
+      if (table === 'shops') data = await withOnboarders(await withShopPrivate(data, myRole), myRole)
       const got = new Set()
       for (const r of data) { got.add(r.id); upserts[table].set(r.id, MAPPERS[table](r)) }
       for (const id of ids) if (!got.has(id)) deletes[table].add(id) // no longer visible to this user

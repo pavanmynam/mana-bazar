@@ -2568,3 +2568,16 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.sales_shop_orders() from public, anon;
 grant execute on function public.sales_shop_orders() to authenticated;
+
+-- Who onboarded which shop: admin sees all, a salesman only their own shops.
+-- shops.onboarded_by itself stays unreadable for anon / authenticated (the app
+-- must not put it in SHOP_PUBLIC_COLUMNS: selecting it fails the whole read).
+create or replace function public.shop_onboarders(shop_ids uuid[])
+returns table (id uuid, onboarded_by uuid)
+language sql stable security definer set search_path = public as $$
+  select s.id, s.onboarded_by from public.shops s
+  where s.id = any(shop_ids) and s.onboarded_by is not null
+    and auth.uid() is not null and (public.is_admin() or s.onboarded_by = auth.uid())
+$$;
+revoke all on function public.shop_onboarders(uuid[]) from public, anon;
+grant execute on function public.shop_onboarders(uuid[]) to authenticated;
