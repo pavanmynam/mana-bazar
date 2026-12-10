@@ -2581,3 +2581,155 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.shop_onboarders(uuid[]) from public, anon;
 grant execute on function public.shop_onboarders(uuid[]) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 30. FREE ORDER LIMIT PER SHOP (50 free orders, then recharge / admin OK)
+-- Every shop gets settings.free_order_limit (default 50) online orders
+-- free. Cancelled and rejected orders don't count. After that the shop
+-- can't receive new orders until the admin recharges it (adds more
+-- orders) or gives it unlimited orders until a date. Only admin / server
+-- can change a shop's limit.
+-- ---------------------------------------------------------------------
+alter table public.settings add column if not exists free_order_limit int not null default 50;
+alter table public.settings add column if not exists recharge_message text;   -- shown to owners at the limit
+
+alter table public.shops add column if not exists order_limit int;             -- null = settings.free_order_limit
+alter table public.shops add column if not exists unlimited_until timestamptz; -- admin's plan: no limit until then
+alter table public.shops add column if not exists limit_reached boolean not null default false; -- used >= limit (kept up to date)
+alter table public.shops add column if not exists recharge_log jsonb not null default '[]'::jsonb;
+grant select (order_limit, unlimited_until, limit_reached) on public.shops to anon, authenticated;
+
+-- Orders that count towards the limit.
+create or replace function public.shop_orders_used(sid uuid) returns int
+language sql stable security definer set search_path = public as $$
+  select count(*)::int from public.orders where shop_id = sid and status not in ('cancelled', 'rejected')
+$$;
+
+create or replace function public.shop_effective_limit(p_limit int) returns int
+language sql stable security definer set search_path = public as $$
+  select coalesce(p_limit, (select free_order_limit from public.settings where id = 1), 50)
+$$;
+
+-- Keep shops.limit_reached in step with the shop's orders.
+create or replace function public.refresh_limit_reached(sid uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare hit boolean; was text := coalesce(current_setting('mana.internal', true), '');
+begin
+  select public.shop_orders_used(s.id) >= public.shop_effective_limit(s.order_limit) into hit
+  from public.shops s where s.id = sid;
+  if hit is null then return; end if;
+  perform set_config('mana.internal', 'on', true);
+  update public.shops set limit_reached = hit where id = sid and limit_reached is distinct from hit;
+  perform set_config('mana.internal', was, true);  -- put back what the caller had
+end $$;
+
+-- Block a new order when the shop has used all its orders.
+create or replace function public.check_shop_order_limit() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare s public.shops;
+begin
+  if public.is_trusted() then return new; end if;
+  select * into s from public.shops where id = new.shop_id for update;  -- one order at a time per shop
+  if not found then return new; end if;
+  if s.unlimited_until is not null and s.unlimited_until > now() then return new; end if;
+  if public.shop_orders_used(s.id) >= public.shop_effective_limit(s.order_limit) then
+    raise exception 'This shop is not taking online orders right now. Please order from another shop.'
+      using hint = 'SHOP_ORDER_LIMIT';
+  end if;
+  return new;
+end $$;
+drop trigger if exists check_shop_order_limit on public.orders;
+create trigger check_shop_order_limit before insert on public.orders
+  for each row execute function public.check_shop_order_limit();
+
+create or replace function public.after_order_limit() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.refresh_limit_reached(new.shop_id);
+  return null;
+end $$;
+drop trigger if exists after_order_limit on public.orders;
+create trigger after_order_limit after insert or update of status on public.orders
+  for each row execute function public.after_order_limit();
+
+-- Owners (and salesmen) can't change their own limit.
+create or replace function public.shop_limit_guard() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_trusted() then
+    if tg_op = 'INSERT' then
+      new.order_limit := null; new.unlimited_until := null; new.limit_reached := false; new.recharge_log := '[]'::jsonb;
+    else
+      new.order_limit := old.order_limit; new.unlimited_until := old.unlimited_until;
+      new.limit_reached := old.limit_reached; new.recharge_log := old.recharge_log;
+    end if;
+  elsif tg_op = 'INSERT' then
+    new.limit_reached := false;
+  elsif new.order_limit is distinct from old.order_limit then
+    new.limit_reached := public.shop_orders_used(new.id) >= public.shop_effective_limit(new.order_limit);
+  end if;
+  return new;
+end $$;
+drop trigger if exists shop_limit_guard on public.shops;
+create trigger shop_limit_guard before insert or update on public.shops
+  for each row execute function public.shop_limit_guard();
+
+-- Admin changed the free limit: re-check every shop that uses it.
+create or replace function public.settings_limit_changed() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  if new.free_order_limit is distinct from old.free_order_limit then
+    for r in select id from public.shops where order_limit is null loop
+      perform public.refresh_limit_reached(r.id);
+    end loop;
+  end if;
+  return null;
+end $$;
+drop trigger if exists settings_limit_changed on public.settings;
+create trigger settings_limit_changed after update on public.settings
+  for each row execute function public.settings_limit_changed();
+
+-- Admin: recharge a shop. p_add = extra orders (on top of its current
+-- limit); p_until = unlimited orders until this time (null keeps it,
+-- p_clear_until removes it). Every recharge is logged on the shop.
+create or replace function public.admin_recharge_shop(p_shop uuid, p_add int default 0,
+  p_until timestamptz default null, p_clear_until boolean default false, p_note text default null)
+returns void
+language plpgsql security definer set search_path = public as $$
+declare s public.shops; lim int;
+begin
+  if not public.is_admin() then raise exception 'Only admin can recharge a shop'; end if;
+  select * into s from public.shops where id = p_shop for update;
+  if not found then raise exception 'Shop not found'; end if;
+  lim := public.shop_effective_limit(s.order_limit) + greatest(coalesce(p_add, 0), 0);
+  update public.shops set
+    order_limit = lim,
+    unlimited_until = case when p_clear_until then null else coalesce(p_until, unlimited_until) end,
+    recharge_log = recharge_log || jsonb_build_array(jsonb_build_object(
+      'at', now(), 'add', greatest(coalesce(p_add, 0), 0), 'until', p_until, 'clear_until', p_clear_until,
+      'limit', lim, 'used', public.shop_orders_used(p_shop), 'note', p_note, 'by', auth.uid()))
+  where id = p_shop;
+end $$;
+
+-- Owner / admin: how many orders a shop has used.
+create or replace function public.shop_order_usage(shop_ids uuid[])
+returns table (id uuid, used int, order_limit int, unlimited_until timestamptz, recharge_log jsonb)
+language sql stable security definer set search_path = public as $$
+  select s.id, public.shop_orders_used(s.id), public.shop_effective_limit(s.order_limit), s.unlimited_until, s.recharge_log
+  from public.shops s
+  where s.id = any(shop_ids) and (s.owner_id = auth.uid() or public.is_admin())
+$$;
+
+revoke execute on function public.shop_orders_used(uuid), public.shop_effective_limit(int),
+  public.refresh_limit_reached(uuid), public.check_shop_order_limit(), public.after_order_limit(),
+  public.shop_limit_guard(), public.settings_limit_changed() from public, anon, authenticated;
+revoke execute on function public.admin_recharge_shop(uuid, int, timestamptz, boolean, text),
+  public.shop_order_usage(uuid[]) from public, anon;
+grant execute on function public.admin_recharge_shop(uuid, int, timestamptz, boolean, text),
+  public.shop_order_usage(uuid[]) to authenticated;
+
+-- Set the flag for shops that already have orders.
+do $$ declare r record; begin
+  for r in select id from public.shops loop perform public.refresh_limit_reached(r.id); end loop;
+end $$;

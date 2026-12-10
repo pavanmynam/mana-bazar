@@ -25,7 +25,7 @@ const CACHE = 'public, s-maxage=60, stale-while-revalidate=600'
 // KYC details stay private to the owner and admin.
 const SHOP_COLS = 'id,owner_id,name,category_id,address,icon,banner_url,lat,lng,phone,upi_id,is_open,closed_message,' +
   'status,kyc_status,eta_minutes,min_order,delivery_radius_km,rating_avg,rating_count,prices_confirmed_at,is_sample,' +
-  'created_at,description,photo_url,phone_verified,notice'
+  'created_at,description,photo_url,phone_verified,notice,order_limit,unlimited_until,limit_reached'
 
 async function rest(path, headers = {}) {
   const r = await fetch(`${env.supabaseUrl}/rest/v1/${path}`, {

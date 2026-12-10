@@ -4,7 +4,7 @@ import {
   availablePromos, checkPromo, paymentsConfig, payOnline, fetchShopReviews, fetchOrderReview, submitReview, changeMyPassword,
   money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
   fetchRiderPosition, fetchDeliveryPin, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
-  uploadPrescription,
+  uploadPrescription, ordersBlocked,
 } from '../store'
 import { sellable, OTC_ONLY } from '../platform'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
@@ -29,8 +29,16 @@ function shopIdFromCode(code) {
   return m ? m[1] : null
 }
 
+// A shop that used all its free orders shows to customers like a closed shop.
+const LIMIT_MESSAGE = 'This shop is not taking online orders right now. Please try another shop nearby.'
+function withOrderLimits(db) {
+  if (!db.shops.some(ordersBlocked)) return db
+  return { ...db, shops: db.shops.map((s) => (ordersBlocked(s) ? { ...s, open: false, closedMessage: LIMIT_MESSAGE } : s)) }
+}
+
 export default function Customer({ user }) {
-  const { db, session } = useStore()
+  const { db: rawDb, session } = useStore()
+  const db = useMemo(() => withOrderLimits(rawDb), [rawDb])
   const [tab, setTab] = useState('home')
   const [shopId, setShopId] = useState(shopFromUrl)
   const [cat, setCat] = useState(null)
@@ -473,7 +481,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   async function order() {
     if (placing) return
     if (!address.trim()) return alert('Please enter delivery address')
-    if (!shop.open) return alert('Shop is closed now')
+    if (!shop.open) return alert(shop.closedMessage || 'Shop is closed now')
     if (rxMissing) return alert('Please attach a prescription for the ℞ medicines first')
     if (payment === 'UPI' && !upiConfirmed) return alert("Please confirm you've completed the UPI payment first")
     if (where === 'other' && receiver.phone && !/^[6-9]\d{9}$/.test(receiver.phone.trim())) return alert("Please enter the receiver's 10-digit mobile number")

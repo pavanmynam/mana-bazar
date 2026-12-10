@@ -3,8 +3,9 @@ import { OTC_ONLY } from '../platform'
 import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL, enableRiderPush, riderPushState,
   shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
-  learnMaster, rejectOrder, prescriptionUrl, lookupMasterBarcode, offerMasterPhoto,
+  learnMaster, rejectOrder, prescriptionUrl, lookupMasterBarcode, offerMasterPhoto, ordersBlocked,
 } from '../store'
+import { BUSINESS } from './Legal'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Scanner, { lookupBarcode } from './Scanner'
@@ -110,6 +111,7 @@ export default function Owner({ user }) {
             <b>{shop.open ? 'OPEN' : 'CLOSED'}</b>
           </label>
         </div>
+        <OrderLimitBanner db={db} shop={shop} orders={orders} />
         {tab === 'orders' && <Orders db={db} orders={orders} />}
         {tab === 'products' && <Products db={db} shop={shop} />}
         {tab === 'dashboard' && <Dashboard db={db} orders={orders} shop={shop} />}
@@ -119,6 +121,43 @@ export default function Owner({ user }) {
         ['orders', '📥', `Orders${newCount ? ` (${newCount})` : ''}`], ['products', '📦', 'Products'], ['dashboard', '📊', 'Earnings'], ['shop', '⚙️', 'Shop'],
       ]} />
     </>
+  )
+}
+
+// Free orders: every shop gets a set number of orders (default 50). Near the
+// end it warns; at the limit customers can't order until admin recharges.
+function OrderLimitBanner({ db, shop, orders }) {
+  const plan = shop.unlimitedUntil && shop.unlimitedUntil > Date.now()
+  const used = orders.filter((o) => !['cancelled', 'rejected'].includes(o.status)).length
+  const limit = shop.orderLimit ?? db.settings.freeOrderLimit ?? 50
+  const left = Math.max(0, limit - used)
+  const blocked = ordersBlocked(shop) || (!plan && used >= limit)
+  const until = plan ? new Date(shop.unlimitedUntil).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : ''
+  if (plan) return <div className="limit-bar ok">♾️ <b>Unlimited orders</b> till {until}</div>
+  const pct = Math.min(100, Math.round((used / Math.max(1, limit)) * 100))
+  const msg = db.settings.rechargeMessage
+  const wa = `https://wa.me/${BUSINESS.phoneRaw}?text=${encodeURIComponent(`Hi Mee Bazar, please recharge my shop "${shop.name}". ${used}/${limit} orders used.`)}`
+  if (!blocked && pct < 80) {
+    return (
+      <div className="limit-bar">
+        <div className="row"><small><b>{left}</b> of {limit} orders left</small><small className="muted">{used} used</small></div>
+        <div className="meter"><span style={{ width: pct + '%' }} /></div>
+      </div>
+    )
+  }
+  return (
+    <div className={'limit-card ' + (blocked ? 'stop' : 'soon')}>
+      <b>{blocked ? `⛔ Your ${limit} orders are finished` : `⚠️ Only ${left} order${left === 1 ? '' : 's'} left`}</b>
+      <p>{blocked
+        ? 'Customers cannot place new orders in your shop now. Please recharge or contact admin to continue getting orders.'
+        : `You have used ${used} of ${limit} orders. Please recharge soon so your orders don't stop.`}</p>
+      <div className="meter"><span style={{ width: pct + '%' }} /></div>
+      {msg && <p className="recharge-msg">{msg}</p>}
+      <div className="actions">
+        <a className="btn ghost sm" href={`tel:+${BUSINESS.phoneRaw}`}>📞 Call admin</a>
+        <a className="btn primary sm" href={wa} target="_blank" rel="noreferrer">💬 Recharge on WhatsApp</a>
+      </div>
+    </div>
   )
 }
 
