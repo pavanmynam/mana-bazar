@@ -38,7 +38,7 @@ jobs:
       - name: Install
         run: |
           npm install
-          npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/assets@3 @capacitor-community/speech-recognition@7
+          npm install --no-save @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor/assets@3 @capacitor-community/speech-recognition@8
 
       - name: Build website
         # Play app = no health features: hide ℞ medicines and prescriptions (src/platform.js)
@@ -47,7 +47,12 @@ jobs:
         run: npm run build
 
       - name: Create Android project
-        run: npx cap add android
+        run: |
+          npx cap add android
+          # Play Console needs minSdk 24+ (automatic protection) and targetSdk 36 (new apps)
+          cat android/variables.gradle
+          grep -q "minSdkVersion = 24" android/variables.gradle
+          grep -q "targetSdkVersion = 36" android/variables.gradle
 
       - name: Permissions (camera for scanner, location for nearby shops) and version
         run: |
@@ -91,6 +96,19 @@ jobs:
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
           rm -f "$RUNNER_TEMP/upload.jks"
+
+      - name: Check the bundle meets Play Console rules
+        if: env.KEYSTORE_B64 != ''
+        run: |
+          curl -sSL -o "$RUNNER_TEMP/bundletool.jar" https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+          AAB=android/app/build/outputs/bundle/release/app-release.aab
+          java -jar "$RUNNER_TEMP/bundletool.jar" dump manifest --bundle "$AAB" > "$RUNNER_TEMP/manifest.xml"
+          grep -E "package=|versionCode|uses-sdk" "$RUNNER_TEMP/manifest.xml"
+          grep -q 'package="com.meebazar.app"' "$RUNNER_TEMP/manifest.xml"
+          grep -q 'android:minSdkVersion="24"' "$RUNNER_TEMP/manifest.xml"
+          grep -q 'android:targetSdkVersion="36"' "$RUNNER_TEMP/manifest.xml"
+          jarsigner -verify "$AAB" | tail -1
+          jarsigner -verify "$AAB" | grep -q "jar verified"
 
       - uses: actions/upload-artifact@v4
         if: env.KEYSTORE_B64 != ''
