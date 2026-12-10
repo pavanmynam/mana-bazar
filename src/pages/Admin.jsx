@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from 'react'
-import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, markFeesReceived, FEE_STATUS_LABEL } from '../store'
+import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, markFeesReceived, FEE_STATUS_LABEL, rechargeShop, loadShopUsage, ordersBlocked } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -46,6 +46,7 @@ function Dashboard({ db, goShops }) {
   const gmv = delivered.reduce((s, o) => s + o.total, 0)
   const commission = Math.round(delivered.reduce((s, o) => s + o.itemTotal, 0) * db.settings.commission / 100)
   const pending = db.shops.filter((s) => s.status === 'pending')
+  const limited = db.shops.filter((s) => s.status === 'approved' && !s.isSample && ordersBlocked(s))
   return (
     <>
       <h2 className="page-title">Admin Dashboard</h2>
@@ -59,6 +60,9 @@ function Dashboard({ db, goShops }) {
       </div>
       {pending.length > 0 && (
         <button className="card warn-card" onClick={goShops}>⏳ <b>{pending.length} shop{pending.length > 1 ? 's' : ''}</b> waiting for approval → Review</button>
+      )}
+      {limited.length > 0 && (
+        <button className="card warn-card stop" onClick={goShops}>⛔ <b>{limited.length} shop{limited.length > 1 ? 's' : ''}</b> used all their orders and can't get new orders → Recharge</button>
       )}
       <h3 className="section-title">Shops by category</h3>
       <div className="card">
@@ -139,8 +143,18 @@ function ShopReview({ s, owner, items, salesman, onClose }) {
 
 function Shops({ db }) {
   const [reviewId, setReviewId] = useState(null)
+  const [rechargeId, setRechargeId] = useState(null)
   const [filter, setFilter] = useState('all')
-  const list = db.shops.filter((s) => filter === 'all' || s.status === filter)
+  const [usage, setUsage] = useState({})
+  const shopKey = db.shops.map((s) => s.id + (s.orderLimit ?? '') + (s.unlimitedUntil ?? '') + s.limitReached).join()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { loadShopUsage(db.shops.map((s) => s.id)).then(setUsage) }, [shopKey, db.orders.length])
+  const usageOf = (s) => usage[s.id] || {
+    used: db.orders.filter((o) => o.shopId === s.id && !['cancelled', 'rejected'].includes(o.status)).length,
+    limit: s.orderLimit ?? db.settings.freeOrderLimit ?? 50, unlimitedUntil: s.unlimitedUntil, log: [],
+  }
+  const isLimited = (s) => ordersBlocked(s)
+  const list = db.shops.filter((s) => filter === 'all' || (filter === 'limit' ? isLimited(s) : s.status === filter))
   const itemsOf = new Map()
   for (const p of db.products) itemsOf.set(p.shopId, (itemsOf.get(p.shopId) || 0) + 1)
   const userOf = (id) => id && db.users.find((u) => u.id === id)
@@ -153,7 +167,13 @@ function Shops({ db }) {
             {f[0].toUpperCase() + f.slice(1)} ({f === 'all' ? db.shops.length : db.shops.filter((s) => s.status === f).length})
           </button>
         ))}
+        <button className={filter === 'limit' ? 'active' : ''} onClick={() => setFilter('limit')}>⛔ Limit reached ({db.shops.filter(isLimited).length})</button>
       </div>
+      {rechargeId && db.shops.find((x) => x.id === rechargeId) && (
+        <RechargePanel shop={db.shops.find((x) => x.id === rechargeId)} usage={usageOf(db.shops.find((x) => x.id === rechargeId))}
+          freeLimit={db.settings.freeOrderLimit ?? 50}
+          onDone={() => loadShopUsage(db.shops.map((s) => s.id)).then(setUsage)} onClose={() => setRechargeId(null)} />
+      )}
       {reviewId && db.shops.find((x) => x.id === reviewId) && (() => {
         const rs = db.shops.find((x) => x.id === reviewId)
         return <ShopReview s={rs} owner={db.users.find((u) => u.id === rs.ownerId)} items={itemsOf.get(rs.id) || 0} salesman={userOf(rs.onboardedBy)} onClose={() => setReviewId(null)} />
@@ -173,10 +193,20 @@ function Shops({ db }) {
                     {userOf(s.onboardedBy) && <><br /><small className="muted">🧑‍💼 by {userOf(s.onboardedBy).name}</small></>}</>}</td>
                   <td>{c?.icon} {c?.name}</td>
                   <td>{owner?.name}<br /><small className="muted">{owner?.phone}</small></td>
-                  <td>{db.orders.filter((o) => o.shopId === s.id).length}</td>
+                  <td className="limit-cell">{(() => {
+                    const u = usageOf(s)
+                    const plan = u.unlimitedUntil && u.unlimitedUntil > Date.now()
+                    return <>
+                      <b>{u.used}</b> / {plan ? '♾️' : u.limit}
+                      {!plan && <div className="meter"><span style={{ width: Math.min(100, Math.round((u.used / Math.max(1, u.limit)) * 100)) + '%', background: isLimited(s) ? '#d93025' : undefined }} /></div>}
+                      {isLimited(s) && <span className="badge limit-stop">limit reached</span>}
+                      {plan && <small className="muted">plan till {fmtDay(u.unlimitedUntil)}</small>}
+                    </>
+                  })()}</td>
                   <td><span className={'badge sh-' + s.status}>{s.status}</span>{s.status === 'approved' && !s.open && <small className="muted"> (closed)</small>}</td>
                   <td className="nowrap">
                     <button className="btn sm" onClick={() => { setReviewId(s.id); window.scrollTo(0, 0) }}>{s.status === 'pending' ? '🔍 Review' : 'View'}</button>
+                    <button className={'btn sm ' + (isLimited(s) ? 'primary' : 'ghost')} onClick={() => { setRechargeId(s.id); window.scrollTo(0, 0) }}>⚡ Recharge</button>
                     {s.status !== 'blocked' && <button className="btn danger sm" onClick={() => confirm(`Block ${s.name}?`) && updateShop(s.id, { status: 'blocked' })}>Block</button>}
                   </td>
                 </tr>
@@ -314,6 +344,59 @@ function Users({ db }) {
   )
 }
 
+const fmtDay = (t) => new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
+const addDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); d.setHours(23, 59, 0, 0); return d }
+
+// Admin: give a shop more orders, or unlimited orders until a date.
+function RechargePanel({ shop, usage, freeLimit, onDone, onClose }) {
+  const [custom, setCustom] = useState('')
+  const [date, setDate] = useState('')
+  const [note, setNote] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const plan = usage.unlimitedUntil && usage.unlimitedUntil > Date.now()
+  async function go(args, label) {
+    if (!confirm(`${shop.name}: ${label}?`)) return
+    setBusy(true); setMsg('')
+    const r = await rechargeShop(shop.id, { ...args, note })
+    setBusy(false)
+    if (r.error) return setMsg('⚠️ ' + r.error)
+    setMsg('✅ Done: ' + label); setNote(''); setCustom(''); onDone()
+  }
+  return (
+    <div className="card recharge-panel">
+      <div className="row"><h3>⚡ Recharge · {shop.icon} {shop.name}</h3><button className="btn ghost sm" onClick={onClose}>✕ Close</button></div>
+      <p>Orders used: <b>{usage.used}</b> of <b>{usage.limit}</b>{shop.orderLimit == null && <small className="muted"> (free limit {freeLimit})</small>}
+        {plan ? <> · <span className="badge limit-plan">♾️ Unlimited till {fmtDay(usage.unlimitedUntil)}</span></>
+          : usage.used >= usage.limit ? <> · <span className="badge limit-stop">limit reached – customers can't order</span></> : <> · {usage.limit - usage.used} left</>}</p>
+      <label>Note (optional, e.g. "Paid ₹499 by UPI")<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+      <b>Add more orders</b>
+      <div className="actions left">
+        {[50, 100, 200, 500].map((n) => <button key={n} className="btn primary sm" disabled={busy} onClick={() => go({ add: n }, `add ${n} orders`)}>+{n}</button>)}
+        <input className="mini-input" type="number" min="1" placeholder="other" value={custom} onChange={(e) => setCustom(e.target.value)} />
+        <button className="btn ghost sm" disabled={busy || !(Number(custom) > 0)} onClick={() => go({ add: Number(custom) }, `add ${custom} orders`)}>Add</button>
+      </div>
+      <b>Unlimited orders (subscription)</b>
+      <div className="actions left">
+        {[[30, '1 month'], [90, '3 months'], [365, '1 year']].map(([d, l]) => <button key={d} className="btn ghost sm" disabled={busy} onClick={() => go({ until: addDays(d) }, `unlimited for ${l}`)}>♾️ {l}</button>)}
+        <input className="mini-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <button className="btn ghost sm" disabled={busy || !date} onClick={() => go({ until: new Date(date + 'T23:59:00') }, `unlimited till ${date}`)}>Set date</button>
+        {plan && <button className="btn danger sm" disabled={busy} onClick={() => go({ clearUntil: true }, 'stop unlimited plan')}>Stop plan</button>}
+      </div>
+      {msg && <p>{msg}</p>}
+      {usage.log?.length > 0 && (
+        <details>
+          <summary>Recharge history ({usage.log.length})</summary>
+          {[...usage.log].reverse().map((x, i) => (
+            <div key={i} className="row"><small>{fmtDay(x.at)} · {x.add ? `+${x.add} orders → limit ${x.limit}` : ''}{x.until ? ` ♾️ till ${fmtDay(x.until)}` : ''}{x.clear_until ? ' plan stopped' : ''}</small>
+              <small className="muted">{x.used} used{x.note ? ` · ${x.note}` : ''}</small></div>
+          ))}
+        </details>
+      )}
+    </div>
+  )
+}
+
 function Settings({ db }) {
   const [f, setF] = useState(db.settings)
   const [saved, setSaved] = useState(false)
@@ -333,6 +416,13 @@ function Settings({ db }) {
         </label>
         <small className="muted">Customers paying by UPI pay items to the shop and the delivery fee to this UPI ID. For cash orders, the rider shows this UPI QR at the door. Empty = old flow (whole amount to the shop).</small>
         {!upiOk && <small className="error-text">UPI ID looks like name@bank</small>}
+        <h3 className="section-title">⚡ Free orders per shop</h3>
+        <label>Free orders for every shop<input type="number" min="0" value={f.freeOrderLimit ?? 50} onChange={set('freeOrderLimit')} /></label>
+        <small className="muted">After this many orders a shop can't get new orders until you recharge it (Shops → ⚡ Recharge). Cancelled / rejected orders don't count. Shops you recharged keep their own limit.</small>
+        <label>Message to shop owners when orders finish
+          <textarea rows={3} value={f.rechargeMessage || ''} onChange={(e) => setF({ ...f, rechargeMessage: e.target.value })}
+            placeholder={'e.g. ₹499 = 100 orders, ₹999 = unlimited for 1 month.\nPay to meebazar@ybl and send screenshot on WhatsApp.'} />
+        </label>
         <button className="btn primary" disabled={!upiOk} onClick={() => { updateSettings(f); setSaved(true); setTimeout(() => setSaved(false), 1500) }}>{saved ? 'Saved ✓' : 'Save'}</button>
       </div>
       <DemoShopsSwitch db={db} />

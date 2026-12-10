@@ -706,3 +706,27 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .vscan-head.with-find { grid-template-columns: 22px 52px 1fr auto; }
 .size-input { display: flex; gap: 4px; } .size-input input { flex: 1; min-width: 0; } .size-input select { width: auto; padding-left: 4px; padding-right: 4px; }
 .vscan-grid.size3 { grid-template-columns: 1.6fr 1fr 1fr; }
+
+/* free order limit (shop owner) */
+.limit-bar { background: #fff; border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.limit-bar.ok { color: #0c831f; font-size: 14px; }
+.meter { height: 8px; background: #eef0f3; border-radius: 6px; overflow: hidden; margin-top: 6px; }
+.meter span { display: block; height: 100%; background: #0c831f; border-radius: 6px; }
+.limit-card { border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+.limit-card p { margin: 6px 0; font-size: 14px; }
+.limit-card.soon { background: #fff4e5; color: #8a5300; }
+.limit-card.soon .meter span { background: #f59e0b; }
+.limit-card.stop { background: #fdecea; color: #b3261e; border: 1.5px solid #f5c2c0; }
+.limit-card.stop .meter span { background: #d93025; }
+.recharge-msg { background: rgba(255,255,255,.7); padding: 8px 10px; border-radius: 8px; color: #333; white-space: pre-line; }
+.limit-cell small { display: block; }
+.limit-cell .meter { width: 90px; height: 6px; }
+.badge.limit-stop { background: #fdecea; color: #d93025; }
+.badge.limit-plan { background: #e8f5ec; color: #0c831f; }
+.warn-card.stop { background: #fdecea; color: #b3261e; }
+.recharge-panel { border: 2px solid #ff5722; }
+.recharge-panel h3 { margin: 0; }
+.recharge-panel b { display: block; margin-top: 10px; }
+.actions.left { justify-content: flex-start; align-items: center; }
+.mini-input { width: 110px !important; padding: 6px 8px !important; margin: 2px !important; }
+.recharge-panel details { margin-top: 12px; }

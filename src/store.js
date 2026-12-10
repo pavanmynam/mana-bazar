@@ -47,8 +47,13 @@ function mapShop(r) {
     drugLicense: r.drug_license_number || '', tradeLicense: r.trade_license_number || '',
     kycNote: r.kyc_note || '', notice: r.notice || '', createdAt: Date.parse(r.created_at),
     onboardedBy: r.onboarded_by || null,
+    // Free-order limit: blocked when all its orders are used and no plan is running.
+    orderLimit: r.order_limit ?? null, limitReached: !!r.limit_reached,
+    unlimitedUntil: r.unlimited_until ? Date.parse(r.unlimited_until) : null,
   }
 }
+// Shop has used all its free / recharged orders (and has no running plan).
+export const ordersBlocked = (shop) => !!shop?.limitReached && !(shop.unlimitedUntil && shop.unlimitedUntil > Date.now())
 function mapProduct(r) {
   return {
     id: r.id, shopId: r.shop_id, name: r.name, description: r.description, price: num(r.price),
@@ -145,7 +150,8 @@ async function fetchAllProducts() {
 // them, through the shop_private() database function.
 export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, ' +
   'is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km, rating_avg, rating_count, ' +
-  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice'
+  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, ' +
+  'order_limit, unlimited_until, limit_reached'
 // shops.onboarded_by is not readable directly (selecting it fails the whole
 // read); admin and salesmen get it through shop_onboarders().
 async function withOnboarders(rows, role) {
@@ -406,7 +412,9 @@ export async function refresh() {
             // Demo shops stay hidden from customers unless the admin turns them on.
             showDemoShops: cfg.data.show_demo_shops === true,
             // Mee Bazar's own UPI ID: customers pay the delivery fee here.
-            companyUpiId: cfg.data.company_upi_id || '' }
+            companyUpiId: cfg.data.company_upi_id || '',
+            // Free orders per shop before it needs a recharge.
+            freeOrderLimit: cfg.data.free_order_limit ?? 50, rechargeMessage: cfg.data.recharge_message || '' }
         : emptyDb.settings,
     }
     if (!adm.error) adminExists = !!adm.data
@@ -1037,6 +1045,13 @@ export async function updateSettings(patch) {
     delivery_fee: patch.deliveryFee, free_delivery_above: patch.freeDeliveryAbove, commission_percent: patch.commission,
   }).eq('id', 1)
   report(error)
+  if (patch.freeOrderLimit !== undefined) {
+    const r = await supabase.from('settings').update({
+      free_order_limit: Math.max(0, Math.round(Number(patch.freeOrderLimit) || 0)),
+      recharge_message: String(patch.rechargeMessage || '').trim() || null,
+    }).eq('id', 1)
+    if (r.error) alert(/free_order_limit/.test(r.error.message || '') ? 'Run the "30. FREE ORDER LIMIT PER SHOP" SQL in Supabase first.' : fail(r.error))
+  }
   // Saved on its own so the other settings still save on an older database.
   if (patch.companyUpiId !== undefined) {
     const upi = String(patch.companyUpiId || '').trim() || null
@@ -1044,6 +1059,28 @@ export async function updateSettings(patch) {
     if (r.error) alert(/company_upi_id/.test(r.error.message || '') ? 'Run the "25. LIVE RIDER TRACKING, DELIVERY PIN" SQL in Supabase first.' : fail(r.error))
   }
   await refresh()
+}
+
+// ---------- free order limit per shop ----------
+// Owner / admin: { [shopId]: { used, limit, unlimitedUntil, log } }
+export async function loadShopUsage(shopIds) {
+  if (!shopIds?.length) return {}
+  const { data, error } = await supabase.rpc('shop_order_usage', { shop_ids: shopIds })
+  if (error) { console.warn(error); return {} }
+  return Object.fromEntries((data || []).map((r) => [r.id, {
+    used: r.used, limit: r.order_limit, unlimitedUntil: r.unlimited_until ? Date.parse(r.unlimited_until) : null,
+    log: (r.recharge_log || []).map((x) => ({ ...x, at: Date.parse(x.at), until: x.until ? Date.parse(x.until) : null })),
+  }]))
+}
+// Admin: add orders and / or give unlimited orders until a date (clearUntil removes the plan).
+export async function rechargeShop(shopId, { add = 0, until = null, clearUntil = false, note = '' }) {
+  const { error } = await supabase.rpc('admin_recharge_shop', {
+    p_shop: shopId, p_add: Math.max(0, Math.round(Number(add) || 0)),
+    p_until: until ? new Date(until).toISOString() : null, p_clear_until: !!clearUntil, p_note: note || null,
+  })
+  if (error) return { error: fail(error) }
+  await refresh()
+  return { ok: true }
 }
 
 // ---------- cart (one shop at a time, like Swiggy) ----------
