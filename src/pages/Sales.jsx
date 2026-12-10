@@ -164,7 +164,7 @@ function ShopDetail({ db, shop, orders, starter, back }) {
   return (
     <>
       <button className="btn ghost sm" onClick={() => { reloadData(); back() }}>← My shops</button>
-      <div className="card">
+      <div className="card sales-head">
         <div className="row"><h3 style={{ margin: 0 }}>{c?.icon || shop.icon} {shop.name}</h3><StatusBadge s={shop.status} /></div>
         <small className="muted">{c?.name} · 📞 {shop.phone} · 📦 {n} items</small>
         <small className="muted">{shop.address}</small>
@@ -172,7 +172,7 @@ function ShopDetail({ db, shop, orders, starter, back }) {
         {shop.status === 'approved' && <small className={orders?.today ? 'muted' : 'error-text'}>🧾 Today {orders?.today || 0} orders ({orders?.todayDelivered || 0} delivered) · total {orders?.total || 0} ({orders?.delivered || 0} delivered)</small>}
       </div>
       {shop.status !== 'approved' && (
-        <div className="card">
+        <div className="card sales-head">
           <b>{rd.ready ? '✅ Ready for approval' : '⏳ Approval ki inka kavali'}</b>
           {rd.checks.map((k) => <small key={k.key} className={k.ok ? 'muted' : 'error-text'}>{k.ok ? '✅' : '❌'} {k.label}</small>)}
           {rd.soft.map((k) => <small key={k.key} className="muted">{k.ok ? '✅' : '➖'} {k.label}{k.ok ? '' : ' (optional)'}</small>)}

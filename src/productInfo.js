@@ -46,10 +46,10 @@ export async function searchWeb(q, signal) {
   // Plain words only (the search box speaks Lucene); the last word is a prefix,
   // so "aashir" already finds Aashirvaad.
   const words = String(q || '').replace(/[^\p{L}\p{N}\s]+/gu, ' ').trim().split(/\s+/).filter(Boolean)
-  if (words.join('').length < 3) return []
+  if (words.join('').length < 4) return [] // shorter words bring random foreign packs
   const query = words.map((w, i) => (i === words.length - 1 && w.length >= 2 ? `${w}*` : w)).join(' ')
   try {
-    const url = `${OFF_SEARCH}?q=${encodeURIComponent(query)}&page_size=12&fields=product_name,brands,quantity,image_front_small_url,code`
+    const url = `${OFF_SEARCH}?q=${encodeURIComponent(query)}&page_size=24&fields=product_name,brands,quantity,image_front_small_url,code,countries`
     const r = await fetch(url, { signal })
     if (!r.ok) return []
     const j = await r.json()
@@ -61,9 +61,12 @@ export async function searchWeb(q, signal) {
       const key = norm(name) + '|' + norm(p.quantity)
       if (seen.has(key)) continue
       seen.add(key)
-      out.push({ name, unit: String(p.quantity || '').trim(), image: p.image_front_small_url || null, code: p.code || '' })
+      const india = (p.countries || []).includes('en:india')
+      out.push({ name, unit: String(p.quantity || '').trim(), image: p.image_front_small_url || null, code: p.code || '', india })
     }
-    return out.sort((a, b) => (b.image ? 1 : 0) - (a.image ? 1 : 0)).slice(0, 8)
+    // Indian packs first, then packs with a photo.
+    const rank = (x) => (x.india ? 0 : 2) + (x.image ? 0 : 1)
+    return out.sort((a, b) => rank(a) - rank(b)).slice(0, 8)
   } catch {
     return []
   }

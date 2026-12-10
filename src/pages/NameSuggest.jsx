@@ -16,10 +16,10 @@ export function NameSuggest({ category, value, onPick, hide = false }) {
   useEffect(() => { if (value !== last.current) setClosed(false) }, [value])
 
   const q = String(value || '').trim()
-  const fromMaster = q.length >= 2 ? matchMaster(master, q, 6) : []
+  const fromMaster = q.length >= 2 ? matchMaster(master, q, 8) : []
 
   useEffect(() => {
-    if (hide || closed || q.length < 3) { setWeb([]); setWebBusy(false); return undefined }
+    if (hide || closed || q.replace(/\s+/g, '').length < 4) { setWeb([]); setWebBusy(false); return undefined }
     const ctl = new AbortController()
     setWebBusy(true)
     const t = setTimeout(() => {
