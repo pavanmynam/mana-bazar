@@ -41,6 +41,9 @@ jobs:
           npm install --no-save @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7 @capacitor/assets@3 @capacitor-community/speech-recognition@7
 
       - name: Build website
+        # Play app = no health features: hide ℞ medicines and prescriptions (src/platform.js)
+        env:
+          VITE_PLAY_BUILD: '1'
         run: npm run build
 
       - name: Create Android project
