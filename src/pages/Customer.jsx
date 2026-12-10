@@ -4,7 +4,9 @@ import {
   availablePromos, checkPromo, paymentsConfig, payOnline, fetchShopReviews, fetchOrderReview, submitReview, changeMyPassword,
   money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
   fetchRiderPosition, fetchDeliveryPin, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
+  uploadPrescription,
 } from '../store'
+import { sellable, OTC_ONLY } from '../platform'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
 import { useDeliveryLocation, LocationSheet, useNow, gpsFix, reverseGeocode, saveLocation } from '../location'
@@ -124,8 +126,8 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
   const dq = useDeferredValue(q)
   const query = dq.trim()
   const openIds = useMemo(() => new Set(shops.map((s) => s.id)), [shops])
-  const index = useMemo(() => buildIndex(db.products.filter((p) => openIds.has(p.shopId)), shops, CATEGORIES), [db.products, shops, openIds])
-  const barcodeHits = query ? db.products.filter((p) => p.barcode && p.barcode === query && openIds.has(p.shopId)) : []
+  const index = useMemo(() => buildIndex(db.products.filter((p) => openIds.has(p.shopId) && sellable(p)), shops, CATEGORIES), [db.products, shops, openIds])
+  const barcodeHits = query ? db.products.filter((p) => p.barcode && p.barcode === query && openIds.has(p.shopId) && sellable(p)) : []
   const matchingProducts = query ? [...barcodeHits, ...searchProducts(index, query).map((r) => r.p).filter((p) => !barcodeHits.includes(p))] : []
   useEffect(() => { setShowAll(false) }, [query])
 
@@ -283,7 +285,7 @@ function SearchHit({ p, s, km, cart, openShop }) {
       <div className="p-info">
         <b>{p.name}</b>
         <small>{p.unit}</small>
-        {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}
+        {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
         <div><span className="price">{money(p.price)}</span>{p.mrp > p.price && <s>{money(p.mrp)}</s>}</div>
         <small className="hit-shop">{s?.icon} {s?.name}{km != null ? ` · 📍 ${km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km'}` : ''}{s && !s.open ? ' · Closed now' : ''}</small>
       </div>
@@ -305,7 +307,7 @@ function ShopPage({ db, cart, shopId, back }) {
   const [type, setType] = useState('')
   const [detail, setDetail] = useState(null)
   const [limit, sentinel, more] = useShowMore(40, `${shopId}|${type}|${q}`)
-  const all = useMemo(() => db.products.filter((p) => p.shopId === shopId), [db.products, shopId])
+  const all = useMemo(() => db.products.filter((p) => p.shopId === shopId && sellable(p)), [db.products, shopId])
   const [loadTry, setLoadTry] = useState(0)
   const [loadFailed, setLoadFailed] = useState(false)
   useEffect(() => {
@@ -385,7 +387,7 @@ function ShopPage({ db, cart, shopId, back }) {
                 <div className="p-info">
                   <b>{p.name}</b>
                   <small>{p.unit}</small>
-                  {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}
+                  {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
                   <div>
                     <span className="price">{money(p.price)}</span>
                     {p.mrp > p.price && <><s>{money(p.mrp)}</s><span className="off">{Math.round((1 - p.price / p.mrp) * 100)}% off</span></>}
@@ -424,7 +426,7 @@ function ProductDetail({ p, controls, onClose }) {
         ) : <div className="sheet-emoji">{p.emoji || '📦'}</div>}
         <h3>{p.name}</h3>
         <p className="muted">{p.unit}{p.type ? ` · ${p.type}` : ''}</p>
-        {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}
+        {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
         <div className="row">
           <div>
             <span className="price big">{money(p.price)}</span>
@@ -450,6 +452,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   const [upiConfirmed, setUpiConfirmed] = useState(false)
   const [placing, setPlacing] = useState(false)
   const [promo, setPromo] = useState(null) // { code, discount, description }
+  const [rx, setRx] = useState(null) // uploaded prescription { path, name }
   const dloc = useDeliveryLocation()
   const [online, setOnline] = useState(false)
   useEffect(() => { paymentsConfig().then((c) => setOnline(!!c.enabled)) }, [])
@@ -463,19 +466,23 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   const t = { ...base, discount, total: base.total - discount }
   const products = db.products
   const upiReady = payment !== 'UPI' || upiConfirmed
+  // Medicines marked ℞ by the shop: the order needs a prescription (the server checks too).
+  const rxItems = cart.items.filter((it) => products.find((x) => x.id === it.productId)?.rxRequired)
+  const rxMissing = rxItems.length > 0 && !rx
 
   async function order() {
     if (placing) return
     if (!address.trim()) return alert('Please enter delivery address')
     if (!shop.open) return alert('Shop is closed now')
+    if (rxMissing) return alert('Please attach a prescription for the ℞ medicines first')
     if (payment === 'UPI' && !upiConfirmed) return alert("Please confirm you've completed the UPI payment first")
-    setPlacing(true)
     if (where === 'other' && receiver.phone && !/^[6-9]\d{9}$/.test(receiver.phone.trim())) return alert("Please enter the receiver's 10-digit mobile number")
+    setPlacing(true)
     if (where === 'mine' && (saveAddr || !user.address) && address.trim() !== (user.address || '')) updateUser(user.id, { address: address.trim() })
     const who = where === 'other' && (receiver.name.trim() || receiver.phone.trim())
       ? `Receiver: ${[receiver.name.trim(), receiver.phone.trim()].filter(Boolean).join(' ')}` : ''
     const fullNote = [note.trim(), who].filter(Boolean).join(' · ')
-    const res = await placeOrder({ address: address.trim(), payment, note: fullNote, promoCode: promo?.code, lat: dloc?.lat ?? user.lat, lng: dloc?.lng ?? user.lng })
+    const res = await placeOrder({ address: address.trim(), payment, note: fullNote, promoCode: promo?.code, lat: dloc?.lat ?? user.lat, lng: dloc?.lng ?? user.lng, prescriptionPath: rxItems.length ? rx?.path : null })
     setPlacing(false)
     if (res.error) {
       if (/promo/i.test(res.error)) setPromo(null)
@@ -504,6 +511,9 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
             </div>
           )
         })}
+        {rxItems.length > 0 && (!OTC_ONLY
+          ? <PrescriptionUpload items={rxItems} rx={rx} setRx={setRx} />
+          : <div className="note">℞ {rxItems.map((i) => i.name).join(', ')} need a prescription. Please remove them here and order them on www.meebazar.shop.</div>)}
       </div>
       <div className="card">
         <div className="deliver-box">
@@ -554,10 +564,42 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
           <small className="muted">Items {money(t.total - t.deliveryFee)} → {shop.name} · Delivery fee {money(t.deliveryFee)} → Mee Bazar{payment === 'COD' ? ' (pay the rider: cash, or scan Mee Bazar QR on their phone)' : ''}</small>
         )}
       </div>
-      <button className="btn primary block lg" disabled={!upiReady || placing} onClick={order}>
-        {placing ? 'Placing order…' : payment === 'UPI' && !upiConfirmed ? 'Confirm payment above first' : payment === 'RAZORPAY' ? `Place Order & Pay · ${money(t.total)}` : `Place Order · ${money(t.total)}`}
+      <button className="btn primary block lg" disabled={!upiReady || placing || rxMissing} onClick={order}>
+        {placing ? 'Placing order…' : rxMissing ? (OTC_ONLY ? '℞ Remove the prescription medicines first' : '℞ Attach prescription above first') : payment === 'UPI' && !upiConfirmed ? 'Confirm payment above first' : payment === 'RAZORPAY' ? `Place Order & Pay · ${money(t.total)}` : `Place Order · ${money(t.total)}`}
       </button>
     </>
+  )
+}
+
+// Prescription for ℞ medicines: photo or PDF, kept private (only this shop and Mee Bazar admin see it).
+function PrescriptionUpload({ items, rx, setRx }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  async function pick(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(true); setErr('')
+    const r = await uploadPrescription(file)
+    setBusy(false)
+    if (r.error) return setErr(r.error)
+    setRx({ path: r.path, name: r.name })
+  }
+  return (
+    <div className="warn rx-upload">
+      ℞ <b>Prescription needed</b> for {items.map((i) => i.name).join(', ')}.
+      <br /><small>ప్రిస్క్రిప్షన్ ఫోటో పెట్టండి. షాప్ వాళ్ళు చూసి సరిగ్గా ఉంటేనే మందులు ఇస్తారు.</small>
+      <div className="rx-file">
+        <label className="btn sm rx-attach">
+          📷 {rx ? 'Change' : 'Attach prescription'}
+          <input type="file" accept="image/*,application/pdf" onChange={pick} hidden />
+        </label>
+        {busy && <small>Uploading…</small>}
+        {rx && !busy && <small>✅ {rx.name || 'Prescription attached'}</small>}
+      </div>
+      {err && <small className="error">{err}</small>}
+      <small className="muted">Only this shop and Mee Bazar can see it. The shop may cancel the order if it is not a valid doctor's prescription.</small>
+    </div>
   )
 }
 
@@ -808,7 +850,9 @@ function TrackOrder({ db, id, back }) {
         )}
       </div>
       <div className="card">
-        {o.items.map((i) => <div key={i.productId} className="cart-row"><span>{i.emoji} {i.name} × {i.qty}</span><b>{money(i.price * i.qty)}</b></div>)}
+        {o.items.map((i) => <div key={i.productId} className="cart-row"><span>{i.emoji} {i.name}{i.rx && <span className="rx-tag">℞</span>} × {i.qty}</span><b>{money(i.price * i.qty)}</b></div>)}
+        {o.rejectReason && <p className="warn">❌ {o.rejectReason}</p>}
+        {o.prescriptionPath && <p className="muted">℞ Prescription sent to the shop</p>}
         <div className="bill">
           <div><span>Delivery</span><span>{o.deliveryFee ? money(o.deliveryFee) : 'FREE'}</span></div>
           {o.discount > 0 && <div><span>Discount</span><span>− {money(o.discount)}</span></div>}
@@ -1189,7 +1233,7 @@ function BuyAgain({ db, user, cart, t, openShop, goTab }) {
   const pastKey = pastShops.join(',')
   useEffect(() => { ensureShopProducts(pastKey ? pastKey.split(',') : []) }, [pastKey])
   const shopOf = new Map(db.shops.map((s) => [s.id, s]))
-  const byId = new Map(db.products.map((p) => [p.id, p]))
+  const byId = new Map(db.products.filter(sellable).map((p) => [p.id, p]))
   const seen = new Set()
   const items = []
   for (const o of db.orders.filter((x) => x.customerId === user.id && x.status === 'delivered')) {

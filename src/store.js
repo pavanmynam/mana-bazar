@@ -54,13 +54,14 @@ function mapProduct(r) {
     id: r.id, shopId: r.shop_id, name: r.name, description: r.description, price: num(r.price),
     mrp: num(r.mrp ?? r.price), unit: r.unit, emoji: r.emoji, imageUrl: r.image_url, inStock: r.in_stock,
     barcode: r.barcode || '', images: r.images?.length ? r.images : (r.image_url ? [r.image_url] : []),
-    type: r.product_type || '', stockQty: r.stock_qty, offer: r.offer_text || '',
+    type: r.product_type || '', stockQty: r.stock_qty, offer: r.offer_text || '', rxRequired: !!r.rx_required,
   }
 }
 function mapOrder(r) {
   return {
     id: r.id, code: r.code, customerId: r.customer_id, shopId: r.shop_id, partnerId: r.delivery_partner_id,
-    items: (r.items || []).map((i) => ({ productId: i.product_id, name: i.name, price: num(i.price), qty: i.qty, unit: i.unit, emoji: i.emoji })),
+    items: (r.items || []).map((i) => ({ productId: i.product_id, name: i.name, price: num(i.price), qty: i.qty, unit: i.unit, emoji: i.emoji, rx: !!i.rx })),
+    prescriptionPath: r.prescription_path || null, rejectReason: r.reject_reason || '',
     itemTotal: num(r.item_total), deliveryFee: num(r.delivery_fee), discount: num(r.discount), total: num(r.total),
     payment: String(r.payment_method || '').toUpperCase(), paymentStatus: r.payment_status,
     feeStatus: r.fee_status || 'none', feeReceivedAt: r.fee_received_at ? Date.parse(r.fee_received_at) : null,
@@ -771,6 +772,7 @@ export async function saveProduct(p) {
   if ('description' in p) row.description = (p.description || '').trim() || null
   if ('type' in p) row.product_type = (p.type || '').trim() || null
   if ('offer' in p) row.offer_text = (p.offer || '').trim() || null
+  if ('rxRequired' in p) row.rx_required = !!p.rxRequired
   if ('stockQty' in p) row.stock_qty = p.stockQty === '' || p.stockQty == null ? null : Math.max(0, parseInt(p.stockQty, 10) || 0)
   if ('images' in p) { row.images = (p.images || []).slice(0, 3); row.image_url = row.images[0] || null }
   let error, id = p.id
@@ -978,6 +980,22 @@ export async function uploadKycDoc(file, type) {
   const { error } = await supabase.storage.from('kyc-docs').upload(path, body, { contentType: isPdf ? 'application/pdf' : 'image/jpeg' })
   if (error) return { error: fail(error) }
   return { doc: { type, path, name: file.name, uploadedAt: new Date().toISOString() } }
+}
+// Private prescription for a medicine order (only the customer, that shop's owner and admin can open it).
+export async function uploadPrescription(file) {
+  if (!session.userId) return { error: 'Please login again' }
+  if (file.size > 10 * 1024 * 1024) return { error: 'File is too big (max 10 MB)' }
+  const isPdf = file.type === 'application/pdf'
+  if (!isPdf && !/^image\//.test(file.type)) return { error: 'Please choose a photo or PDF of the prescription' }
+  const body = isPdf ? file : await shrinkImage(file, 1800, 0.85)
+  const path = `${session.userId}/${randomName(isPdf ? 'pdf' : 'jpg')}`
+  const { error } = await supabase.storage.from('prescriptions').upload(path, body, { contentType: isPdf ? 'application/pdf' : 'image/jpeg' })
+  if (error) return { error: fail(error) }
+  return { path, name: file.name }
+}
+export async function prescriptionUrl(path) {
+  const { data, error } = await supabase.storage.from('prescriptions').createSignedUrl(path, 600)
+  return error ? null : data.signedUrl
 }
 export async function kycDocUrl(path) {
   const { data, error } = await supabase.storage.from('kyc-docs').createSignedUrl(path, 600)
@@ -1205,7 +1223,7 @@ export async function adminSetPassword(userId, newPassword) {
 // ---------- orders ----------
 // The server re-calculates prices, delivery fee and discount, so nobody
 // can change the amount from the browser. Returns { id } or { error }.
-export async function placeOrder({ address, payment, note, promoCode, lat, lng }) {
+export async function placeOrder({ address, payment, note, promoCode, lat, lng, prescriptionPath }) {
   const cart = session.cart
   if (!cart) return { error: 'Cart is empty' }
   const { data, error } = await supabase.rpc('place_order', {
@@ -1217,6 +1235,7 @@ export async function placeOrder({ address, payment, note, promoCode, lat, lng }
     p_payment_method: String(payment).toLowerCase(),
     p_note: note || null,
     p_promo_code: promoCode || null,
+    ...(prescriptionPath ? { p_prescription_path: prescriptionPath } : {}),
   })
   if (error) return { error: fail(error) }
   pushApi('push-shop', { orderId: data.id }).catch(() => {}) // alert the shop owner's phone
@@ -1237,6 +1256,13 @@ export async function confirmUpiPayment(id, received) {
   const { error } = await supabase.from('orders').update(received ? { payment_status: 'paid' } : { payment_status: 'failed', status: 'rejected' }).eq('id', id)
   report(error)
   await refresh()
+}
+// Shop owner rejects a new order with a reason the customer sees (e.g. prescription not valid).
+export async function rejectOrder(id, reason) {
+  const { error } = await supabase.from('orders').update({ status: 'rejected', reject_reason: reason || null }).eq('id', id)
+  report(error)
+  await refresh()
+  return error ? { error: fail(error) } : { ok: true }
 }
 export async function setOrderStatus(id, status) {
   const { error } = await supabase.from('orders').update({ status }).eq('id', id)

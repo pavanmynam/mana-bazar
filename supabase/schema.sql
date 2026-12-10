@@ -2323,11 +2323,21 @@ drop policy if exists shops_sales_read on public.shops;
 create policy shops_sales_read on public.shops for select using (onboarded_by = auth.uid());
 drop policy if exists shops_sales_update on public.shops;
 create policy shops_sales_update on public.shops for update using (public.sales_can_edit(id));
+-- Products policies are only for logged-in users, and the shop lookup runs as
+-- security definer: customers can't read shops.onboarded_by, and anon can't run
+-- sales_can_edit, so a plain subquery here broke product loading for everyone.
+create or replace function public.shop_onboarded_by_me(p_shop uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null
+     and exists (select 1 from public.shops s where s.id = p_shop and s.onboarded_by = auth.uid())
+$$;
+revoke all on function public.shop_onboarded_by_me(uuid) from public, anon;
+grant execute on function public.shop_onboarded_by_me(uuid) to authenticated;
 drop policy if exists products_sales_read on public.products;
-create policy products_sales_read on public.products for select
-  using (exists (select 1 from public.shops s where s.id = products.shop_id and s.onboarded_by = auth.uid()));
+create policy products_sales_read on public.products for select to authenticated
+  using (public.shop_onboarded_by_me(shop_id));
 drop policy if exists products_sales_write on public.products;
-create policy products_sales_write on public.products for all
+create policy products_sales_write on public.products for all to authenticated
   using (public.sales_can_edit(shop_id)) with check (public.sales_can_edit(shop_id));
 
 -- Admin: turn a customer account into a salesman (or back).
@@ -2387,3 +2397,154 @@ begin
 end $$;
 revoke execute on function public.master_learn(text, text, text, numeric, text, text, text, text) from public, anon;
 grant execute on function public.master_learn(text, text, text, numeric, text, text, text, text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- 29. PRESCRIPTIONS (medicines marked Rx are sold only against a prescription)
+-- The shop owner marks a medicine "Needs prescription". If the cart has one,
+-- the customer must attach a prescription photo / PDF; the order cannot be
+-- placed without it (checked here, not only in the app). Only the customer,
+-- the shop owner of that order and admin can open the file. A medical shop
+-- cannot be approved without a drug licence number.
+-- ---------------------------------------------------------------------
+alter table public.products add column if not exists rx_required boolean not null default false;
+alter table public.orders add column if not exists prescription_path text;   -- file in private 'prescriptions' bucket
+alter table public.orders add column if not exists reject_reason text;       -- shown to the customer
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('prescriptions', 'prescriptions', false, 10485760, array['image/jpeg', 'image/png', 'image/webp', 'application/pdf'])
+on conflict (id) do update set public = false, file_size_limit = excluded.file_size_limit,
+  allowed_mime_types = excluded.allowed_mime_types;
+
+-- Files live under <customer-id>/...; the customer uploads only into their own folder.
+drop policy if exists rx_write on storage.objects;
+create policy rx_write on storage.objects for insert
+  with check (bucket_id = 'prescriptions' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists rx_read on storage.objects;
+create policy rx_read on storage.objects for select
+  using (bucket_id = 'prescriptions' and (
+    (storage.foldername(name))[1] = auth.uid()::text
+    or public.is_admin()
+    or exists (select 1 from public.orders o join public.shops s on s.id = o.shop_id
+               where o.prescription_path = storage.objects.name and s.owner_id = auth.uid())));
+
+-- Every new order (through place_order or a direct insert): Rx items need a
+-- prescription that this customer uploaded. Once placed, it cannot be swapped.
+create or replace function public.check_order_prescription() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare rx text;
+begin
+  if tg_op = 'UPDATE' then
+    if not public.is_trusted() then new.prescription_path := old.prescription_path; end if;
+    return new;
+  end if;
+  select string_agg(p.name, ', ') into rx
+    from jsonb_array_elements(new.items) i
+    join public.products p on p.id = (i->>'product_id')::uuid
+   where p.rx_required;
+  if rx is null then return new; end if;
+  if new.prescription_path is null
+     or not exists (select 1 from storage.objects f
+                    where f.bucket_id = 'prescriptions' and f.name = new.prescription_path
+                      and (storage.foldername(f.name))[1] =
+                          (case when public.is_trusted() then new.customer_id else auth.uid() end)::text) then
+    raise exception 'Please attach a prescription for: %', rx;
+  end if;
+  return new;
+end $$;
+drop trigger if exists check_order_prescription on public.orders;
+create trigger check_order_prescription
+  before insert or update of prescription_path on public.orders
+  for each row execute function public.check_order_prescription();
+revoke execute on function public.check_order_prescription() from public, anon, authenticated;
+
+-- A medical shop needs a drug licence number before it is approved (demo shops excepted).
+create or replace function public.require_drug_licence() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.category_id = 'medical' and new.status = 'approved' and not coalesce(new.is_sample, false)
+     and (tg_op = 'INSERT' or old.status is distinct from 'approved')
+     and coalesce(trim(new.drug_license_number), '') = '' then
+    raise exception 'Add the drug licence number before approving a medical shop';
+  end if;
+  return new;
+end $$;
+drop trigger if exists require_drug_licence on public.shops;
+create trigger require_drug_licence
+  before insert or update of status on public.shops
+  for each row execute function public.require_drug_licence();
+revoke execute on function public.require_drug_licence() from public, anon, authenticated;
+
+-- place_order with the prescription file (replaces the version in section 8).
+drop function if exists public.place_order(uuid, jsonb, text, double precision, double precision, text, text, text, boolean);
+create or replace function public.place_order(
+  p_shop_id uuid,
+  p_items jsonb,              -- [{"product_id": "...", "qty": 2}, ...]
+  p_address text,
+  p_lat double precision,
+  p_lng double precision,
+  p_payment_method text,
+  p_note text default null,
+  p_promo_code text default null,
+  p_allow_substitutes boolean default true,
+  p_prescription_path text default null
+) returns public.orders
+language plpgsql security definer set search_path = public as $$
+declare
+  shop public.shops;
+  cfg public.settings;
+  promo public.promo_codes;
+  line jsonb;
+  prod public.products;
+  lines jsonb := '[]'::jsonb;
+  item_total numeric := 0;
+  fee numeric := 0;
+  disc numeric := 0;
+  result public.orders;
+begin
+  if auth.uid() is null then raise exception 'Please log in first'; end if;
+  select * into shop from public.shops where id = p_shop_id;
+  if shop.id is null or shop.status <> 'approved' then raise exception 'Shop not available'; end if;
+  if not shop.is_open then raise exception 'Shop is closed right now'; end if;
+  if p_payment_method not in ('cod','upi','razorpay') then raise exception 'Invalid payment method'; end if;
+
+  for line in select * from jsonb_array_elements(p_items) loop
+    select * into prod from public.products
+      where id = (line->>'product_id')::uuid and shop_id = p_shop_id;
+    if prod.id is null then raise exception 'Item not found'; end if;
+    if not prod.in_stock then raise exception '% is out of stock', prod.name; end if;
+    if coalesce((line->>'qty')::int, 0) < 1 then raise exception 'Invalid quantity'; end if;
+    lines := lines || jsonb_build_array(jsonb_build_object(
+      'product_id', prod.id, 'name', prod.name, 'price', prod.price,
+      'qty', (line->>'qty')::int, 'unit', prod.unit, 'emoji', prod.emoji, 'rx', prod.rx_required));
+    item_total := item_total + prod.price * (line->>'qty')::int;
+  end loop;
+  if jsonb_array_length(lines) = 0 then raise exception 'Cart is empty'; end if;
+  if item_total < shop.min_order then raise exception 'Minimum order is ₹%', shop.min_order; end if;
+
+  select * into cfg from public.settings where id = 1;
+  fee := case when item_total >= cfg.free_delivery_above then 0 else cfg.delivery_fee end;
+
+  if p_promo_code is not null and length(trim(p_promo_code)) > 0 then
+    select * into promo from public.promo_codes
+      where code = upper(trim(p_promo_code)) and active
+        and (expires_at is null or expires_at > now())
+        and (shop_id is null or shop_id = p_shop_id);
+    if promo.code is null then raise exception 'Invalid or expired promo code'; end if;
+    if item_total < promo.min_order then raise exception 'Promo needs minimum ₹%', promo.min_order; end if;
+    disc := case when promo.discount_type = 'flat' then promo.value
+                 else round(item_total * promo.value / 100, 2) end;
+    if promo.max_discount is not null then disc := least(disc, promo.max_discount); end if;
+    disc := least(disc, item_total);
+  end if;
+
+  insert into public.orders (customer_id, shop_id, items, item_total, delivery_fee, discount,
+                             promo_code, total, payment_method, address, lat, lng, note, allow_substitutes,
+                             prescription_path)
+  values (auth.uid(), p_shop_id, lines, item_total, fee, disc,
+          promo.code, item_total + fee - disc, p_payment_method, p_address, p_lat, p_lng, p_note, p_allow_substitutes,
+          nullif(trim(p_prescription_path), ''))
+  returning * into result;
+  return result;
+end $$;
+revoke execute on function public.place_order(uuid, jsonb, text, double precision, double precision, text, text, text, boolean, text) from public, anon;
+grant execute on function public.place_order(uuid, jsonb, text, double precision, double precision, text, text, text, boolean, text) to authenticated;
