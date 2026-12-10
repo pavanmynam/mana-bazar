@@ -703,3 +703,4 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .photo-strip span { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(255,255,255,.7); }
 .grid2 > .span2 { grid-column: 1 / -1; }
 .sales-head small { display: block; margin-top: 4px; }
+.vscan-head.with-find { grid-template-columns: 22px 52px 1fr auto; }

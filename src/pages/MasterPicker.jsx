@@ -115,7 +115,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
 
           {shown.map((x) => (
             <div key={x.id} className={'vscan-item' + (x.on ? '' : ' off')}>
-              <div className="vscan-head">
+              <div className={'vscan-head' + (x.image ? '' : ' with-find')}>
                 <input type="checkbox" checked={x.on} disabled={x.dup} onChange={(e) => set(x.id, { on: e.target.checked })} aria-label={`Add ${x.name}`} />
                 {x.image
                   ? <img src={x.image} alt="" className="vscan-thumb" loading="lazy" />
