@@ -2581,3 +2581,34 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke all on function public.shop_onboarders(uuid[]) from public, anon;
 grant execute on function public.shop_onboarders(uuid[]) to authenticated;
+
+-- Big catalog (thousands of packed items imported from Open Food / Beauty / Products Facts).
+-- curated = the hand-made common list a shop sees first; imported items are found by search only,
+-- so phones never download the whole catalog.
+create extension if not exists pg_trgm with schema extensions;
+alter table public.master_products add column if not exists curated boolean not null default true;
+alter table public.master_products add column if not exists source text;   -- null = Mee Bazar, 'off' / 'obf' / 'opf'
+create index if not exists master_products_name_trgm on public.master_products using gin (lower(name) extensions.gin_trgm_ops);
+create index if not exists master_products_curated_idx on public.master_products (category_id) where curated;
+
+-- Search the catalog: every typed word must start a word of the name ("ric" → Rice, not Turmeric).
+-- Name starting with the first word, then items with photo, then the curated list come first.
+create or replace function public.master_search(p_cats text[], p_q text, p_limit int default 30)
+returns setof public.master_products language plpgsql stable security invoker set search_path = public, extensions as $$
+declare
+  words text[] := array(select w from unnest(regexp_split_to_array(lower(regexp_replace(coalesce(p_q, ''), '[^a-zA-Z0-9 ]+', ' ', 'g')), '\s+')) w where w <> '');
+  longest text;
+begin
+  if coalesce(array_length(words, 1), 0) = 0 then return; end if;
+  select w into longest from unnest(words) w order by length(w) desc limit 1;
+  return query
+    select m.* from public.master_products m
+    where m.active
+      and (p_cats is null or m.category_id = any(p_cats))
+      and lower(m.name) like '%' || longest || '%'
+      and not exists (select 1 from unnest(words) w where lower(m.name) !~ ('(^|[^a-z0-9])' || w))
+    order by (lower(m.name) like words[1] || '%') desc, (m.image_url is not null) desc, m.curated desc, length(m.name), m.name
+    limit least(greatest(coalesce(p_limit, 30), 1), 100);
+end $$;
+revoke execute on function public.master_search(text[], text, int) from public, anon;
+grant execute on function public.master_search(text[], text, int) to authenticated;

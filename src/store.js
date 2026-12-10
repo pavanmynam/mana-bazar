@@ -840,18 +840,33 @@ export async function saveProductsBulk(shopId, list) {
 // ---------- master catalog (Mee Bazar's list of common items per category) ----------
 const masterRow = (r) => ({ id: r.id, category: r.category_id, type: r.type || '', name: r.name, unit: r.unit,
   mrp: r.mrp == null ? null : Number(r.mrp), emoji: r.emoji || '📦', image: r.image_url || null, barcode: r.barcode || '',
-  sort: r.sort, active: r.active })
-// All master items of one category (or every category when categoryId is empty).
+  sort: r.sort, active: r.active, curated: r.curated !== false })
+// The hand-made common items of one category (or every category when categoryId is empty).
+// Thousands of imported packs (curated = false) are never downloaded whole — use searchMaster.
 export async function fetchMaster(categoryId) {
   const out = []
   for (let start = 0; ; start += 1000) {
-    let q = supabase.from('master_products').select('*').order('type').order('sort').order('name').range(start, start + 999)
+    let q = supabase.from('master_products').select('*').eq('curated', true).order('type').order('sort').order('name').range(start, start + 999)
     if (categoryId) q = q.eq('category_id', categoryId)
     const { data, error } = await q
     if (error) { console.error(error); return out }
     out.push(...data.map(masterRow))
     if (data.length < 1000) return out
   }
+}
+// Shops of these categories also sell each other's packs (a kirana sells biscuits and soap).
+const MASTER_GROUPS = {
+  grocery: ['grocery', 'supermarket', 'dairy'], supermarket: ['supermarket', 'grocery', 'dairy'],
+  dairy: ['dairy', 'grocery'], bakery: ['bakery', 'sweets'], sweets: ['sweets', 'bakery'],
+  medical: ['medical', 'supermarket'],
+}
+export const masterCats = (categoryId) => (categoryId ? MASTER_GROUPS[categoryId] || [categoryId] : null)
+// Search the whole catalog (curated + imported) on the server: only the best `limit` rows come back.
+export async function searchMaster(categoryId, q, limit = 30) {
+  if (String(q || '').trim().length < 2) return []
+  const { data, error } = await supabase.rpc('master_search', { p_cats: masterCats(categoryId), p_q: q, p_limit: limit })
+  if (error) { console.warn(error); return [] }
+  return (data || []).map(masterRow)
 }
 // Admin: add / edit one master item. Returns { ok } or { error }.
 export async function saveMaster(m) {

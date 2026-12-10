@@ -265,6 +265,7 @@ export function Products({ db, shop, starter = false }) {
       ...e, name: x.name, unit: x.unit || e.unit, type: e.type || x.type || '', emoji: x.emoji || e.emoji,
       mrp: e.mrp || (x.mrp ?? ''), price: e.price || (x.mrp ?? ''),
       images: x.image ? [x.image, ...(e.images || []).filter((u) => u !== x.image)].slice(0, 3) : (e.images || []),
+      barcode: e.barcode || x.barcode || '',
     }))
     setMasterId(x.masterId || null)
     setFindPhoto(!x.image && !x.webImage)
