@@ -6,6 +6,7 @@ import {
   fetchRiderPosition, fetchDeliveryPin, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
   uploadPrescription,
 } from '../store'
+import { sellable, OTC_ONLY } from '../platform'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
 import { useDeliveryLocation, LocationSheet, useNow, gpsFix, reverseGeocode, saveLocation } from '../location'
@@ -125,8 +126,8 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
   const dq = useDeferredValue(q)
   const query = dq.trim()
   const openIds = useMemo(() => new Set(shops.map((s) => s.id)), [shops])
-  const index = useMemo(() => buildIndex(db.products.filter((p) => openIds.has(p.shopId)), shops, CATEGORIES), [db.products, shops, openIds])
-  const barcodeHits = query ? db.products.filter((p) => p.barcode && p.barcode === query && openIds.has(p.shopId)) : []
+  const index = useMemo(() => buildIndex(db.products.filter((p) => openIds.has(p.shopId) && sellable(p)), shops, CATEGORIES), [db.products, shops, openIds])
+  const barcodeHits = query ? db.products.filter((p) => p.barcode && p.barcode === query && openIds.has(p.shopId) && sellable(p)) : []
   const matchingProducts = query ? [...barcodeHits, ...searchProducts(index, query).map((r) => r.p).filter((p) => !barcodeHits.includes(p))] : []
   useEffect(() => { setShowAll(false) }, [query])
 
@@ -306,7 +307,7 @@ function ShopPage({ db, cart, shopId, back }) {
   const [type, setType] = useState('')
   const [detail, setDetail] = useState(null)
   const [limit, sentinel, more] = useShowMore(40, `${shopId}|${type}|${q}`)
-  const all = useMemo(() => db.products.filter((p) => p.shopId === shopId), [db.products, shopId])
+  const all = useMemo(() => db.products.filter((p) => p.shopId === shopId && sellable(p)), [db.products, shopId])
   const [loadTry, setLoadTry] = useState(0)
   const [loadFailed, setLoadFailed] = useState(false)
   useEffect(() => {
@@ -510,7 +511,9 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
             </div>
           )
         })}
-        {rxItems.length > 0 && <PrescriptionUpload items={rxItems} rx={rx} setRx={setRx} />}
+        {rxItems.length > 0 && (!OTC_ONLY
+          ? <PrescriptionUpload items={rxItems} rx={rx} setRx={setRx} />
+          : <div className="note">℞ {rxItems.map((i) => i.name).join(', ')} need a prescription. Please remove them here and order them on www.meebazar.shop.</div>)}
       </div>
       <div className="card">
         <div className="deliver-box">
@@ -562,7 +565,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
         )}
       </div>
       <button className="btn primary block lg" disabled={!upiReady || placing || rxMissing} onClick={order}>
-        {placing ? 'Placing order…' : rxMissing ? '℞ Attach prescription above first' : payment === 'UPI' && !upiConfirmed ? 'Confirm payment above first' : payment === 'RAZORPAY' ? `Place Order & Pay · ${money(t.total)}` : `Place Order · ${money(t.total)}`}
+        {placing ? 'Placing order…' : rxMissing ? (OTC_ONLY ? '℞ Remove the prescription medicines first' : '℞ Attach prescription above first') : payment === 'UPI' && !upiConfirmed ? 'Confirm payment above first' : payment === 'RAZORPAY' ? `Place Order & Pay · ${money(t.total)}` : `Place Order · ${money(t.total)}`}
       </button>
     </>
   )
@@ -1230,7 +1233,7 @@ function BuyAgain({ db, user, cart, t, openShop, goTab }) {
   const pastKey = pastShops.join(',')
   useEffect(() => { ensureShopProducts(pastKey ? pastKey.split(',') : []) }, [pastKey])
   const shopOf = new Map(db.shops.map((s) => [s.id, s]))
-  const byId = new Map(db.products.map((p) => [p.id, p]))
+  const byId = new Map(db.products.filter(sellable).map((p) => [p.id, p]))
   const seen = new Set()
   const items = []
   for (const o of db.orders.filter((x) => x.customerId === user.id && x.status === 'delivered')) {

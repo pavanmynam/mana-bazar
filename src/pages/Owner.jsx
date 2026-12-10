@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useMemo } from 'react'
+import { OTC_ONLY } from '../platform'
 import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL, enableRiderPush, riderPushState,
   shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
@@ -147,7 +148,9 @@ function Orders({ db, orders }) {
               {o.payment === 'RAZORPAY' && (o.paymentStatus === 'paid' ? ' · ✅ Paid' : ' · ⏳ Waiting for customer payment')}
               {o.payment === 'UPI' && o.paymentStatus === 'paid' && ' · ✅ UPI received'}</small>
             <ul className="items">{o.items.map((it) => <li key={it.productId}>{it.emoji} {it.name}{it.rx && <span className="rx-tag">℞</span>} × <b>{it.qty}</b> <span>{money(it.price * it.qty)}</span></li>)}</ul>
-            {o.prescriptionPath && <PrescriptionBox order={o} />}
+            {o.prescriptionPath && (OTC_ONLY
+              ? <small className="note">℞ Prescription order · open www.meebazar.shop to view the prescription before you accept</small>
+              : <PrescriptionBox order={o} />)}
             {o.rejectReason && <small className="note">❌ {o.rejectReason}</small>}
             <div className="row"><span>👤 {cust?.name} · 📞 {cust?.phone}</span><b>{money(shopAmount)}</b></div>
             {shopAmount !== o.total && <small className="muted">Customer paid you {money(shopAmount)} · delivery fee {money(o.total - shopAmount)} went to Mee Bazar</small>}
@@ -334,7 +337,7 @@ export function Products({ db, shop, starter = false }) {
               </span>
             </label>
           </div>
-          {shop.category === 'medical' && (
+          {shop.category === 'medical' && !OTC_ONLY && (
             <label className="check-row"><input type="checkbox" checked={!!edit.rxRequired} onChange={(e) => setEdit({ ...edit, rxRequired: e.target.checked })} />
               ℞ Needs a prescription (Schedule H / H1 medicine) <small className="muted">· ప్రిస్క్రిప్షన్ ఉంటేనే అమ్మాలి</small></label>
           )}
