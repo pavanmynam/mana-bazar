@@ -10,15 +10,15 @@ const ROLES = [
   { id: 'delivery', label: 'Delivery Partner', icon: '🛵' },
   { id: 'admin', label: 'Admin', icon: '🛡️' },
   { id: 'area_partner', label: 'Area Partner', icon: '🗺️' },
-  { id: 'sales', label: 'Salesman', icon: '🧑‍💼' },
+  { id: 'sales', label: 'BDM', icon: '🧑‍💼' },
 ]
 
 // Each kind of user has their own link (like Swiggy / Swiggy Partner / Swiggy Delivery):
 //   /          customers      /partner   shop owners
 //   /delivery  riders         /admin     admin (not linked anywhere)
 //   /area      Area Partners (partner admin for a district / area)
-//   /sales     Mee Bazar salesmen (onboard shops in person)
-export const ROLE_PATHS = { customer: '/', owner: '/partner', delivery: '/delivery', admin: '/admin', area_partner: '/area', sales: '/sales' }
+//   /bdm       Mee Bazar BDMs (salesmen; old link /sales still works) – onboard shops in person
+export const ROLE_PATHS = { customer: '/', owner: '/partner', delivery: '/delivery', admin: '/admin', area_partner: '/area', sales: '/bdm' }
 export function roleFromPath(path = window.location.pathname) {
   // Forgive stray characters pasted or typed after the link,
   // e.g. "/admin**" or "/admin." still opens the admin login.
@@ -29,7 +29,7 @@ export function roleFromPath(path = window.location.pathname) {
   if (p === '/delivery' || p === '/rider') return 'delivery'
   if (p === '/admin') return 'admin'
   if (p === '/area' || p === '/area-partner') return 'area_partner'
-  if (p === '/sales' || p === '/salesman') return 'sales'
+  if (p === '/bdm' || p === '/sales' || p === '/salesman') return 'sales'
   return 'customer'
 }
 // Show the clean link in the address bar: /admin** -> /admin,
@@ -47,7 +47,7 @@ const HERO = {
   delivery: ['🛵', 'Mee Bazar Delivery', 'డెలివరీ చేసి సంపాదించండి'],
   admin: ['🛡️', 'Mee Bazar Admin', 'Staff only'],
   area_partner: ['🗺️', 'Mee Bazar Area Partner', 'మీ ఏరియా షాపులు, ఆర్డర్లు – ఒకే చోట'],
-  sales: ['🧑‍💼', 'Mee Bazar Sales', 'షాపులను ఆన్‌లైన్ లో పెట్టండి'],
+  sales: ['🧑‍💼', 'Mee Bazar BDM', 'షాపులను ఆన్‌లైన్ లో పెట్టండి'],
 }
 
 export default function Auth() {
@@ -189,7 +189,7 @@ export default function Auth() {
         )}
         {role === 'sales' && (
           <p className="muted" style={{ fontSize: 13, textAlign: 'center' }}>
-            Login with your Mee Bazar customer mobile number and password. New salesman? Create a customer account at meebazar.shop and ask Mee Bazar admin to make it a Salesman.
+            Login with your Mee Bazar customer mobile number and password. New BDM? Create a customer account at meebazar.shop and ask Mee Bazar admin to make it a BDM.
           </p>
         )}
         {role === 'area_partner' && (
@@ -225,7 +225,7 @@ export default function Auth() {
 }
 
 function supportLink(role, phone) {
-  const kind = role === 'owner' ? 'Shop owner' : role === 'delivery' ? 'Delivery partner' : role === 'area_partner' ? 'Area partner' : role === 'sales' ? 'Salesman' : 'Customer'
+  const kind = role === 'owner' ? 'Shop owner' : role === 'delivery' ? 'Delivery partner' : role === 'area_partner' ? 'Area partner' : role === 'sales' ? 'BDM' : 'Customer'
   const text = `Hi Mee Bazar, I forgot my password. Please reset it.\nAccount type: ${kind}\nRegistered mobile: ${phone || ''}`
   return `https://wa.me/${BUSINESS.phoneRaw}?text=${encodeURIComponent(text)}`
 }

@@ -35,7 +35,7 @@ export default function Admin() {
         {tab === 'sales' && <AdminSales db={db} />}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
-        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['crm', '🤝', 'CRM'], ['partners', '🗺️', 'Partners'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['catalog', '📚', 'Catalog'], ['sales', '🧑‍💼', 'Sales team'], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['fees', '🏦', 'Delivery fees'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
+        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['crm', '🤝', 'CRM'], ['partners', '🗺️', 'Partners'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['catalog', '📚', 'Catalog'], ['sales', '🧑‍💼', 'BDM team'], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['fees', '🏦', 'Delivery fees'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
       ]} />
     </>
   )
@@ -111,7 +111,7 @@ function ShopReview({ s, owner, items, salesman, onClose }) {
           {missingDocs.length > 0 && <small className="error-text">Missing: {missingDocs.map(docLabel).join(', ')}</small>}
           {needLicence && <small className="error-text">Medical shop: the drug licence number is required before approval.</small>}
           <p><b>KYC:</b> {s.kycStatus.replace('_', ' ')}</p>
-          {salesman && <p><b>Added by salesman:</b> {salesman.name} · {salesman.phone}</p>}
+          {salesman && <p><b>Added by BDM:</b> {salesman.name} · {salesman.phone}</p>}
         </div>
       </div>
       <h4>{rd.ready ? '✅ Shop is ready' : '⚠️ Shop not ready yet'}</h4>

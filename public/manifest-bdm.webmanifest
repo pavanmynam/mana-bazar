@@ -1,0 +1,33 @@
+{
+  "id": "/bdm",
+  "name": "Mee Bazar BDM",
+  "short_name": "MB BDM",
+  "description": "Mee Bazar BDM: onboard shops, add items and track daily orders.",
+  "start_url": "/bdm?source=app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#3B2A8C",
+  "theme_color": "#3B2A8C",
+  "lang": "te",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
