@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { CATEGORIES, fetchMaster, saveProductsBulk, uploadPhoto, offerMasterPhoto } from '../store'
 import PriceRule, { priceFromRule } from './PriceRule'
 import { PhotoStrip } from './NameSuggest'
+import SizeInput from './SizeInput'
+import { sizeFactor, scalePrice } from '../size'
 
 // Shop owner: "Add from Mee Bazar catalog". Shows the master list of common
 // items for the shop's category (milk, groceries, footwear, bakery…) with
@@ -60,6 +62,8 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
 
   async function saveAll() {
     if (!chosen.length) return setErr('Tick the items you sell')
+    const noSize = chosen.find((x) => !String(x.unit || '').trim() || /^[A-Za-z]+$/.test(String(x.unit).trim()))
+    if (noSize) return setErr(`${noSize.name}: type the size (e.g. 1 kg, 500 g)`)
     const noPrice = chosen.filter((x) => !(Number(x.price) > 0))
     if (noPrice.length) return setErr(`Type the price for: ${noPrice.slice(0, 3).map((x) => x.name).join(', ')}${noPrice.length > 3 ? '…' : ''}`)
     const badMrp = chosen.find((x) => Number(x.mrpIn) > 0 && Number(x.mrpIn) < Number(x.price))
@@ -106,7 +110,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
               {types.map((t) => <button type="button" key={t} className={'chip' + (type === t ? ' active' : '')} onClick={() => setType(t)}>{t}</button>)}
             </div>
           )}
-          <PriceRule onApply={(pct) => setItems((list) => list.map((x) => (Number(x.mrpIn) > 0 ? { ...x, price: priceFromRule(x.mrpIn, pct) } : x)))} />
+          <PriceRule onApply={(pct) => setItems((list) => list.map((x) => (Number(x.mrpIn) > 0 ? { ...x, price: priceFromRule(x.mrpIn, pct), ref: null } : x)))} />
           <div className="search"><span>🔍</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items" />{q && <button onClick={() => setQ('')}>✕</button>}</div>
           <div className="row">
             <small className="muted">{shown.length} items · {chosen.length} ticked</small>
@@ -135,9 +139,17 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
               {x.dup
                 ? <small className="muted">✔ Already in your shop</small>
                 : x.on && (
-                  <div className="vscan-grid two">
-                    <label className="need">Your price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.id, { price: e.target.value })} /></label>
-                    <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrpIn} onChange={(e) => set(x.id, { mrpIn: e.target.value })} /></label>
+                  <div className="vscan-grid size3">
+                    <SizeInput value={x.unit} onChange={(unit) => {
+                      // A bigger / smaller pack: scale the prices with it (2 kg = 2 × 1 kg).
+                      // ref = the size and prices before the first size change, so retyping
+                      // the number or switching kg → g never compounds rounding.
+                      const ref = x.ref || { unit: x.unit, price: x.price, mrp: x.mrpIn }
+                      const f = sizeFactor(ref.unit, unit)
+                      set(x.id, f ? { unit, ref, price: scalePrice(ref.price, f), mrpIn: scalePrice(ref.mrp, f) } : { unit, ref })
+                    }} />
+                    <label className="need">Your price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.id, { price: e.target.value, ref: null })} /></label>
+                    <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrpIn} onChange={(e) => set(x.id, { mrpIn: e.target.value, ref: null })} /></label>
                   </div>
                 )}
             </div>
