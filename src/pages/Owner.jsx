@@ -4,6 +4,7 @@ import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL, enableRiderPush, riderPushState,
   shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
   learnMaster, rejectOrder, prescriptionUrl, lookupMasterBarcode, offerMasterPhoto,
+  fetchPickupPin, setSelfDelivery, setShopSelfDeliveryToday, deliverWithPin,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -37,7 +38,7 @@ function playNewOrderBeep() {
   } catch { /* audio not available in this browser context — ignore */ }
 }
 
-const NEXT_LABEL = { placed: 'Accept Order', accepted: 'Mark Packed', packed: 'Out for Delivery', out_for_delivery: 'Mark Delivered' }
+const NEXT_LABEL = { placed: 'Accept Order', accepted: 'Mark Packed', packed: '🛵 Out for Delivery', out_for_delivery: 'Mark Delivered' }
 
 export default function Owner({ user }) {
   const { db } = useStore()
@@ -110,7 +111,7 @@ export default function Owner({ user }) {
             <b>{shop.open ? 'OPEN' : 'CLOSED'}</b>
           </label>
         </div>
-        {tab === 'orders' && <Orders db={db} orders={orders} />}
+        {tab === 'orders' && <Orders db={db} orders={orders} shop={shop} />}
         {tab === 'products' && <Products db={db} shop={shop} />}
         {tab === 'dashboard' && <Dashboard db={db} orders={orders} shop={shop} />}
         {tab === 'shop' && <><ShopSettings shop={shop} /><FxSettings /><ChangePassword /><DeleteMyAccount phone={user.phone} /><LegalLinks /></>}
@@ -122,12 +123,13 @@ export default function Owner({ user }) {
   )
 }
 
-function Orders({ db, orders }) {
+function Orders({ db, orders, shop }) {
   const [filter, setFilter] = useState('active')
   const list = orders.filter((o) =>
     filter === 'active' ? !['delivered', 'cancelled', 'rejected'].includes(o.status) : ['delivered', 'cancelled', 'rejected'].includes(o.status))
   return (
     <>
+      <SelfDeliveryToday shop={shop} />
       <div className="chips">
         <button className={filter === 'active' ? 'active' : ''} onClick={() => setFilter('active')}>Active</button>
         <button className={filter === 'past' ? 'active' : ''} onClick={() => setFilter('past')}>Completed</button>
@@ -143,6 +145,8 @@ function Orders({ db, orders }) {
         const rider = o.partnerId ? db.users.find((u) => u.id === o.partnerId) : null
         // Once a Mee Bazar rider takes the order, the rider app moves it on.
         const next = awaitingPay || i < 0 || (rider && i >= ORDER_STEPS.indexOf('packed')) ? null : ORDER_STEPS[i + 1]
+        const shopToday = db.shops.find((s) => s.id === o.shopId)?.selfDeliveryUntil > Date.now()
+        const selfDel = !rider && (o.selfDelivery || shopToday)
         return (
           <div key={o.id} className={'card order-card' + (o.status === 'placed' ? ' new' : '')}>
             <div className="row"><b>#{o.code}</b><StatusBadge s={o.status} /></div>
@@ -158,6 +162,11 @@ function Orders({ db, orders }) {
             {shopAmount !== o.total && <small className="muted">Customer paid you {money(shopAmount)} · delivery fee {money(o.total - shopAmount)} went to Mee Bazar</small>}
             <small className="muted">📍 {o.address}</small>
             {rider && <small className="rider-chip">🛵 Rider: <b>{rider.name}</b> · <a href={`tel:${rider.phone}`}>📞 {rider.phone}</a>{['accepted', 'packed'].includes(o.status) && ' · coming to pick up'}</small>}
+            {rider && ['accepted', 'packed'].includes(o.status) && <PickupPin orderId={o.id} />}
+            {selfDel && !['delivered', 'cancelled', 'rejected'].includes(o.status) && <small className="note">🏪 Meere deliver chestunnaru · customer PIN tho finish cheyandi</small>}
+            {!rider && !selfDel && ['accepted', 'packed'].includes(o.status) && !awaitingPay && (
+              <button className="btn block" onClick={() => confirm('Ee order meere deliver chestara? Riders ki vellaledu.') && setSelfDelivery(o.id, true)}>🛵 Nene deliver chestanu (rider vaddu)</button>
+            )}
             {o.note && <small className="note">📝 {o.note}</small>}
             {upiCheck && (
               <div className="warn" style={{ marginTop: 8 }}>
@@ -168,7 +177,8 @@ function Orders({ db, orders }) {
                 </div>
               </div>
             )}
-            {next && (
+            {!rider && !awaitingPay && ['picked_up', 'out_for_delivery'].includes(o.status) && <OwnerFinish o={o} />}
+            {next && next !== 'delivered' && (
               <div className="actions">
                 {o.status === 'placed' && <button className="btn danger" onClick={() => confirm('Reject this order?') && setOrderStatus(o.id, 'rejected')}>Reject</button>}
                 <button className="btn primary" onClick={() => setOrderStatus(o.id, next)}>{NEXT_LABEL[o.status]} →</button>
@@ -178,6 +188,63 @@ function Orders({ db, orders }) {
         )
       })}
     </>
+  )
+}
+
+// "Today I deliver myself": new orders skip the riders till midnight.
+function SelfDeliveryToday({ shop }) {
+  if (!shop) return null
+  const on = shop.selfDeliveryUntil > Date.now()
+  return (
+    <div className={'card self-del' + (on ? ' on' : '')}>
+      <div className="row">
+        <span><b>🛵 Ee roju nene deliver chestanu</b><small className="muted" style={{ display: 'block' }}>{on ? 'ON — ee roju orders riders ki vellavu. Meere deliver chesi customer PIN tho finish cheyandi.' : 'OFF — Mee Bazar riders deliver chestaru'}</small></span>
+        <label className="switch-toggle"><input type="checkbox" checked={on} onChange={(e) => setShopSelfDeliveryToday(shop.id, e.target.checked)} /><span className="slider" /></label>
+      </div>
+    </div>
+  )
+}
+
+// Rider at the shop: tell them this code when you hand over the order.
+function PickupPin({ orderId }) {
+  const [pin, setPin] = useState(null)
+  useEffect(() => { let live = true; fetchPickupPin(orderId).then((p) => { if (live) setPin(p) }); return () => { live = false } }, [orderId])
+  if (!pin) return null
+  return (
+    <div className="delivery-pin pickup">
+      <span>🔐 Pickup PIN</span>
+      <b>{pin.split('').map((d, i) => <i key={i}>{d}</i>)}</b>
+      <small>Order rider chetiki ichinappude ee PIN cheppandi. PIN lekunda rider "picked up" cheyaledu.</small>
+    </div>
+  )
+}
+
+// Shop delivers itself: finish at the customer's door with their 4-digit PIN.
+function OwnerFinish({ o }) {
+  const [open, setOpen] = useState(false)
+  const [pin, setPin] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  if (!open) return <button className="btn primary block" onClick={() => setOpen(true)}>🎉 Delivered — customer PIN enter cheyandi</button>
+  async function finish() {
+    if (!/^\d{4}$/.test(pin)) return setErr('Customer cheppina 4-digit PIN type cheyandi')
+    setBusy(true); setErr('')
+    const r = await deliverWithPin(o.id, pin, null)
+    setBusy(false)
+    if (r.error) { setErr(r.error); setPin('') }
+  }
+  return (
+    <div className="finish-delivery">
+      {o.payment === 'COD' && <div className="warn">💵 Customer nunchi <b>{money(o.total)}</b> cash teesukondi</div>}
+      <label>Customer delivery PIN
+        <input className="pin-input" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" maxLength={4} placeholder="• • • •" />
+      </label>
+      {err && <small className="error-text">{err}</small>}
+      <div className="actions">
+        <button className="btn ghost" onClick={() => setOpen(false)}>Cancel</button>
+        <button className="btn primary" disabled={busy} onClick={finish}>{busy ? 'Checking…' : '✅ Delivered'}</button>
+      </div>
+    </div>
   )
 }
 
