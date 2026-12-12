@@ -3,5 +3,6 @@ User-agent: *
 Allow: /
 Disallow: /admin
 Disallow: /api/
+Disallow: /test
 
 Sitemap: https://www.meebazar.shop/sitemap.xml
