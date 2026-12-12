@@ -232,7 +232,7 @@ export const PRODUCT_TYPES = {
 }
 
 // Also used by the salesman app (starter = open the catalog starter pack first).
-export function Products({ db, shop, starter = false }) {
+export function Products({ db, shop, starter = false, noVideo = false }) {
   const products = useMemo(() => db.products.filter((p) => p.shopId === shop.id), [db.products, shop.id])
   const [edit, setEdit] = useState(null)
   const [find, setFind] = useState('')
@@ -328,7 +328,7 @@ export function Products({ db, shop, starter = false }) {
         <div style={{ display: 'flex', gap: 8 }}>
           <button className="btn sm" onClick={() => { setMaster(true); setVideo(false); setFast(false); setEdit(null) }}>📚 Catalog</button>
           <button className="btn sm" onClick={() => { setFast(true); setMaster(false); setVideo(false); setEdit(null) }}>⚡ Fast scan</button>
-          <button className="btn sm" onClick={() => { setVideo(true); setMaster(false); setFast(false); setEdit(null) }}>📹 Video</button>
+          {!noVideo && <button className="btn sm" onClick={() => { setVideo(true); setMaster(false); setFast(false); setEdit(null) }}>📹 Video</button>}
           <button className="btn sm" onClick={() => setScan('find')}>📷 Scan</button>
           <button className="btn primary sm" onClick={() => { setEdit({ ...empty }); setHint(''); setMaster(false); setMasterId(null); setFindPhoto(false) }}>+ Add Product</button>
         </div>
@@ -343,7 +343,7 @@ export function Products({ db, shop, starter = false }) {
           <small className="muted">Common items for your shop type with names and photos — tick what you sell, check prices, done.</small>
         </button>
       )}
-      {!video && !master && !fast && products.length === 0 && !edit && (
+      {!noVideo && !video && !master && !fast && products.length === 0 && !edit && (
         <button className="card center" onClick={() => setVideo(true)}>
           <div className="logo-big">📹</div>
           <b>Add all your items in 2 minutes</b>
