@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders } from '../store'
-import { PhotoPicker } from './ShopProfile'
+import { PhotoPicker, SalesShopDocs } from './ShopProfile'
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat } from './ui'
 import { Products } from './Owner'
@@ -204,6 +204,7 @@ function ShopDetail({ db, shop, orders, starter, back }) {
               </label>
             )}
           </div>
+          <SalesShopDocs shop={shop} />
           <Products db={db} shop={shop} starter={starter} />
         </>
       ) : <div className="empty">Ee shop onboard chesi {EDIT_DAYS} rojulu ayyindi. Ippudu items owner matrame marchagalaru.</div>}

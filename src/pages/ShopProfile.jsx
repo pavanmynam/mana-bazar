@@ -175,10 +175,8 @@ export function ShopProfileEditor({ shop }) {
         <select value={docType} onChange={(e) => setDocType(e.target.value)}>
           {DOC_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>
-        <label className="btn sm">{busy ? 'Uploading…' : '⬆️ Upload'}
-          <input type="file" accept="image/*,application/pdf" onChange={addDoc} hidden />
-        </label>
       </div>
+      <DocSourceButtons busy={busy} onPick={addDoc} />
 
       {msg && <small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small>}
       <div className="actions">
@@ -201,4 +199,88 @@ export function DocLink({ doc }) {
     else { w?.close(); alert('Could not open this document') }
   }
   return <button type="button" className="link" onClick={open}>{busy ? 'Opening…' : `📄 ${docLabel(doc.type)}`}</button>
+}
+
+// Two ways to add a document: take a photo now, or pick a photo / PDF from the phone.
+export function DocSourceButtons({ busy, onPick }) {
+  if (busy) return <div className="photo-src"><span className="btn">⏳ Uploading…</span></div>
+  return (
+    <div className="photo-src">
+      <label className="btn">📷 Camera<input type="file" accept="image/*" capture="environment" onChange={onPick} hidden /></label>
+      <label className="btn">🖼️ Gallery / PDF<input type="file" accept="image/*,application/pdf" onChange={onPick} hidden /></label>
+    </div>
+  )
+}
+
+// BDM in the shop: upload the owner's KYC documents for verification.
+// Files go into the owner's private folder, so the owner and Mee Bazar admin can open them.
+export function SalesShopDocs({ shop }) {
+  const [docs, setDocs] = useState(shop.kycDocs || [])
+  const [legalName, setLegalName] = useState(shop.legalName || '')
+  const [docType, setDocType] = useState(requiredDocs(shop.category).find((t) => !(shop.kycDocs || []).some((d) => d.type === t)) || 'other')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  const missing = requiredDocs(shop.category).filter((t) => !docs.some((d) => d.type === t))
+
+  async function addDoc(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(true); setMsg('')
+    const r = await uploadKycDoc(file, docType, shop.ownerId)
+    setBusy(false)
+    if (r.error) return setMsg(r.error)
+    const next = [...docs, r.doc]
+    setDocs(next)
+    await updateShop(shop.id, { kycDocs: next })
+    const nextMissing = requiredDocs(shop.category).find((t) => !next.some((d) => d.type === t))
+    if (nextMissing) setDocType(nextMissing)
+    setMsg(docLabel(r.doc.type) + ' uploaded ✓')
+  }
+  async function removeDoc(d) {
+    const next = docs.filter((x) => x.path !== d.path)
+    setDocs(next)
+    await updateShop(shop.id, { kycDocs: next })
+  }
+  async function submit() {
+    if (!legalName.trim()) return setMsg('Owner peru (ID lo unnattu) type cheyandi')
+    if (missing.length) return setMsg('Inka upload cheyali: ' + missing.map(docLabel).join(', '))
+    await updateShop(shop.id, { legalName: legalName.trim(), kycDocs: docs, kycStatus: 'submitted' })
+    setMsg('Verification ki pampamu ✓')
+  }
+
+  const status = { not_submitted: '⏳ Not sent', submitted: '🕐 Under review', verified: '✅ Verified', rejected: '❌ Rejected' }[shop.kycStatus] || ''
+  return (
+    <div className="card form shop-profile">
+      <div className="row"><b>🪪 Shop verification documents</b><small className="muted">{status}</small></div>
+      {shop.kycStatus === 'rejected' && shop.kycNote && <div className="warn">Admin note: {shop.kycNote}</div>}
+      <small className="muted">Owner Aadhaar / PAN, shop proof{licenceFor(shop.category).doc !== 'trade_licence' ? ', licence' : ''} — photo teeyandi leda gallery / PDF nunchi upload cheyandi. Owner, Mee Bazar admin matrame chudagalaru.</small>
+      <label>Owner name (as on ID)
+        <span style={{ display: 'flex', gap: 6 }}>
+          <input value={legalName} onChange={(e) => setLegalName(e.target.value)} style={{ flex: 1 }} />
+          <button type="button" className="btn sm" disabled={legalName.trim() === (shop.legalName || '')} onClick={() => updateShop(shop.id, { legalName: legalName.trim() })}>Save</button>
+        </span>
+      </label>
+      {docs.map((d) => (
+        <div key={d.path} className="doc-row">
+          <span>📄 {docLabel(d.type)}<small className="muted"> · {d.name}</small></span>
+          <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            <DocLink doc={d} />
+            <button type="button" className="icon-btn" onClick={() => removeDoc(d)} aria-label="Remove">🗑️</button>
+          </span>
+        </div>
+      ))}
+      {missing.length > 0 && <small className="error-text">Inka kavali: {missing.map(docLabel).join(', ')}</small>}
+      <label>Document type
+        <select value={docType} onChange={(e) => setDocType(e.target.value)}>
+          {DOC_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+        </select>
+      </label>
+      <DocSourceButtons busy={busy} onPick={addDoc} />
+      {msg && <small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small>}
+      {shop.kycStatus !== 'verified' && shop.kycStatus !== 'submitted' && (
+        <button type="button" className="btn primary block" onClick={submit}>📤 Send for verification</button>
+      )}
+    </div>
+  )
 }

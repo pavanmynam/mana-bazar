@@ -1004,12 +1004,13 @@ export async function uploadPhoto(file) {
 }
 
 // Private KYC document (only the owner and admin can open it).
-export async function uploadKycDoc(file, type) {
+// folderId: the shop owner's id when a BDM uploads for the shop (owner and admin can then open it).
+export async function uploadKycDoc(file, type, folderId) {
   if (!session.userId) return { error: 'Please login again' }
   if (file.size > 10 * 1024 * 1024) return { error: 'File is too big (max 10 MB)' }
   const isPdf = file.type === 'application/pdf'
   const body = isPdf ? file : await shrinkImage(file, 1800, 0.85)
-  const path = `${session.userId}/${randomName(isPdf ? 'pdf' : 'jpg')}`
+  const path = `${folderId || session.userId}/${randomName(isPdf ? 'pdf' : 'jpg')}`
   const { error } = await supabase.storage.from('kyc-docs').upload(path, body, { contentType: isPdf ? 'application/pdf' : 'image/jpeg' })
   if (error) return { error: fail(error) }
   return { doc: { type, path, name: file.name, uploadedAt: new Date().toISOString() } }

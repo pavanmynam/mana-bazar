@@ -2612,3 +2612,22 @@ begin
 end $$;
 revoke execute on function public.master_search(text[], text, int) from public, anon;
 grant execute on function public.master_search(text[], text, int) to authenticated;
+
+-- BDM uploads the shop's KYC documents in the shop (into the owner's private folder),
+-- for 7 days after onboarding, like the rest of the shop. They can open what they uploaded.
+drop policy if exists kyc_sales_write on storage.objects;
+create policy kyc_sales_write on storage.objects for insert to authenticated with check (
+  bucket_id = 'kyc-docs' and exists (
+    select 1 from public.shops s
+    where s.owner_id::text = (storage.foldername(objects.name))[1] and public.sales_can_edit(s.id)));
+drop policy if exists kyc_sales_read on storage.objects;
+create policy kyc_sales_read on storage.objects for select to authenticated using (
+  bucket_id = 'kyc-docs' and exists (
+    select 1 from public.shops s
+    where s.owner_id::text = (storage.foldername(objects.name))[1] and public.shop_onboarded_by_me(s.id)));
+-- Fix: the area-partner check compared the shop's name instead of the file's folder.
+drop policy if exists kyc_partner_read on storage.objects;
+create policy kyc_partner_read on storage.objects for select to authenticated using (
+  bucket_id = 'kyc-docs' and public.is_area_partner() and exists (
+    select 1 from public.shops s
+    where s.owner_id::text = (storage.foldername(objects.name))[1] and public.partner_can_approve(s.id)));
