@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CATEGORIES, fetchMaster, saveMaster, deleteMaster } from '../store'
+import { CATEGORIES, fetchMaster, searchMaster, saveMaster, deleteMaster } from '../store'
 import { PhotoPicker } from './ShopProfile'
 import { useShowMore, ShowMore } from './ui'
 
@@ -25,8 +25,16 @@ export default function AdminCatalog() {
   }, [cat, tick])
 
   const fq = q.trim().toLowerCase()
-  const list = useMemo(() => (items || []).filter((x) => (!noPhoto || !x.image)
-    && (!fq || x.name.toLowerCase().includes(fq) || x.type.toLowerCase().includes(fq))), [items, noPhoto, fq])
+  // Imported packs (thousands) are not listed whole: 2+ letters search the full catalog on the server.
+  const [found, setFound] = useState(null)
+  useEffect(() => {
+    if (fq.length < 2) { setFound(null); return undefined }
+    let live = true
+    const t = setTimeout(() => searchMaster(cat, fq, 100).then((l) => live && setFound(l.filter((x) => x.category === cat))), 300)
+    return () => { live = false; clearTimeout(t) }
+  }, [fq, cat, tick])
+  const list = useMemo(() => (found || items || []).filter((x) => (!noPhoto || !x.image)
+    && (found || !fq || x.name.toLowerCase().includes(fq) || x.type.toLowerCase().includes(fq))), [items, found, noPhoto, fq])
   const [limit, sentinel, more] = useShowMore(60, fq + cat + noPhoto)
   const missing = (items || []).filter((x) => !x.image).length
   const types = [...new Set((items || []).map((x) => x.type).filter(Boolean))]
@@ -84,7 +92,7 @@ export default function AdminCatalog() {
 
       <div className="search"><span>🔍</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items" />{q && <button onClick={() => setQ('')}>✕</button>}</div>
       <div className="row">
-        <small className="muted">{items ? `${items.length} items · ${missing} without photo` : 'Loading…'}</small>
+        <small className="muted">{items ? (found ? `${found.length} found (common + imported packs)` : `${items.length} common items · ${missing} without photo · search to see imported packs`) : 'Loading…'}</small>
         <label className="radio"><input type="checkbox" checked={noPhoto} onChange={(e) => setNoPhoto(e.target.checked)} /> Only without photo</label>
       </div>
       <div className="products">

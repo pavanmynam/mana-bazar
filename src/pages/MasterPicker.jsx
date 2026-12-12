@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { CATEGORIES, fetchMaster, saveProductsBulk, uploadPhoto, offerMasterPhoto } from '../store'
+import { CATEGORIES, fetchMaster, searchMaster, saveProductsBulk, uploadPhoto, offerMasterPhoto } from '../store'
 import PriceRule, { priceFromRule } from './PriceRule'
 import { PhotoStrip } from './NameSuggest'
 import SizeInput from './SizeInput'
@@ -22,24 +22,48 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
   const [q, setQ] = useState('')
   const [err, setErr] = useState('')
   const [saving, setSaving] = useState(false)
+  const [hits, setHits] = useState(null) // ids found by the server search (thousands of packs), null = no search
+  const [searching, setSearching] = useState(false)
 
   const have = useMemo(() => new Set(existing.map((p) => norm(p.name) + '|' + norm(p.unit))), [existing])
 
+  const toRow = (m) => ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: have.has(norm(m.name) + '|' + norm(m.unit)), busy: false, on: false })
+
+  // First the common (curated) items of the category; the big catalog only through search.
   useEffect(() => {
     let live = true
-    setItems(null); setType(''); setErr('')
+    setItems(null); setType(''); setErr(''); setHits(null)
     fetchMaster(cat).then((list) => {
       if (!live) return
-      setItems(list.filter((m) => m.active).map((m) => ({
-        ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: have.has(norm(m.name) + '|' + norm(m.unit)), busy: false,
-      })).map((x) => ({ ...x, on: starter && !x.dup && cat === shop.category })))
+      setItems(list.filter((m) => m.active).map(toRow).map((x) => ({ ...x, on: starter && !x.dup && cat === shop.category })))
     })
     return () => { live = false }
-  }, [cat, have, starter, shop.category])
+  }, [cat, have, starter, shop.category]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const types = useMemo(() => [...new Set((items || []).map((x) => x.type).filter(Boolean))], [items])
   const fq = norm(q)
-  const shown = (items || []).filter((x) => (!type || x.type === type) && (!fq || norm(x.name).includes(fq)))
+  useEffect(() => {
+    if (fq.length < 2 || !items) { setHits(null); setSearching(false); return undefined }
+    let live = true
+    setSearching(true)
+    const t = setTimeout(() => {
+      searchMaster(cat, fq, 60).then((found) => {
+        if (!live) return
+        // keep what is already on screen (ticks, prices); add the new finds
+        setItems((list) => {
+          const ids = new Set(list.map((x) => x.id))
+          return [...list, ...found.filter((m) => !ids.has(m.id)).map(toRow)]
+        })
+        setHits(found.map((m) => m.id)); setSearching(false)
+      })
+    }, 300)
+    return () => { live = false; clearTimeout(t) }
+  }, [fq, cat, !items]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const types = useMemo(() => [...new Set((items || []).filter((x) => x.curated).map((x) => x.type).filter(Boolean))], [items])
+  const byId = useMemo(() => new Map((items || []).map((x) => [x.id, x])), [items])
+  const shown = hits && fq.length >= 2
+    ? hits.map((id) => byId.get(id)).filter((x) => x && (!type || x.type === type))
+    : (items || []).filter((x) => (x.curated || x.on) && (!type || x.type === type) && (!fq || norm(x.name).includes(fq)))
   const set = (id, patch) => setItems((list) => list.map((x) => (x.id === id ? { ...x, ...patch } : x)))
   const chosen = (items || []).filter((x) => x.on)
   const allShownOn = shown.filter((x) => !x.dup).length > 0 && shown.filter((x) => !x.dup).every((x) => x.on)
@@ -111,9 +135,9 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
             </div>
           )}
           <PriceRule onApply={(pct) => setItems((list) => list.map((x) => (Number(x.mrpIn) > 0 ? { ...x, price: priceFromRule(x.mrpIn, pct), ref: null } : x)))} />
-          <div className="search"><span>🔍</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search items" />{q && <button onClick={() => setQ('')}>✕</button>}</div>
+          <div className="search"><span>🔍</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search 10,000+ items: maggi, surf, tata salt…" />{q && <button onClick={() => setQ('')}>✕</button>}</div>
           <div className="row">
-            <small className="muted">{shown.length} items · {chosen.length} ticked</small>
+            <small className="muted">{searching ? 'Searching…' : `${shown.length} items`} · {chosen.length} ticked</small>
             <button type="button" className="btn sm" onClick={tickAll}>{allShownOn ? 'Untick all' : '☑️ Tick all'}</button>
           </div>
 
@@ -155,6 +179,8 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
             </div>
           ))}
 
+          {hits && !searching && fq.length >= 2 && !shown.length && <div className="empty">Not in the catalog. Use <b>+ Add Product</b> or ⚡ Fast scan.</div>}
+          <small className="muted">Packed-product data: Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL).</small>
           {err && <small className="error-text">{err}</small>}
           <div className="actions">
             <button className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
