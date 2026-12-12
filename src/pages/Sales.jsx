@@ -241,7 +241,7 @@ function ShopDetail({ db, shop, orders, starter, back }) {
           <ShopDetailsEdit shop={shop} />
           <OwnerPassword shop={shop} />
           <SalesShopDocs shop={shop} />
-          <Products db={db} shop={shop} starter={starter} />
+          <Products db={db} shop={shop} starter={starter} noVideo />
         </>
       ) : <div className="empty">🔒 Ee shop onboard chesi {EDIT_DAYS} rojulu ayyindi. Marpulu cheyalante <b>Mee Bazar admin ni unlock cheyamani adagandi</b> (Admin → Shops → 🔓 BDM edit).</div>}
       <div className="card">
