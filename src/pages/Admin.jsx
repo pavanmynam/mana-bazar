@@ -1,6 +1,6 @@
 import { Fragment, useState, useEffect } from 'react'
 import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, markFeesReceived, FEE_STATUS_LABEL } from '../store'
-import { DocLink, docLabel, requiredDocs, licenceFor } from './ShopProfile'
+import { DocLink, docLabel, requiredDocs, licenceFor, PrivatePhoto, riderMissing } from './ShopProfile'
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Crm from './Crm'
@@ -252,20 +252,26 @@ function Riders({ db }) {
       {list.length === 0 && <div className="empty">No riders yet. Share www.meebazar.shop/delivery with delivery boys to join.</div>}
       <div className="table-wrap">
         <table>
-          <thead><tr><th>Rider</th><th>Vehicle</th><th>Status</th><th>Deliveries</th><th>Action</th></tr></thead>
+          <thead><tr><th>Selfie</th><th>Rider</th><th>Vehicle & documents</th><th>Status</th><th>Deliveries</th><th>Action</th></tr></thead>
           <tbody>
             {list.map((p) => {
               const u = db.users.find((x) => x.id === p.id)
+              const miss = riderMissing(p)
               return (
                 <tr key={p.id}>
+                  <td><PrivatePhoto path={p.selfie} alt={u?.name || 'Rider'} className="rider-selfie sm" /></td>
                   <td><b>{u?.name || 'Rider'}</b><br /><a href={`tel:${u?.phone}`}>📞 {u?.phone}</a><br /><small className="muted">joined {timeAgo(p.createdAt)}</small></td>
-                  <td>{p.vehicleType}<br /><small>{p.vehicleNumber}</small>{p.license && <><br /><small className="muted">DL {p.license}</small></>}</td>
+                  <td>{p.vehicleType}<br /><small>{p.vehicleNumber}</small>{p.license && <><br /><small className="muted">DL {p.license}</small></>}
+                    {(p.kycDocs || []).map((d) => <div key={d.path}><DocLink doc={d} /></div>)}
+                    {miss.length > 0 && <div><small className="error-text">Missing: {miss.map(docLabel).join(', ')}</small></div>}</td>
                   <td>{!p.approved ? <span className="badge sh-pending">Pending</span> : p.online ? <span className="badge sh-approved">Online</span> : <span className="badge">Offline</span>}
                     {p.lastSeen && <><br /><small className="muted">seen {timeAgo(p.lastSeen)}</small></>}</td>
                   <td>{done(p.id)} done{active(p.id) ? ` · ${active(p.id)} active` : ''}</td>
                   <td>{p.approved
                     ? <button className="btn danger sm" onClick={() => { if (confirm('Block this rider? They will stop getting orders.')) setPartnerApproved(p.id, false) }}>Block</button>
-                    : <button className="btn primary sm" onClick={() => { if (confirm(`Approve ${u?.name}? Check their licence and vehicle on a call first.`)) setPartnerApproved(p.id, true) }}>Approve</button>}</td>
+                    : miss.length
+                      ? <small className="muted">Selfie / documents kosam wait</small>
+                      : <button className="btn primary sm" onClick={() => { if (confirm(`Approve ${u?.name}? Selfie, licence and ID check chesara? Call chesi confirm cheyandi.`)) setPartnerApproved(p.id, true) }}>Approve</button>}</td>
                 </tr>
               )
             })}

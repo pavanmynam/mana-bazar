@@ -7,6 +7,7 @@ import { BottomNav, StatusBadge, Stat } from './ui'
 import { PushAsk, SoundAsk } from './alerts'
 import { ChangePassword, DeleteMyAccount, FxSettings, HelpChat } from './Customer'
 import { LegalLinks } from './Legal'
+import { RiderKyc } from './ShopProfile'
 import { sfx, startRing, stopRing, unlockAudio } from '../fx'
 
 // Rider app (Mee Bazar Delivery): go online → see packed orders nearby →
@@ -142,6 +143,7 @@ export default function Delivery({ user }) {
         <button className="btn" onClick={() => reloadData()}>🔄 Check approval status</button>
       </div>
     )
+    body = <>{body}<RiderKyc me={me} /></>
   } else if (tab === 'home') {
     body = (
       <>
@@ -243,6 +245,7 @@ export default function Delivery({ user }) {
           <p><b>{user.name}</b> · {user.phone}</p>
           <p className="muted">Vehicle: {me.vehicleType} · {me.vehicleNumber}{me.license ? ` · DL ${me.license}` : ''}</p>
         </div>
+        <RiderKyc me={me} />
         <FxSettings />
         <ChangePassword />
         <DeleteMyAccount phone={user.phone} />

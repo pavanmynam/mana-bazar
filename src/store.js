@@ -75,6 +75,7 @@ function mapPartner(r) {
     id: r.id, vehicleType: r.vehicle_type, vehicleNumber: r.vehicle_number || '', license: r.driving_license || '',
     approved: !!r.approved, online: !!r.is_online, lat: r.current_lat, lng: r.current_lng,
     lastSeen: r.last_seen ? Date.parse(r.last_seen) : null, createdAt: Date.parse(r.created_at),
+    selfie: r.selfie_path || null, kycDocs: Array.isArray(r.kyc_docs) ? r.kyc_docs : [],
   }
 }
 
@@ -675,6 +676,16 @@ export async function acceptDelivery(orderId) {
   if (error) return fail(error)
   if (!data?.length) return 'Another rider already took this order'
   return null
+}
+// Rider's own selfie + documents (private files: only the rider and admin can open them).
+export async function saveRiderKyc(patch) {
+  const row = {}
+  if ('selfie' in patch) row.selfie_path = patch.selfie
+  if ('kycDocs' in patch) row.kyc_docs = patch.kycDocs
+  const { error } = await supabase.from('delivery_partners').update(row).eq('id', session.userId)
+  if (error) return { error: fail(error) }
+  await refresh()
+  return { ok: true }
 }
 export async function setPartnerApproved(id, approved) {
   const { error } = await supabase.from('delivery_partners').update({ approved }).eq('id', id)
