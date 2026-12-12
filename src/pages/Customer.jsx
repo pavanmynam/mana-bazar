@@ -849,6 +849,7 @@ function TrackOrder({ db, id, back }) {
             <small>Tell this PIN to the rider only when you get your order. The rider can't finish the delivery without it.{/Receiver:/.test(o.note || '') ? ' Share it with the person receiving the order.' : ''}</small>
           </div>
         )}
+        {!riderUser && o.selfDelivery && ACTIVE.includes(o.status) && <div className="rider-chip">🏪 <b>{shop?.name}</b> is delivering your order themselves · <a className="btn sm" href={`tel:${shop?.phone}`}>📞 Call shop</a></div>}
         {riderUser && ACTIVE.includes(o.status) && (
           <div className="rider-chip"><span className="rider-av">{(riderUser.name || 'R')[0].toUpperCase()}</span><span><b>{riderUser.name}</b><small style={{ display: 'block', width: 'auto' }}>Your delivery partner · 🛵</small></span>
             {riderUser.phone && <a className="btn sm primary" href={`tel:${riderUser.phone}`}>📞 Call</a>}

@@ -2688,3 +2688,217 @@ end $$;
 -- Files are private in kyc-docs (rider's own folder; rider + admin can open them).
 alter table public.delivery_partners add column if not exists selfie_path text;
 alter table public.delivery_partners add column if not exists kyc_docs jsonb not null default '[]'::jsonb;
+
+-- ---------------------------------------------------------------------
+-- PICKUP PIN + SHOP SELF-DELIVERY
+-- (a) Pickup PIN: the shop owner tells the rider a 4-digit code at handover;
+--     the rider can mark "picked up" only with it.
+alter table public.order_pins add column if not exists pickup_pin text;
+alter table public.order_pins add column if not exists pickup_wrong int not null default 0;
+update public.order_pins p set pickup_pin = (1000 + floor(random() * 9000))::int::text
+ where p.pickup_pin is null and exists (select 1 from public.orders o where o.id = p.order_id and o.status in ('placed','accepted','packed'));
+create or replace function public.make_order_pin() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.order_pins (order_id, pin, pickup_pin)
+  values (new.id, (1000 + floor(random() * 9000))::int::text, (1000 + floor(random() * 9000))::int::text)
+  on conflict (order_id) do nothing;
+  return new;
+end $$;
+
+-- (b) Self-delivery: per order, or the whole day for a shop.
+alter table public.orders add column if not exists self_delivery boolean not null default false;
+alter table public.shops add column if not exists self_delivery_until timestamptz;
+create or replace function public.shop_self_delivers(sid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.shops s where s.id = sid and s.self_delivery_until > now())
+$$;
+
+-- shop owner (or admin) reads the pickup PIN of their order
+create or replace function public.pickup_pin_for(p_order uuid) returns text
+language sql stable security definer set search_path = public as $$
+  select p.pickup_pin from public.order_pins p join public.orders o on o.id = p.order_id
+   where p.order_id = p_order
+     and (public.is_admin() or exists (select 1 from public.shops s where s.id = o.shop_id and s.owner_id = auth.uid()))
+$$;
+revoke execute on function public.pickup_pin_for(uuid) from public, anon;
+grant execute on function public.pickup_pin_for(uuid) to authenticated;
+
+-- rider marks picked up with the shop's PIN
+create or replace function public.pickup_with_pin(p_order uuid, p_pin text) returns text
+language plpgsql security definer set search_path = public as $$
+declare o public.orders; pr public.order_pins;
+begin
+  select * into o from public.orders where id = p_order for update;
+  if o.id is null then raise exception 'Order not found'; end if;
+  if o.delivery_partner_id is distinct from auth.uid() and not public.is_admin() then raise exception 'Not your order'; end if;
+  if o.status in ('picked_up','out_for_delivery','delivered') then return 'already'; end if;
+  if o.status not in ('accepted','packed') then raise exception 'This order cannot be picked up now'; end if;
+  select * into pr from public.order_pins where order_id = p_order for update;
+  if pr.pickup_pin is not null then
+    if pr.pickup_wrong >= 5 then raise exception 'Too many wrong PINs. Ask the shop to call Mee Bazar.'; end if;
+    if trim(coalesce(p_pin, '')) <> pr.pickup_pin then
+      update public.order_pins set pickup_wrong = pickup_wrong + 1 where order_id = p_order;
+      return 'wrong:' || (4 - pr.pickup_wrong);
+    end if;
+  end if;
+  perform set_config('app.pickup_ok', p_order::text, true);
+  update public.orders set status = 'picked_up' where id = p_order;
+  perform set_config('app.pickup_ok', '', true);
+  return 'ok';
+end $$;
+revoke execute on function public.pickup_with_pin(uuid, text) from public, anon;
+grant execute on function public.pickup_with_pin(uuid, text) to authenticated;
+
+-- deliver with the customer PIN: the rider, or the shop owner on a self-delivery
+-- (no rider). The shop keeps the delivery fee it delivered itself.
+create or replace function public.deliver_with_pin(p_order uuid, p_pin text, p_fee text default null)
+returns text language plpgsql security definer set search_path = public as $$
+declare
+  o public.orders;
+  pr public.order_pins;
+  by_shop boolean;
+begin
+  select * into o from public.orders where id = p_order for update;
+  if o.id is null then raise exception 'Order not found'; end if;
+  by_shop := o.delivery_partner_id is null and exists (select 1 from public.shops s where s.id = o.shop_id and s.owner_id = auth.uid());
+  if o.delivery_partner_id is distinct from auth.uid() and not by_shop and not public.is_admin() then raise exception 'Not your order'; end if;
+  if o.status = 'delivered' then return 'already'; end if;
+  if o.status not in ('picked_up','out_for_delivery') then raise exception 'Start the delivery first'; end if;
+  select * into pr from public.order_pins where order_id = p_order for update;
+  if pr.order_id is not null then
+    if pr.wrong_tries >= 5 then raise exception 'Too many wrong PINs. Message Mee Bazar from this order to finish it.'; end if;
+    if trim(coalesce(p_pin, '')) <> pr.pin then
+      update public.order_pins set wrong_tries = wrong_tries + 1 where order_id = p_order;
+      return 'wrong:' || (4 - pr.wrong_tries);
+    end if;
+  end if;
+  perform set_config('app.pin_ok', p_order::text, true);
+  update public.orders set status = 'delivered',
+    fee_status = case when by_shop and o.fee_status = 'due' then 'to_shop'
+                      when o.fee_status = 'due' and p_fee = 'upi' then 'upi_claimed'
+                      when o.fee_status = 'due' and p_fee = 'cash' then 'cash_with_rider'
+                      else o.fee_status end
+  where id = p_order;
+  perform set_config('app.pin_ok', '', true);
+  return 'ok';
+end $$;
+
+-- new orders of a shop that delivers itself today skip the riders
+create or replace function public.new_order_defaults() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  upi text := (select company_upi_id from public.settings where id = 1);
+begin
+  if not public.is_trusted() then
+    new.customer_id := auth.uid();
+    new.status := 'placed';
+    new.payment_status := 'pending';
+    new.delivery_partner_id := null;
+    new.self_delivery := false;
+  end if;
+  if public.shop_self_delivers(new.shop_id) then new.self_delivery := true; end if;
+  new.fee_status := case
+    when coalesce(new.delivery_fee, 0) <= 0 then 'none'
+    when new.payment_method = 'razorpay' then 'online'
+    when new.payment_method = 'upi' then case when coalesce(trim(upi), '') <> '' then 'upi_claimed' else 'to_shop' end
+    else 'due' end;
+  new.fee_received_at := null;
+  new.history := jsonb_build_array(jsonb_build_object('status', 'placed', 'at', now()));
+  return new;
+end $$;
+
+create or replace function public.guard_order_update() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare
+  is_owner boolean := exists (select 1 from public.shops s where s.id = old.shop_id and s.owner_id = auth.uid());
+  pin_ok boolean := coalesce(current_setting('app.pin_ok', true), '') = old.id::text;
+  pickup_ok boolean := coalesce(current_setting('app.pickup_ok', true), '') = old.id::text;
+  needs_pin boolean := exists (select 1 from public.order_pins p where p.order_id = old.id);
+  needs_pickup boolean := exists (select 1 from public.order_pins p where p.order_id = old.id and p.pickup_pin is not null);
+  active_n int;
+begin
+  if public.is_trusted() then
+    null; -- admin / server may change anything
+  else
+    new.items := old.items; new.item_total := old.item_total;
+    new.delivery_fee := old.delivery_fee; new.discount := old.discount;
+    new.total := old.total; new.customer_id := old.customer_id;
+    new.shop_id := old.shop_id; new.promo_code := old.promo_code;
+    new.fee_received_at := old.fee_received_at;
+    if not pin_ok then new.fee_status := old.fee_status; end if;
+    if not is_owner then
+      new.payment_status := old.payment_status;
+      new.razorpay_payment_id := old.razorpay_payment_id;
+      new.self_delivery := old.self_delivery;
+    end if;
+
+    if old.customer_id = auth.uid() and not is_owner then
+      if new.status <> old.status and not (new.status = 'cancelled' and old.status = 'placed') then
+        raise exception 'You can only cancel before the shop accepts the order';
+      end if;
+      new.delivery_partner_id := old.delivery_partner_id;
+    elsif is_owner then
+      if new.status not in ('placed','accepted','packed','rejected','cancelled','picked_up','out_for_delivery','delivered') then
+        new.status := old.status;
+      end if;
+      -- a shop can take over delivery only while no rider has the order
+      if new.self_delivery and not old.self_delivery and old.delivery_partner_id is not null then
+        new.self_delivery := false;
+      end if;
+      if new.status = 'delivered' and old.status <> 'delivered' and needs_pin and not pin_ok then
+        raise exception 'Finish the delivery with the customer''s 4-digit PIN';
+      end if;
+    elsif public.my_role() = 'delivery' then
+      if old.delivery_partner_id is null and new.delivery_partner_id = auth.uid()
+         and old.status in ('accepted','packed') then
+        if old.self_delivery or public.shop_self_delivers(old.shop_id) then
+          raise exception 'The shop is delivering this order itself';
+        end if;
+        -- Batching: max 5 orders at once; extra orders must be from today (IST).
+        select count(*) into active_n from public.orders o
+         where o.delivery_partner_id = auth.uid() and o.id <> old.id
+           and o.status in ('accepted','packed','picked_up','out_for_delivery');
+        if active_n >= 5 then
+          raise exception 'You already have 5 orders. Deliver them first.';
+        end if;
+        if active_n > 0 and (old.created_at at time zone 'Asia/Kolkata')::date
+                            <> (now() at time zone 'Asia/Kolkata')::date then
+          raise exception 'Only today''s orders can be added to your trip';
+        end if;
+      elsif old.delivery_partner_id = auth.uid() then
+        new.delivery_partner_id := old.delivery_partner_id;
+        if new.status not in ('picked_up','out_for_delivery','delivered') and new.status <> old.status then
+          new.status := old.status;
+        end if;
+        if new.status = 'picked_up' and old.status in ('accepted','packed') and needs_pickup and not pickup_ok then
+          raise exception 'Ask the shop for the 4-digit pickup PIN';
+        end if;
+        if new.status = 'delivered' and old.status <> 'delivered' and needs_pin and not pin_ok then
+          raise exception 'Ask the customer for the 4-digit delivery PIN';
+        end if;
+        if new.status = 'delivered' and old.payment_method = 'cod' then
+          new.payment_status := 'paid';
+        end if;
+      else
+        raise exception 'Not your order';
+      end if;
+    end if;
+  end if;
+
+  if new.status <> old.status then
+    new.history := old.history || jsonb_build_array(jsonb_build_object('status', new.status, 'at', now(), 'by', auth.uid()));
+    if new.status = 'delivered' then new.delivered_at := now(); end if;
+  end if;
+  return new;
+end $$;
+
+-- riders don't see orders the shop delivers itself
+drop policy if exists orders_read on public.orders;
+create policy orders_read on public.orders for select using (
+  public.can_see_order(orders.*) or (delivery_partner_id is null and status in ('accepted','packed') and not self_delivery
+    and not public.shop_self_delivers(shop_id) and public.is_available_partner()));
+drop policy if exists orders_update on public.orders;
+create policy orders_update on public.orders for update using (
+  public.can_see_order(orders.*) or (delivery_partner_id is null and status in ('accepted','packed') and not self_delivery
+    and not public.shop_self_delivers(shop_id) and public.is_available_partner()));

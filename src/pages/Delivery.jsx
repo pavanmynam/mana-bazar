@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  useStore, reloadData, setRiderOnline, sendRiderLocation, acceptDelivery, setOrderStatus, deliverWithPin,
+  useStore, reloadData, setRiderOnline, sendRiderLocation, acceptDelivery, setOrderStatus, deliverWithPin, pickupWithPin,
   money, timeAgo, distanceKm, STATUS_LABEL, upiPayLink, upiQrImage, enableRiderPush, riderPushState,
 } from '../store'
 import { BottomNav, StatusBadge, Stat } from './ui'
@@ -357,7 +357,7 @@ function ActiveDelivery({ o, db, pos }) {
           : <div className="warn">💵 Collect <b>{money(o.total)}</b> cash from the customer</div>
       )}
       {atShop && o.status === 'accepted' && <small className="muted">Shop is packing. You can pick up once it's ready.</small>}
-      {atShop && <button className="btn primary block" onClick={() => step('picked_up', o.status !== 'packed' ? 'Shop has not marked this packed yet. Picked up anyway?' : null)}>✅ Picked up from shop</button>}
+      {atShop && <PickupWithPin o={o} />}
       {o.status === 'picked_up' && <button className="btn primary block" onClick={() => step('out_for_delivery')}>🛵 Start delivery</button>}
       {o.status === 'out_for_delivery' && <FinishDelivery o={o} companyUpi={db.settings.companyUpiId} />}
       <small className="muted">{STATUS_LABEL[o.status]} · Problem? <a onClick={() => setHelp(true)}>💬 Message Mee Bazar</a></small>
@@ -420,6 +420,37 @@ function FinishDelivery({ o, companyUpi }) {
       <div className="actions">
         <button className="btn ghost" onClick={() => { setOpen(false); setErr('') }}>Back</button>
         <button className="btn primary" disabled={busy || pin.length !== 4} onClick={finish}>{busy ? 'Checking…' : '🎉 Confirm delivered'}</button>
+      </div>
+    </div>
+  )
+}
+
+// At the shop: the shop owner tells the rider a 4-digit pickup PIN at handover.
+function PickupWithPin({ o }) {
+  const [open, setOpen] = useState(false)
+  const [pin, setPin] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  if (!open) return <button className="btn primary block" onClick={() => setOpen(true)}>✅ Picked up — enter shop PIN</button>
+  async function done() {
+    if (!/^\d{4}$/.test(pin)) return setErr('Shop owner cheppina 4-digit pickup PIN type cheyandi')
+    setBusy(true); setErr('')
+    const r = await pickupWithPin(o.id, pin)
+    setBusy(false)
+    if (r.error) { setErr(r.error); setPin(''); return }
+    sfx.success()
+  }
+  return (
+    <div className="finish-delivery">
+      {o.status !== 'packed' && <small className="warn">Shop inka "packed" cheyaledu — items anni unnayo chusukondi.</small>}
+      <label>Shop pickup PIN
+        <input className="pin-input" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} inputMode="numeric" maxLength={4} placeholder="• • • •" />
+      </label>
+      <small className="muted">Shop owner app lo "Pickup PIN" untundi. Order chetiki teesukunnaka adagandi.</small>
+      {err && <small className="error-text">{err}</small>}
+      <div className="actions">
+        <button className="btn ghost" onClick={() => setOpen(false)}>Cancel</button>
+        <button className="btn primary" disabled={busy} onClick={done}>{busy ? 'Checking…' : '✅ Picked up'}</button>
       </div>
     </div>
   )

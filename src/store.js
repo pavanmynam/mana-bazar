@@ -47,6 +47,7 @@ function mapShop(r) {
     drugLicense: r.drug_license_number || '', tradeLicense: r.trade_license_number || '',
     kycNote: r.kyc_note || '', notice: r.notice || '', createdAt: Date.parse(r.created_at),
     onboardedBy: r.onboarded_by || null, bdmEditUntil: r.bdm_edit_until ? Date.parse(r.bdm_edit_until) : null,
+    selfDeliveryUntil: r.self_delivery_until ? Date.parse(r.self_delivery_until) : null,
   }
 }
 function mapProduct(r) {
@@ -66,7 +67,7 @@ function mapOrder(r) {
     payment: String(r.payment_method || '').toUpperCase(), paymentStatus: r.payment_status,
     feeStatus: r.fee_status || 'none', feeReceivedAt: r.fee_received_at ? Date.parse(r.fee_received_at) : null,
     address: r.address, note: r.note, status: r.status, createdAt: Date.parse(r.created_at), lat: r.lat, lng: r.lng,
-    deliveredAt: r.delivered_at ? Date.parse(r.delivered_at) : null,
+    deliveredAt: r.delivered_at ? Date.parse(r.delivered_at) : null, selfDelivery: !!r.self_delivery,
     history: (r.history || []).map((h) => ({ status: h.status, at: Date.parse(h.at) })),
   }
 }
@@ -146,7 +147,7 @@ async function fetchAllProducts() {
 // them, through the shop_private() database function.
 export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, ' +
   'is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km, rating_avg, rating_count, ' +
-  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, bdm_edit_until'
+  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, bdm_edit_until, self_delivery_until'
 // shops.onboarded_by is not readable directly (selecting it fails the whole
 // read); admin and salesmen get it through shop_onboarders().
 async function withOnboarders(rows, role) {
@@ -711,6 +712,41 @@ export async function fetchDeliveryPin(orderId) {
 }
 // Rider: finish the order with the customer's PIN. fee = 'upi' | 'cash' for a
 // COD delivery fee. Returns { ok } or { error }.
+// ---------- pickup PIN + shop self-delivery ----------
+// Shop owner: the 4-digit code to tell the rider at handover (null on old orders).
+export async function fetchPickupPin(orderId) {
+  const { data, error } = await supabase.rpc('pickup_pin_for', { p_order: orderId })
+  return error ? null : data
+}
+// Rider: picked up from the shop with the shop's PIN. Returns { ok } or { error }.
+export async function pickupWithPin(orderId, pin) {
+  const { data, error } = await supabase.rpc('pickup_with_pin', { p_order: orderId, p_pin: String(pin || '').trim() })
+  if (error) {
+    if (/pickup_with_pin|function .* does not exist|PGRST202/i.test(`${error.message} ${error.code}`)) { await setOrderStatus(orderId, 'picked_up'); return { ok: true } }
+    return { error: fail(error) }
+  }
+  if (String(data).startsWith('wrong')) {
+    const left = Number(String(data).split(':')[1])
+    return { error: left > 0 ? `Wrong pickup PIN. ${left} tries left — ask the shop again.` : 'Too many wrong PINs. Ask the shop to call Mee Bazar.' }
+  }
+  await refresh()
+  return { ok: true }
+}
+// Shop owner: deliver this order myself (only while no rider has taken it).
+export async function setSelfDelivery(orderId, on) {
+  const { error } = await supabase.from('orders').update({ self_delivery: !!on }).eq('id', orderId)
+  report(error)
+  await refresh()
+}
+// Shop owner: "today I deliver myself" — till midnight (IST), or off.
+export async function setShopSelfDeliveryToday(shopId, on) {
+  let until = null
+  if (on) {
+    const ist = new Date(Date.now() + 5.5 * 3600000)
+    until = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate() + 1) - 5.5 * 3600000).toISOString()
+  }
+  return updateShop(shopId, { selfDeliveryUntil: until })
+}
 export async function deliverWithPin(orderId, pin, fee) {
   const { data, error } = await supabase.rpc('deliver_with_pin', { p_order: orderId, p_pin: String(pin || '').trim(), p_fee: fee || null })
   if (error) {
@@ -779,7 +815,7 @@ const SHOP_FIELDS = {
   minOrder: 'min_order', lat: 'lat', lng: 'lng', description: 'description', photoUrl: 'photo_url',
   kycDocs: 'kyc_docs', legalName: 'owner_legal_name', gst: 'gst_number', fssai: 'fssai_number',
   drugLicense: 'drug_license_number', tradeLicense: 'trade_license_number', kycNote: 'kyc_note',
-  checklist: 'admin_checklist', phoneVerified: 'phone_verified', notice: 'notice', bdmEditUntil: 'bdm_edit_until',
+  checklist: 'admin_checklist', phoneVerified: 'phone_verified', notice: 'notice', bdmEditUntil: 'bdm_edit_until', selfDeliveryUntil: 'self_delivery_until',
 }
 export async function updateShop(id, patch) {
   const row = {}
