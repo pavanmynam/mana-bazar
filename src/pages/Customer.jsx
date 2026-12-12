@@ -294,11 +294,11 @@ function SearchHit({ p, s, km, cart, openShop }) {
     <div className={'product tap search-hit' + (p.inStock ? '' : ' oos')} onClick={() => openShop(p.shopId)}>
       {p.images[0] ? <img className="p-img" src={p.images[0]} alt="" loading="lazy" /> : <div className="p-emoji">{p.emoji || '📦'}</div>}
       <div className="p-info">
+        <span className={'hit-shop-top' + (s && !s.open ? ' closed' : '')}>🏪 {s?.name || 'Shop'}{km != null ? <em> · 📍 {km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km'}</em> : null}{s && !s.open ? <em> · Closed now</em> : null}</span>
         <b>{p.name}</b>
         <small>{p.unit}</small>
         {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
         <div><span className="price">{money(p.price)}</span>{p.mrp > p.price && <s>{money(p.mrp)}</s>}</div>
-        <small className="hit-shop">{s?.icon} {s?.name}{km != null ? ` · 📍 ${km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km'}` : ''}{s && !s.open ? ' · Closed now' : ''}</small>
       </div>
       {!p.inStock ? <span className="oos-tag">Out of stock</span>
         : !s?.open ? null

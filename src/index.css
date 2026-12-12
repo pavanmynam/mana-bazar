@@ -731,3 +731,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .support-contact a { font-weight: 700; white-space: nowrap; }
 
 .chip-x.search-cat { margin: 12px 0 0; }
+.hit-shop-top { display: inline-block; max-width: 100%; background: var(--brand-l); color: var(--brand); font-weight: 800; font-size: 13px; border-radius: 8px; padding: 2px 8px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hit-shop-top em { font-style: normal; font-weight: 600; color: #4b4f5c; }
+.hit-shop-top.closed { background: #f1f1f1; color: #6b7280; }
