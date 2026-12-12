@@ -729,3 +729,5 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 
 .support-contact { display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: center; align-items: center; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
 .support-contact a { font-weight: 700; white-space: nowrap; }
+
+.chip-x.search-cat { margin: 12px 0 0; }

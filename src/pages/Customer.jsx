@@ -208,15 +208,26 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
         </div>
       )}
 
-      <h3 className="section-title">{t.cats}</h3>
-      <div className="cats">
-        {CATEGORIES.map((c) => (
-          <button key={c.id} className={'cat' + (cat === c.id ? ' active' : '')} style={{ background: c.color }} onClick={() => setCat(cat === c.id ? null : c.id)}>
-            <span>{c.icon}</span>
-            <small>{catLabel(c, lang)}</small>
-          </button>
-        ))}
-      </div>
+      {/* While searching, the results come right under the search box; the
+          category grid goes away until the search is cleared. */}
+      {!query && (
+        <>
+          <h3 className="section-title">{t.cats}</h3>
+          <div className="cats">
+            {CATEGORIES.map((c) => (
+              <button key={c.id} className={'cat' + (cat === c.id ? ' active' : '')} style={{ background: c.color }} onClick={() => setCat(cat === c.id ? null : c.id)}>
+                <span>{c.icon}</span>
+                <small>{catLabel(c, lang)}</small>
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+      {query && cat && (
+        <button className="chip-x search-cat" onClick={() => setCat(null)}>
+          {CATEGORIES.find((c) => c.id === cat)?.icon} {catLabel(CATEGORIES.find((c) => c.id === cat), lang)} ✕
+        </button>
+      )}
 
       {query && (() => {
         const km = new Map(list.map((s) => [s.id, s.km]))
