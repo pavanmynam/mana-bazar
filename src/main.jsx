@@ -4,12 +4,15 @@ import './index.css'
 import App from './App.jsx'
 import { installFx } from './fx'
 import { setupInstall } from './install'
+import { setupUpdates, UpdateBar } from './update'
 
 installFx()
 setupInstall()
+setupUpdates()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <App />
+    <UpdateBar />
   </StrictMode>,
 )
