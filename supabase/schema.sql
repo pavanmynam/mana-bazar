@@ -2914,3 +2914,29 @@ begin
   return new;
 end $$;
 update public.order_pins set pickup_pin = null where pickup_pin is not null;
+-- Rider can't continue (bike problem, shop closed, customer not reachable…):
+-- before pickup the order goes back to other riders; after pickup it is cancelled with the reason.
+create or replace function public.rider_drop_order(p_order uuid, p_reason text)
+returns text language plpgsql security definer set search_path = public as $$
+declare o public.orders; why text := left(coalesce(nullif(trim(p_reason), ''), 'Technical problem'), 200);
+begin
+  select * into o from public.orders where id = p_order for update;
+  if o.id is null then raise exception 'Order not found'; end if;
+  if o.delivery_partner_id is distinct from auth.uid() then raise exception 'Not your order'; end if;
+  perform set_config('mana.internal', 'on', true);
+  if o.status in ('accepted','packed') then
+    update public.orders set delivery_partner_id = null, rider_push_at = null,
+      history = history || jsonb_build_array(jsonb_build_object('status', 'rider_left', 'at', now(), 'by', auth.uid(), 'reason', why))
+    where id = p_order;
+    perform set_config('mana.internal', '', true);
+    return 'released';
+  elsif o.status in ('picked_up','out_for_delivery') then
+    update public.orders set status = 'cancelled', reject_reason = 'Cancelled by delivery partner: ' || why where id = p_order;
+    perform set_config('mana.internal', '', true);
+    return 'cancelled';
+  end if;
+  perform set_config('mana.internal', '', true);
+  raise exception 'This order is already finished';
+end $$;
+revoke execute on function public.rider_drop_order(uuid, text) from public, anon;
+grant execute on function public.rider_drop_order(uuid, text) to authenticated;

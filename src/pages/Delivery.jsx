@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  useStore, reloadData, setRiderOnline, sendRiderLocation, acceptDelivery, setOrderStatus, deliverWithPin,
+  useStore, reloadData, setRiderOnline, sendRiderLocation, acceptDelivery, setOrderStatus, deliverWithPin, riderDropOrder,
   money, timeAgo, distanceKm, STATUS_LABEL, upiPayLink, upiQrImage, enableRiderPush, riderPushState,
 } from '../store'
 import { BottomNav, StatusBadge, Stat } from './ui'
@@ -360,6 +360,7 @@ function ActiveDelivery({ o, db, pos }) {
       {atShop && <button className="btn primary block" onClick={() => step('picked_up', o.status !== 'packed' ? 'Shop has not marked this packed yet. Picked up anyway?' : null)}>✅ Picked up from shop</button>}
       {o.status === 'picked_up' && <button className="btn primary block" onClick={() => step('out_for_delivery')}>🛵 Start delivery</button>}
       {o.status === 'out_for_delivery' && <FinishDelivery o={o} companyUpi={db.settings.companyUpiId} />}
+      <RiderCancel o={o} atShop={atShop} />
       <small className="muted">{STATUS_LABEL[o.status]} · Problem? <a onClick={() => setHelp(true)}>💬 Message Mee Bazar</a></small>
       {help && <HelpChat order={o} shop={s} onClose={() => setHelp(false)} />}
     </div>
@@ -425,3 +426,32 @@ function FinishDelivery({ o, companyUpi }) {
   )
 }
 
+
+const CANCEL_REASONS = ['Bike / vehicle problem', 'Phone / app problem', 'Shop closed or items not ready', 'Customer not reachable', 'Wrong address', 'Other']
+// Technical problem: drop the order. Before pickup another rider gets it; after pickup it is cancelled.
+function RiderCancel({ o, atShop }) {
+  const [open, setOpen] = useState(false)
+  const [why, setWhy] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  if (!open) return <button className="btn ghost block" onClick={() => setOpen(true)}>❌ Ee order cancel cheyandi (problem)</button>
+  async function go() {
+    if (!why) return setErr('Reason select cheyandi')
+    setBusy(true); setErr('')
+    const r = await riderDropOrder(o.id, why)
+    setBusy(false)
+    if (r.error) return setErr(r.error)
+  }
+  return (
+    <div className="finish-delivery">
+      <b>❌ Order cancel — enduku?</b>
+      <div className="chips">{CANCEL_REASONS.map((x) => <button key={x} type="button" className={why === x ? 'active' : ''} onClick={() => setWhy(x)}>{x}</button>)}</div>
+      <small className="muted">{atShop ? 'Order inko rider ki veltundi. Meeru next order teesukovochu.' : 'Items meeru teesukunnaru — order cancel avutundi. Items shop ki tirigi ivvandi.'}</small>
+      {err && <small className="error-text">{err}</small>}
+      <div className="actions">
+        <button className="btn ghost" onClick={() => setOpen(false)}>Back</button>
+        <button className="btn danger" disabled={busy} onClick={go}>{busy ? '…' : atShop ? 'Order vadileyandi' : 'Cancel order'}</button>
+      </div>
+    </div>
+  )
+}
