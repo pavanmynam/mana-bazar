@@ -4,7 +4,7 @@ import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL, enableRiderPush, riderPushState,
   shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
   learnMaster, rejectOrder, prescriptionUrl, lookupMasterBarcode, offerMasterPhoto,
-  setSelfDelivery, setShopSelfDeliveryToday, deliverWithPin,
+  setSelfDelivery, setShopSelfDeliveryToday, deliverWithPin, cancelOrderByShop,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -177,6 +177,7 @@ function Orders({ db, orders, shop }) {
               </div>
             )}
             {!rider && !awaitingPay && ['picked_up', 'out_for_delivery'].includes(o.status) && <OwnerFinish o={o} />}
+            {['accepted', 'packed', 'picked_up', 'out_for_delivery'].includes(o.status) && <ShopCancel o={o} />}
             {next && next !== 'delivered' && (
               <div className="actions">
                 {o.status === 'placed' && <button className="btn danger" onClick={() => confirm('Reject this order?') && setOrderStatus(o.id, 'rejected')}>Reject</button>}
@@ -199,6 +200,26 @@ function SelfDeliveryToday({ shop }) {
       <div className="row">
         <span><b>🛵 Ee roju nene deliver chestanu</b><small className="muted" style={{ display: 'block' }}>{on ? 'ON — ee roju orders riders ki vellavu. Meere deliver chesi customer PIN tho finish cheyandi.' : 'OFF — Mee Bazar riders deliver chestaru'}</small></span>
         <label className="switch-toggle"><input type="checkbox" checked={on} onChange={(e) => setShopSelfDeliveryToday(shop.id, e.target.checked)} /><span className="slider" /></label>
+      </div>
+    </div>
+  )
+}
+
+const SHOP_CANCEL_REASONS = ['Item out of stock', 'Shop closing / power cut', 'Phone / app problem', 'Customer not reachable', 'Rider not coming', 'Other']
+// Technical problem after accepting: cancel the order (customer sees the reason).
+function ShopCancel({ o }) {
+  const [open, setOpen] = useState(false)
+  const [why, setWhy] = useState('')
+  const [busy, setBusy] = useState(false)
+  if (!open) return <button className="btn ghost sm" style={{ marginTop: 6 }} onClick={() => setOpen(true)}>❌ Cancel order</button>
+  return (
+    <div className="finish-delivery">
+      <b>❌ Order cancel — enduku?</b>
+      <div className="chips">{SHOP_CANCEL_REASONS.map((x) => <button key={x} type="button" className={why === x ? 'active' : ''} onClick={() => setWhy(x)}>{x}</button>)}</div>
+      <small className="muted">Customer ki reason kanipistundi.{o.partnerId ? ' Rider ki kuda order cancel ayyindi ani vastundi.' : ''}</small>
+      <div className="actions">
+        <button className="btn ghost" onClick={() => setOpen(false)}>Back</button>
+        <button className="btn danger" disabled={busy || !why} onClick={async () => { setBusy(true); await cancelOrderByShop(o.id, why); setBusy(false) }}>{busy ? '…' : 'Cancel order'}</button>
       </div>
     </div>
   )

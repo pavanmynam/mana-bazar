@@ -1373,6 +1373,19 @@ export async function confirmUpiPayment(id, received) {
   await refresh()
 }
 // Shop owner rejects a new order with a reason the customer sees (e.g. prescription not valid).
+// Shop owner: cancel an order that can't be completed (any time before delivered).
+export async function cancelOrderByShop(id, reason) {
+  const { error } = await supabase.from('orders').update({ status: 'cancelled', reject_reason: 'Cancelled by shop: ' + (reason || 'Technical problem') }).eq('id', id)
+  report(error)
+  await refresh()
+  return error ? { error: fail(error) } : { ok: true }
+}
+// Rider: can't continue. Before pickup the order goes back to other riders; after pickup it is cancelled.
+export async function riderDropOrder(id, reason) {
+  const { data, error } = await supabase.rpc('rider_drop_order', { p_order: id, p_reason: reason || '' })
+  await refresh()
+  return error ? { error: fail(error) } : { ok: true, result: data }
+}
 export async function rejectOrder(id, reason) {
   const { error } = await supabase.from('orders').update({ status: 'rejected', reject_reason: reason || null }).eq('id', id)
   report(error)
