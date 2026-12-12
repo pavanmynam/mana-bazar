@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders } from '../store'
+import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders, salesResetOwnerPassword } from '../store'
 import { PhotoPicker, SalesShopDocs } from './ShopProfile'
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat } from './ui'
@@ -10,8 +10,8 @@ import { Products } from './Owner'
 // 2. adds items: ⭐ starter pack from the catalog, ⚡ fast barcode scan, 📹 shelf video,
 // 3. sets prices with one rule (MRP or MRP − x %),
 // 4. hands over: the owner logs in at meebazar.shop/partner.
-// For 7 days the salesman can still fix that shop's items; after that only the owner.
-const EDIT_DAYS = 7
+// For 30 days the salesman can still fix that shop (and again whenever admin unlocks it).
+const EDIT_DAYS = 30
 const dayKey = (t) => new Date(t).toDateString()
 
 export default function Sales({ user }) {
@@ -155,7 +155,9 @@ function NewShop({ onDone }) {
 
 function ShopDetail({ db, shop, orders, starter, back }) {
   const c = CATEGORIES.find((x) => x.id === shop.category)
-  const canEdit = Date.now() - shop.createdAt < EDIT_DAYS * 86400000
+  const fresh = Date.now() - shop.createdAt < EDIT_DAYS * 86400000
+  const unlocked = shop.bdmEditUntil && shop.bdmEditUntil > Date.now()
+  const canEdit = fresh || unlocked
   const n = db.products.filter((p) => p.shopId === shop.id).length
   const [upi, setUpi] = useState(shop.upiId || '')
   const [lic, setLic] = useState('')
@@ -190,10 +192,11 @@ function ShopDetail({ db, shop, orders, starter, back }) {
             </label>
             <b>Shop photo</b>
             <PhotoPicker big url={shop.photoUrl} onChange={(u) => updateShop(shop.id, { photoUrl: u })} label="Take shop photo" />
-            {!shop.lat && <button type="button" className="btn block" onClick={() => navigator.geolocation?.getCurrentPosition(
-              (p) => updateShop(shop.id, { lat: p.coords.latitude, lng: p.coords.longitude }),
+            <button type="button" className={'btn block' + (shop.lat ? '' : ' primary')} onClick={() => navigator.geolocation?.getCurrentPosition(
+              (p) => { if (!shop.lat || confirm('Shop location ni ippudu unna chotuki marchala? (shop lopala nunchoni press cheyandi)')) updateShop(shop.id, { lat: p.coords.latitude, lng: p.coords.longitude }) },
               () => alert('Location permission ivvandi, shop lopala nunchoni malli try cheyandi'),
-              { enableHighAccuracy: true, timeout: 15000 })}>📍 Save shop location (shop lopala nunchoni)</button>}
+              { enableHighAccuracy: true, timeout: 15000 })}>{shop.lat ? '📍 Update shop location (shop lopala nunchoni)' : '📍 Save shop location (shop lopala nunchoni)'}</button>
+            {shop.lat != null && <small className="muted"><a href={`https://www.google.com/maps?q=${shop.lat},${shop.lng}`} target="_blank" rel="noreferrer">Map lo chudandi</a></small>}
             {shop.category === 'medical' && (
               <label>Drug licence number
                 <span style={{ display: 'flex', gap: 6 }}>
@@ -204,10 +207,13 @@ function ShopDetail({ db, shop, orders, starter, back }) {
               </label>
             )}
           </div>
+          {unlocked && !fresh && <div className="note">🔓 Admin unlock chesaru · {new Date(shop.bdmEditUntil).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} varaku edit cheyochu</div>}
+          <ShopDetailsEdit shop={shop} />
+          <OwnerPassword shop={shop} />
           <SalesShopDocs shop={shop} />
           <Products db={db} shop={shop} starter={starter} />
         </>
-      ) : <div className="empty">Ee shop onboard chesi {EDIT_DAYS} rojulu ayyindi. Ippudu items owner matrame marchagalaru.</div>}
+      ) : <div className="empty">🔒 Ee shop onboard chesi {EDIT_DAYS} rojulu ayyindi. Marpulu cheyalante <b>Mee Bazar admin ni unlock cheyamani adagandi</b> (Admin → Shops → 🔓 BDM edit).</div>}
       <div className="card">
         <b>🤝 Owner ki handover</b>
         <ol className="sales-steps">
@@ -219,5 +225,61 @@ function ShopDetail({ db, shop, orders, starter, back }) {
         </ol>
       </div>
     </>
+  )
+}
+
+// Shop name, address, phone, category and owner name (BDM, while editing is allowed).
+function ShopDetailsEdit({ shop }) {
+  const [open, setOpen] = useState(false)
+  const [f, setF] = useState({ name: shop.name, address: shop.address || '', phone: shop.phone || '', category: shop.category, legalName: shop.legalName || '' })
+  const [msg, setMsg] = useState('')
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
+  async function save(e) {
+    e.preventDefault()
+    if (!f.name.trim() || !f.address.trim()) return setMsg('Shop peru, address kavali')
+    const ph = f.phone.replace(/\D/g, '').slice(-10)
+    if (ph && ph.length !== 10) return setMsg('Phone 10 digits undali')
+    const c = CATEGORIES.find((x) => x.id === f.category)
+    await updateShop(shop.id, { name: f.name.trim(), address: f.address.trim(), phone: ph || shop.phone, category: f.category, icon: c?.icon || shop.icon, legalName: f.legalName.trim() })
+    setMsg('Saved ✓'); setTimeout(() => setMsg(''), 2500)
+  }
+  if (!open) return <button className="btn block" onClick={() => setOpen(true)}>✏️ Shop details marchandi (peru, address, phone, category)</button>
+  return (
+    <form className="card form" onSubmit={save}>
+      <div className="row"><b>✏️ Shop details</b><button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>✕</button></div>
+      <label>Shop name<input value={f.name} onChange={set('name')} required /></label>
+      <label>Category<select value={f.category} onChange={set('category')}>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}</select></label>
+      <label>Shop address<textarea rows={2} value={f.address} onChange={set('address')} required /></label>
+      <label>Shop phone<input value={f.phone} onChange={set('phone')} inputMode="numeric" maxLength={10} /></label>
+      <label>Owner name (as on ID)<input value={f.legalName} onChange={set('legalName')} /></label>
+      {msg && <small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small>}
+      <button className="btn primary block">Save</button>
+    </form>
+  )
+}
+
+// Owner forgot the password: the BDM sets a new one with the owner (owner types it).
+function OwnerPassword({ shop }) {
+  const [open, setOpen] = useState(false)
+  const [pw, setPw] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  async function save(e) {
+    e.preventDefault()
+    setBusy(true); setMsg('')
+    const err = await salesResetOwnerPassword(shop.id, pw)
+    setBusy(false)
+    if (err) return setMsg(err)
+    setPw(''); setMsg('✅ Owner kotha password set ayyindi. Owner ippudu /partner lo ee password tho login avvochu.')
+  }
+  if (!open) return <button className="btn block" onClick={() => setOpen(true)}>🔑 Owner password reset</button>
+  return (
+    <form className="card form" onSubmit={save}>
+      <div className="row"><b>🔑 Owner kotha password</b><button type="button" className="btn ghost sm" onClick={() => { setOpen(false); setMsg('') }}>✕</button></div>
+      <small className="muted">Owner ni type cheyamanandi — password owner ki matrame telisi undali.</small>
+      <label>New password (min 6)<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} minLength={6} required autoComplete="new-password" /></label>
+      {msg && <small className={msg.startsWith('✅') ? 'muted' : 'error-text'}>{msg}</small>}
+      <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Set password'}</button>
+    </form>
   )
 }
