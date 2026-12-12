@@ -570,6 +570,12 @@ function checkPassword(pw) {
   return !pw || pw.length < 6 ? 'Password must be at least 6 characters' : null
 }
 
+// A BDM / Area Partner account is also a customer account (same mobile + password):
+// logging in on the customer screen opens the shopping app for them.
+const VIEW_KEY = 'mb_view_as'
+export const staffAsCustomer = (u) => !!u && (u.role === 'sales' || u.role === 'area_partner') && (() => { try { return localStorage.getItem(VIEW_KEY) === 'customer' } catch { return false } })()
+export function setViewAs(v) { try { if (v) localStorage.setItem(VIEW_KEY, v); else localStorage.removeItem(VIEW_KEY) } catch { /* private mode */ } emit() }
+
 export async function login(phone, password, role) {
   if (role !== 'admin') { const bad = checkPhone(phone); if (bad) return bad }
   // An Area Partner is a customer account the admin upgraded: same mobile + password.
@@ -577,13 +583,16 @@ export async function login(phone, password, role) {
   if (error) return 'Wrong mobile number / password for this login type'
   const { data: prof } = await supabase.from('profiles').select('role, active').eq('id', data.user.id).maybeSingle()
   if (prof && !prof.active) { await supabase.auth.signOut(); return 'Your account is blocked. Contact admin.' }
-  if (prof && prof.role !== role) { await supabase.auth.signOut(); return 'This account is not a ' + role + ' account' }
+  const staffShopping = role === 'customer' && prof && (prof.role === 'sales' || prof.role === 'area_partner')
+  if (prof && prof.role !== role && !staffShopping) { await supabase.auth.signOut(); return 'This account is not a ' + role + ' account' }
+  setViewAs(staffShopping ? 'customer' : null)
   session = { ...session, userId: data.user.id }
   await refresh()
   return null
 }
 
 export async function logout() {
+  setViewAs(null)
   await supabase.auth.signOut()
   session = { userId: null, cart: null }
   db = { ...emptyDb, shops: db.shops, products: db.products, settings: db.settings }
