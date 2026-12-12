@@ -303,7 +303,7 @@ function ForgotPassword({ role, initialPhone, onDone }) {
       <h2>Forgot password</h2>
       {step === 'phone' ? (
         <>
-          <p className="muted" style={{ marginTop: -4 }}>{role === 'admin' ? 'Enter your Mee Bazar admin mobile number. Only admin numbers get the OTP.' : 'Enter your registered mobile number. We will send a 6-digit OTP by SMS.'}</p>
+          <p className="muted" style={{ marginTop: -4 }}>{role === 'admin' ? 'Enter your Mee Bazar admin mobile number. Only admin numbers get the OTP.' : 'Enter your registered mobile number. We will send a 6-digit OTP by SMS. The new password works for all your Mee Bazar logins with this number (customer, shop, rider, BDM).'}</p>
           <label>Mobile Number
             <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel" />
           </label>

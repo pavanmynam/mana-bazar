@@ -96,6 +96,14 @@ export async function POST(request) {
     const kind = role === 'owner' ? 'shop owner' : role === 'delivery' ? 'delivery partner' : 'customer'
     return json({ error: `No ${kind} account is registered with this mobile number` }, 404)
   }
+  // One person, one number: the same new password for every Mee Bazar login of
+  // this mobile (customer / BDM / Area Partner, shop owner, rider) that exists.
+  await Promise.all(['customer', 'owner', 'delivery'].filter((x) => x !== role).map((x) =>
+    fetch(`${env.supabaseUrl}/rest/v1/rpc/reset_password_by_login`, {
+      method: 'POST',
+      headers: { apikey: env.serviceKey, authorization: `Bearer ${env.serviceKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ p_email: `${m[1]}.${x}@users.manabazar.app`, p_password: password }),
+    }).catch(() => null)))
   await notifyAdmin(role, m[1])
   return json({ ok: true })
 }
