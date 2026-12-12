@@ -136,13 +136,19 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
           )}
           <PriceRule onApply={(pct) => setItems((list) => list.map((x) => (Number(x.mrpIn) > 0 ? { ...x, price: priceFromRule(x.mrpIn, pct), ref: null } : x)))} />
           <div className="search"><span>🔍</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search 10,000+ items: maggi, surf, tata salt…" />{q && <button onClick={() => setQ('')}>✕</button>}</div>
-          <div className="row">
-            <small className="muted">{searching ? 'Searching…' : `${shown.length} items`} · {chosen.length} ticked</small>
-            <button type="button" className="btn sm" onClick={tickAll}>{allShownOn ? 'Untick all' : '☑️ Tick all'}</button>
+          <div className="pick-top">
+            <div className="row">
+              <small className="muted">{searching ? 'Searching…' : `${shown.length} items`} · <b>{chosen.length} ticked</b></small>
+              <button type="button" className="btn sm" onClick={tickAll}>{allShownOn ? 'Untick all' : '☑️ Tick all'}</button>
+            </div>
+            {chosen.length > 0 && (
+              <button className="btn primary block" disabled={saving} onClick={saveAll}>{saving ? 'Saving…' : `✅ Save — add ${chosen.length} items`}</button>
+            )}
+            {err && <small className="error-text">{err}</small>}
           </div>
 
           {shown.map((x) => (
-            <div key={x.id} className={'vscan-item' + (x.on ? '' : ' off')}>
+            <div key={x.id} className={'vscan-item pick-item' + (x.on ? ' on' : '')}>
               <div className={'vscan-head' + (x.image ? '' : ' with-find')}>
                 <input type="checkbox" checked={x.on} disabled={x.dup} onChange={(e) => set(x.id, { on: e.target.checked })} aria-label={`Add ${x.name}`} />
                 {x.image
@@ -154,8 +160,8 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
                     </label>
                   )}
                 <div style={{ flex: 1, minWidth: 0 }} onClick={() => !x.dup && set(x.id, { on: !x.on })}>
-                  <b>{x.name}</b>
-                  <div><small className="muted">{x.unit}{x.type ? ` · ${x.type}` : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
+                  <b className="pick-name">{x.name}</b>
+                  <div><small className="pick-sub">{x.unit}{x.type ? ` · ${x.type}` : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
                 </div>
                 {!x.image && <button type="button" className="btn sm" onClick={() => set(x.id, { findPhoto: !x.findPhoto })} aria-label="Find photo online">🔍</button>}
               </div>
