@@ -4,7 +4,7 @@ import {
   useStore, CATEGORIES, updateShop, saveProduct, fetchCosts, deleteProduct, setOrderStatus, money, timeAgo, ORDER_STEPS, STATUS_LABEL, enableRiderPush, riderPushState,
   shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
   learnMaster, rejectOrder, prescriptionUrl, lookupMasterBarcode, offerMasterPhoto,
-  fetchPickupPin, setSelfDelivery, setShopSelfDeliveryToday, deliverWithPin,
+  setSelfDelivery, setShopSelfDeliveryToday, deliverWithPin,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -162,7 +162,6 @@ function Orders({ db, orders, shop }) {
             {shopAmount !== o.total && <small className="muted">Customer paid you {money(shopAmount)} · delivery fee {money(o.total - shopAmount)} went to Mee Bazar</small>}
             <small className="muted">📍 {o.address}</small>
             {rider && <small className="rider-chip">🛵 Rider: <b>{rider.name}</b> · <a href={`tel:${rider.phone}`}>📞 {rider.phone}</a>{['accepted', 'packed'].includes(o.status) && ' · coming to pick up'}</small>}
-            {rider && ['accepted', 'packed'].includes(o.status) && <PickupPin orderId={o.id} />}
             {selfDel && !['delivered', 'cancelled', 'rejected'].includes(o.status) && <small className="note">🏪 Meere deliver chestunnaru · customer PIN tho finish cheyandi</small>}
             {!rider && !selfDel && ['accepted', 'packed'].includes(o.status) && !awaitingPay && (
               <button className="btn block" onClick={() => confirm('Ee order meere deliver chestara? Riders ki vellaledu.') && setSelfDelivery(o.id, true)}>🛵 Nene deliver chestanu (rider vaddu)</button>
@@ -201,20 +200,6 @@ function SelfDeliveryToday({ shop }) {
         <span><b>🛵 Ee roju nene deliver chestanu</b><small className="muted" style={{ display: 'block' }}>{on ? 'ON — ee roju orders riders ki vellavu. Meere deliver chesi customer PIN tho finish cheyandi.' : 'OFF — Mee Bazar riders deliver chestaru'}</small></span>
         <label className="switch-toggle"><input type="checkbox" checked={on} onChange={(e) => setShopSelfDeliveryToday(shop.id, e.target.checked)} /><span className="slider" /></label>
       </div>
-    </div>
-  )
-}
-
-// Rider at the shop: tell them this code when you hand over the order.
-function PickupPin({ orderId }) {
-  const [pin, setPin] = useState(null)
-  useEffect(() => { let live = true; fetchPickupPin(orderId).then((p) => { if (live) setPin(p) }); return () => { live = false } }, [orderId])
-  if (!pin) return null
-  return (
-    <div className="delivery-pin pickup">
-      <span>🔐 Pickup PIN</span>
-      <b>{pin.split('').map((d, i) => <i key={i}>{d}</i>)}</b>
-      <small>Order rider chetiki ichinappude ee PIN cheppandi. PIN lekunda rider "picked up" cheyaledu.</small>
     </div>
   )
 }

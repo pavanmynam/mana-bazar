@@ -2902,3 +2902,15 @@ drop policy if exists orders_update on public.orders;
 create policy orders_update on public.orders for update using (
   public.can_see_order(orders.*) or (delivery_partner_id is null and status in ('accepted','packed') and not self_delivery
     and not public.shop_self_delivers(shop_id) and public.is_available_partner()));
+
+-- Pickup PIN (shop -> rider) removed: riders mark "picked up" with one tap again.
+-- (pickup_pin stays empty, so guard_order_update no longer asks for it.)
+create or replace function public.make_order_pin() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  insert into public.order_pins (order_id, pin)
+  values (new.id, (1000 + floor(random() * 9000))::int::text)
+  on conflict (order_id) do nothing;
+  return new;
+end $$;
+update public.order_pins set pickup_pin = null where pickup_pin is not null;
