@@ -1,4 +1,4 @@
-import { useStore, logout, refresh } from './store'
+import { useStore, logout, refresh, staffAsCustomer, setViewAs } from './store'
 import Auth, { roleFromPath, ROLE_PATHS, tidyRolePath } from './pages/Auth'
 import Customer from './pages/Customer'
 import Owner from './pages/Owner'
@@ -59,6 +59,27 @@ function MainApp() {
   // Logged in but opened another role's link (e.g. admin opening /delivery on
   // the same phone): ask instead of silently showing the other panel.
   const want = roleFromPath()
+  const staff = user.role === 'sales' || user.role === 'area_partner'
+  // BDM / Area Partner: their own link opens their panel, the customer link (after
+  // a customer-screen login) the shopping app — same account, same mobile.
+  const role = staff && want === 'customer' && staffAsCustomer(user) ? 'customer' : user.role
+  if (role === 'customer' && staff) {
+    return (
+      <div className="app">
+        <header className="topbar role-customer">
+          <div className="brand">
+            <img className="logo-img" src="/logo.png" alt="" width="38" height="38" />
+            <div><b>Mee Bazar <span className="te">మీ బజార్</span></b><small>మీ ఊరి షాపులు · ఇంటికే డెలివరీ</small></div>
+          </div>
+          <div className="topbar-right">
+            <button className="btn ghost sm" onClick={() => { setViewAs(null); window.location.href = ROLE_PATHS[user.role] }}>{user.role === 'sales' ? '🧑‍💼 BDM' : '🗺️ Area'}</button>
+            <button className="btn ghost sm" onClick={logout}>Logout</button>
+          </div>
+        </header>
+        <Customer user={user} />
+      </div>
+    )
+  }
   if (want !== user.role && want !== 'customer') {
     return <WrongRole user={user} want={want} />
   }
@@ -79,6 +100,7 @@ function MainApp() {
         </div>
         <div className="topbar-right">
           <span className="hello">Hi, {user.name.split(' ')[0]}</span>
+          {staff && <button className="btn ghost sm" onClick={() => { setViewAs('customer'); window.location.href = '/' }}>🛒 Shop</button>}
           <button className="btn ghost sm" onClick={logout}>Logout</button>
         </div>
       </header>
