@@ -196,7 +196,7 @@ function startHtml(){const me=st.me
  <li><span>Questions లో లేని problem కనిపిస్తే, section చివర <b>🐞 problem raise</b> నొక్కి 3 విషయాలు రాయండి: ఏం చేశారు, ఏం రావాలి, ఏం వచ్చింది.</span></li>
  <li><span>ప్రతి section చివర ⭐ rating, 👍 బాగున్నవి, 💡 కొత్త ideas రాయండి.</span></li>
  <li><span><b>⏭️ Not tested</b> లేదా answer ఇవ్వని questions ఉంటే, వాటిని phone లో test చేసి మళ్ళీ answer చేయండి. Report tab లో ఏవి మిగిలాయో చూపిస్తుంది.</span></li>
- <li><span>చివర <b>📊 Report</b> tab లో <b>Copy</b> లేదా <b>WhatsApp</b> నొక్కి report పంపండి. Report కింద screenshots అన్నీ Q number తో వస్తాయి. ఒక్కోదాన్ని long-press చేసి Share / Save చేసి, అదే WhatsApp chat లో పంపండి.</span></li></ol>
+ <li><span>చివర <b>📊 Report</b> tab లో <b>📲 Report పంపండి</b> నొక్కండి. Report నేరుగా Mee Bazar WhatsApp <b>96661 83665</b> కి వెళ్తుంది, అక్కడ Send నొక్కండి. Report కింద screenshots అన్నీ Q number తో వస్తాయి. ఒక్కోదాన్ని long-press చేసి Share / Save చేసి, అదే WhatsApp chat లో పంపండి.</span></li></ol>
  <div class="ex"><b>మంచి problem description ఉదాహరణ:</b><br>Screen: Cart · చేసింది: 2 items add చేసి Place order నొక్కాను · రావాల్సింది: Order confirm · వచ్చింది: 10 sec loading తర్వాత "Error" వచ్చింది · 🔴 Urgent · Redmi Note 13, Chrome</div>
  <div class="ex"><b>Urgent ఎప్పుడు?</b> Order, payment, login, delivery ఆగిపోతే 🔴. పని అవుతుంది కానీ ఇబ్బంది ఉంటే 🟠. Spelling, రంగు లాంటివి 🟢.</div></div>
  <div class="nextb"><span></span><button class="btn y" data-go="gen">Start exam →</button></div>`}
@@ -229,12 +229,12 @@ function reportHtml(){const c=counts(),pct=TOTAL-c.left-c.skip?Math.round(c.ok/(
  return `<div class="intro"><h2>📊 Report</h2><p>${TOTAL-c.left} / ${TOTAL} questions answered · test చేసిన వాటిలో <b>${pct}%</b> పూర్తిగా పని చేస్తున్నాయి.</p>
  <div class="sum">${SEC.map(s=>{const k=counts(s[0]),d=k.tot||1
   return `<div class="r"><span>${s[1]}</span><span class="t"><i style="width:${k.ok/d*100}%;background:var(--ok)"></i><i style="width:${k.part/d*100}%;background:var(--warn)"></i><i style="width:${k.bad/d*100}%;background:var(--bad)"></i></span><span>${k.tot-k.left}/${k.tot}</span></div>`}).join('')}</div>
- </div>${retestHtml()}<div class="intro"><div class="row"><button class="btn y" id="copy">📋 Copy report</button><a class="btn" id="wa" href="#" target="_blank" rel="noopener" style="text-decoration:none">WhatsApp లో పంపండి</a><button class="btn g" id="reset">↺ Clear all</button></div>
+ </div>${retestHtml()}<div class="intro"><div class="row"><button class="btn y" id="copy">📋 Copy report</button><a class="btn" id="wa" href="#" target="_blank" rel="noopener" style="text-decoration:none">📲 Report పంపండి (WhatsApp 96661 83665)</a><button class="btn g" id="reset">↺ Clear all</button></div>
  <div id="msg" role="status"></div></div>
  <div class="intro"><h3>Report preview</h3><pre style="white-space:pre-wrap;font:14px/1.5 Inter,sans-serif;margin:8px 0 0" id="pre"></pre></div>${galleryHtml()}${issuesHtml('')}`}
 function render(){head()
  if(cur==='start')main.innerHTML=startHtml()
- else if(cur==='report'){main.innerHTML=reportHtml();const t=reportText();pre.textContent=t;wa.href='https://wa.me/?text='+encodeURIComponent(t.slice(0,3500))}
+ else if(cur==='report'){main.innerHTML=reportHtml();const t=reportText();pre.textContent=t;wa.href='https://wa.me/919666183665?text='+encodeURIComponent(t.slice(0,3500))}
  else main.innerHTML=secHtml(SEC.find(s=>s[0]===cur))}
 tabs.addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)go(b.dataset.tab)})
 let armed=false,isev='mid'
