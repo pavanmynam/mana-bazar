@@ -2940,3 +2940,6 @@ begin
 end $$;
 revoke execute on function public.rider_drop_order(uuid, text) from public, anon;
 grant execute on function public.rider_drop_order(uuid, text) to authenticated;
+
+-- The app reads these with the other public shop columns.
+grant select (bdm_edit_until, self_delivery_until) on public.shops to anon, authenticated;
