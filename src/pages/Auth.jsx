@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, createFirstAdmin, useStore, resetPasswordWithOtp } from '../store'
 import { otpEnabled, sendOtp, verifyOtp } from '../otp'
-import { LegalLinks, BUSINESS } from './Legal'
+import { LegalLinks, BUSINESS, SupportContact } from './Legal'
 import { InstallBanner, installRequested } from '../install'
 
 const ROLES = [
@@ -175,6 +175,12 @@ export default function Auth() {
           {busy ? 'Please wait…' : adminSetup ? 'Create Admin Account' : mode === 'login' ? 'Login' : 'Register'}
         </button>
 
+        {mode === 'login' && role === 'admin' && !adminSetup && otpEnabled && (
+          <p className="switch" style={{ marginTop: 4 }}>
+            <a onClick={() => { setMode('forgot'); setErr('') }}>Forgot password? (admin mobile OTP)</a>
+            <small className="muted" style={{ display: 'block' }}>Mee Bazar admin numbers only. After reset, login with your mobile number as Username.</small>
+          </p>
+        )}
         {mode === 'login' && role !== 'admin' && (
           <p className="switch" style={{ marginTop: 4 }}>
             {otpEnabled ? (
@@ -219,6 +225,7 @@ export default function Auth() {
         </>
       )}
       {role !== 'customer' && <a className="partner-cta" href="/">← Back to Mee Bazar shopping</a>}
+      <SupportContact />
       <LegalLinks />
     </div>
   )
@@ -296,7 +303,7 @@ function ForgotPassword({ role, initialPhone, onDone }) {
       <h2>Forgot password</h2>
       {step === 'phone' ? (
         <>
-          <p className="muted" style={{ marginTop: -4 }}>Enter your registered mobile number. We will send a 6-digit OTP by SMS.</p>
+          <p className="muted" style={{ marginTop: -4 }}>{role === 'admin' ? 'Enter your Mee Bazar admin mobile number. Only admin numbers get the OTP.' : 'Enter your registered mobile number. We will send a 6-digit OTP by SMS. The new password works for all your Mee Bazar logins with this number (customer, shop, rider, BDM).'}</p>
           <label>Mobile Number
             <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" inputMode="numeric" autoComplete="tel" />
           </label>
