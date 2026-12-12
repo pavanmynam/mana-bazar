@@ -84,16 +84,31 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
     offerMasterPhoto(x.id, r.url)
   }
 
+  // Why a ticked item can't be saved yet ('' = ready).
+  const problem = (x) => {
+    if (!String(x.unit || '').trim() || /^[A-Za-z]+$/.test(String(x.unit).trim())) return 'size'
+    if (!(Number(x.price) > 0)) return 'price'
+    if (Number(x.mrpIn) > 0 && Number(x.mrpIn) < Number(x.price)) return 'mrp'
+    return ''
+  }
+  const [checked, setChecked] = useState(false) // after the first Save: mark rows that still need something
+  function showFirst(id) {
+    setTimeout(() => document.getElementById('mp-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+  }
+
+  // Saves every ticked item that is ready. Items without a price / size stay
+  // ticked and marked in red, so nothing is lost and nothing wrong goes live.
   async function saveAll() {
     if (!chosen.length) return setErr('Tick the items you sell')
-    const noSize = chosen.find((x) => !String(x.unit || '').trim() || /^[A-Za-z]+$/.test(String(x.unit).trim()))
-    if (noSize) return setErr(`${noSize.name}: type the size (e.g. 1 kg, 500 g)`)
-    const noPrice = chosen.filter((x) => !(Number(x.price) > 0))
-    if (noPrice.length) return setErr(`Type the price for: ${noPrice.slice(0, 3).map((x) => x.name).join(', ')}${noPrice.length > 3 ? '…' : ''}`)
-    const badMrp = chosen.find((x) => Number(x.mrpIn) > 0 && Number(x.mrpIn) < Number(x.price))
-    if (badMrp) return setErr(`${badMrp.name}: MRP cannot be less than your price`)
+    const ready = chosen.filter((x) => !problem(x))
+    const wait = chosen.filter((x) => problem(x))
+    setChecked(true)
+    const need = { price: 0, size: 0, mrp: 0 }
+    wait.forEach((x) => { need[problem(x)]++ })
+    const needText = [need.price && `${need.price} items ki price`, need.size && `${need.size} items ki size`, need.mrp && `${need.mrp} items lo MRP < price`].filter(Boolean).join(', ')
+    if (!ready.length) { setErr(`❗ ${needText} type cheyandi (red lo unnayi)`); showFirst(wait[0].id); return }
     setErr(''); setSaving(true)
-    const r = await saveProductsBulk(shop.id, chosen.map((x) => {
+    const r = await saveProductsBulk(shop.id, ready.map((x) => {
       const price = Number(x.price)
       return {
         name: x.name, unit: x.unit, emoji: x.emoji, type: x.type, barcode: x.barcode,
@@ -102,7 +117,14 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
     }))
     setSaving(false)
     if (r.error) return setErr(r.error)
-    alert(`✅ ${r.count} items added to your shop`)
+    const done = new Set(ready.map((x) => x.id))
+    setItems((list) => list.map((x) => (done.has(x.id) ? { ...x, on: false, dup: true } : x)))
+    if (wait.length) {
+      setErr(`✅ ${r.count} items save ayyayi. ❗ Inka ${needText} type chesi malli Save nokkandi (red lo unnayi)`)
+      showFirst(wait[0].id)
+      return
+    }
+    alert(`✅ ${r.count} items added to the shop`)
     onClose()
   }
 
@@ -144,11 +166,11 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
             {chosen.length > 0 && (
               <button className="btn primary block" disabled={saving} onClick={saveAll}>{saving ? 'Saving…' : `✅ Save — add ${chosen.length} items`}</button>
             )}
-            {err && <small className="error-text">{err}</small>}
+            {err && <small className={err.startsWith('✅') ? 'pick-msg ok' : 'pick-msg'}>{err}</small>}
           </div>
 
           {shown.map((x) => (
-            <div key={x.id} className={'vscan-item pick-item' + (x.on ? ' on' : '')}>
+            <div key={x.id} id={'mp-' + x.id} className={'vscan-item pick-item' + (x.on ? ' on' : '') + (checked && x.on && problem(x) ? ' need' : '')}>
               <div className={'vscan-head' + (x.image ? '' : ' with-find')}>
                 <input type="checkbox" checked={x.on} disabled={x.dup} onChange={(e) => set(x.id, { on: e.target.checked })} aria-label={`Add ${x.name}`} />
                 {x.image
@@ -178,7 +200,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
                       const f = sizeFactor(ref.unit, unit)
                       set(x.id, f ? { unit, ref, price: scalePrice(ref.price, f), mrpIn: scalePrice(ref.mrp, f) } : { unit, ref })
                     }} />
-                    <label className="need">Your price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.id, { price: e.target.value, ref: null })} /></label>
+                    <label className={'need' + (checked && problem(x) === 'price' ? ' miss' : '')}>Your price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.id, { price: e.target.value, ref: null })} /></label>
                     <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrpIn} onChange={(e) => set(x.id, { mrpIn: e.target.value, ref: null })} /></label>
                   </div>
                 )}

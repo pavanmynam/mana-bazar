@@ -660,6 +660,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .pick-top { position: sticky; top: 60px; z-index: 5; box-shadow: 0 4px 8px rgba(0,0,0,.06); background: #fff; display: grid; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .pick-item .pick-name { color: #B71C1C; font-size: 16px; font-weight: 800; line-height: 1.25; }
 .pick-item .pick-sub { color: #1f2430; font-size: 13px; font-weight: 600; }
+.pick-item.on.need { background: #FFE3E3; border-left-color: #D50000; }
+.vscan-grid label.need.miss { color: #D50000; font-weight: 800; }
+.vscan-grid label.need.miss input { border: 2px solid #D50000; background: #FFF5F5; }
+.pick-msg { display: block; font-weight: 700; font-size: 14px; color: #B71C1C; background: #FFF0F0; border-radius: 8px; padding: 6px 10px; }
+.pick-msg.ok { color: #1f2430; background: #FFF8E1; }
 .pick-item.on { background: #FFF4F4; border-left: 4px solid #B71C1C; padding-left: 8px; border-radius: 8px; }
 .vscan-head { display: grid; grid-template-columns: 22px 52px 1fr; gap: 8px; align-items: center; }
 .vscan-head input[type=checkbox] { width: 20px; height: 20px; margin: 0; }

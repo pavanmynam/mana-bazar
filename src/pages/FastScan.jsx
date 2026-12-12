@@ -49,12 +49,17 @@ export default function FastScan({ shop, existing, onClose }) {
   async function saveAll() {
     if (!items.length) return setErr('Scan at least one pack')
     if (items.some((x) => x.from === 'looking' || x.photoBusy)) return setErr('Wait a moment — still loading names / photos')
-    if (needName) return setErr(`Type the name for ${needName} pack${needName > 1 ? 's' : ''} (or remove them)`)
-    if (needPrice) return setErr(`Type the price for ${needPrice} pack${needPrice > 1 ? 's' : ''}`)
-    const bad = items.find((x) => Number(x.mrp) > 0 && Number(x.mrp) < Number(x.price))
-    if (bad) return setErr(`${bad.name}: MRP cannot be less than the price`)
+    // Save the packs that are ready; packs without a name / price stay in the list.
+    const okItem = (x) => x.name.trim() && Number(x.price) > 0 && !(Number(x.mrp) > 0 && Number(x.mrp) < Number(x.price))
+    const ready = items.filter(okItem)
+    const wait = items.length - ready.length
+    if (!ready.length) {
+      if (needName) return setErr(`Type the name for ${needName} pack${needName > 1 ? 's' : ''} (or remove them)`)
+      if (needPrice) return setErr(`Type the price for ${needPrice} pack${needPrice > 1 ? 's' : ''}`)
+      return setErr('MRP cannot be less than the price')
+    }
     setErr(''); setSaving(true)
-    const r = await saveProductsBulk(shop.id, items.map((x) => {
+    const r = await saveProductsBulk(shop.id, ready.map((x) => {
       const price = Number(x.price)
       return {
         name: x.name.trim(), unit: x.unit.trim(), emoji: x.emoji, type: x.type, barcode: x.code,
@@ -64,7 +69,13 @@ export default function FastScan({ shop, existing, onClose }) {
     setSaving(false)
     if (r.error) return setErr(r.error)
     // Teach new barcodes to the master list (next shop gets them filled in).
-    items.filter((x) => x.from !== 'master').forEach((x) => learnMaster(shop.category, { ...x, barcode: x.code }))
+    ready.filter((x) => x.from !== 'master').forEach((x) => learnMaster(shop.category, { ...x, barcode: x.code }))
+    if (wait) {
+      const left = items.filter((x) => !okItem(x))
+      setItems(left)
+      setErr(`✅ ${r.count} saved. ❗ ${wait} pack${wait > 1 ? 's' : ''} ki name / price type chesi malli Save nokkandi`)
+      return
+    }
     alert(`✅ ${r.count} items added to the shop`)
     onClose()
   }
