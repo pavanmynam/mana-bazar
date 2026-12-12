@@ -810,9 +810,10 @@ function TrackOrder({ db, id, back }) {
     let alive = true
     const tick = () => fetchRiderPosition(o.partnerId).then((p) => { if (alive) setRider(p) })
     tick()
-    const t = setInterval(tick, 10000)
+    const t = setInterval(tick, 5000)
     return () => { alive = false; clearInterval(t) }
   }, [riding, o?.partnerId])
+  const [trip, setTrip] = useState(null) // road distance / minutes from the map
   if (!o) return null
   const shop = db.shops.find((s) => s.id === o.shopId)
   const riderUser = o.partnerId ? db.users.find((u) => u.id === o.partnerId) : null
@@ -822,11 +823,15 @@ function TrackOrder({ db, id, back }) {
       {ACTIVE.concat('delivered').includes(o.status) && (
         <div className="track-hero">
           <LiveMap shop={shop} home={{ lat: o.lat, lng: o.lng }} status={o.status}
-            progress={(now - o.createdAt) / (orderEta(o, shop).mins * 60000)} rider={rider} />
+            progress={(now - o.createdAt) / (orderEta(o, shop).mins * 60000)} rider={rider} onTrip={setTrip} />
           <div className={'track-banner' + (o.status === 'delivered' ? ' done' : '')}>
             {o.status === 'delivered' ? <b>🎉 Delivered</b> : (() => {
-              const m = minsLeft(o, shop, rider, now)
-              return <><small>{toShop && riderUser ? `🛵 ${riderUser.name} is going to the shop to pick up` : ['accepted', 'packed'].includes(o.status) && !o.partnerId ? `${STEP_TEXT[o.status]} · finding a delivery partner` : STEP_TEXT[o.status]}</small><b>{m > 0 ? `Arriving in ${m} min${m > 1 ? 's' : ''}` : 'Arriving any moment'}</b></>
+              const m = rider && trip ? Math.max(trip.mins, toShop ? Math.round((orderEta(o, shop).due - now) / 60000) : 0) : minsLeft(o, shop, rider, now)
+              const msg = trip?.near ? `🛵 ${riderUser?.name || 'Rider'} is almost at your door — keep the PIN ready`
+                : trip?.atShop ? `🏪 ${riderUser?.name || 'Rider'} reached the shop — picking up your order`
+                  : toShop && riderUser ? `🛵 ${riderUser.name} is going to the shop to pick up`
+                    : ['accepted', 'packed'].includes(o.status) && !o.partnerId ? `${STEP_TEXT[o.status]} · finding a delivery partner` : STEP_TEXT[o.status]
+              return <><small>{msg}</small><b>{m > 0 ? `Arriving in ${m} min${m > 1 ? 's' : ''}` : 'Arriving any moment'}</b>{rider && trip && <small>{trip.km < 1 ? Math.round(trip.km * 1000) + ' m' : trip.km.toFixed(1) + ' km'} away</small>}</>
             })()}
             {rider && o.status !== 'delivered' && <span className="live-dot">LIVE</span>}
           </div>
@@ -845,8 +850,8 @@ function TrackOrder({ db, id, back }) {
           </div>
         )}
         {riderUser && ACTIVE.includes(o.status) && (
-          <div className="rider-chip">🛵 <b>{riderUser.name}</b> is your delivery partner
-            {riderUser.phone && <a className="btn sm" href={`tel:${riderUser.phone}`}>📞 Call</a>}
+          <div className="rider-chip"><span className="rider-av">{(riderUser.name || 'R')[0].toUpperCase()}</span><span><b>{riderUser.name}</b><small style={{ display: 'block', width: 'auto' }}>Your delivery partner · 🛵</small></span>
+            {riderUser.phone && <a className="btn sm primary" href={`tel:${riderUser.phone}`}>📞 Call</a>}
             {riding && <small>{rider ? `📍 Live location on map${toShop ? ' · going to the shop' : ''}` : 'Live location will appear shortly'}</small>}
           </div>
         )}
@@ -1168,7 +1173,7 @@ function LiveOrderCard({ db, user, t, openTrack }) {
     let alive = true
     const tick = () => fetchRiderPosition(o.partnerId).then((p) => { if (alive) setRider(p) })
     tick()
-    const iv = setInterval(tick, 10000)
+    const iv = setInterval(tick, 5000)
     return () => { alive = false; clearInterval(iv) }
   }, [onRoad, o?.partnerId])
   if (!o) return null

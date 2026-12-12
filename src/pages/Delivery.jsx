@@ -57,10 +57,10 @@ function useRiderGps(active) {
       (p) => {
         const here = { lat: p.coords.latitude, lng: p.coords.longitude }
         setPos(here); setErr('')
-        if (Date.now() - lastSent.current > 15000) { lastSent.current = Date.now(); sendRiderLocation(here.lat, here.lng) }
+        if (Date.now() - lastSent.current > 5000) { lastSent.current = Date.now(); sendRiderLocation(here.lat, here.lng) } // every 5 s: customers see the bike move live
       },
       (e) => setErr(e.code === 1 ? 'Location permission is blocked. Allow location for this site so customers can track you.' : 'Waiting for GPS signal…'),
-      { enableHighAccuracy: true, maximumAge: 10000, timeout: 30000 },
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 30000 },
     )
     return () => navigator.geolocation.clearWatch(id)
   }, [active])
