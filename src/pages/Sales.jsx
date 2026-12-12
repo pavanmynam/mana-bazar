@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders } from '../store'
-import { PhotoPicker, SalesShopDocs } from './ShopProfile'
+import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders, salesResetOwnerPassword, uploadKycDoc } from '../store'
+import { PhotoPicker, SalesShopDocs, DocSourceButtons, requiredDocs, docLabel, DOC_TYPES } from './ShopProfile'
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat } from './ui'
 import { Products } from './Owner'
@@ -10,8 +10,8 @@ import { Products } from './Owner'
 // 2. adds items: ⭐ starter pack from the catalog, ⚡ fast barcode scan, 📹 shelf video,
 // 3. sets prices with one rule (MRP or MRP − x %),
 // 4. hands over: the owner logs in at meebazar.shop/partner.
-// For 7 days the salesman can still fix that shop's items; after that only the owner.
-const EDIT_DAYS = 7
+// For 30 days the salesman can still fix that shop (and again whenever admin unlocks it).
+const EDIT_DAYS = 30
 const dayKey = (t) => new Date(t).toDateString()
 
 export default function Sales({ user }) {
@@ -37,7 +37,8 @@ export default function Sales({ user }) {
 
   const shop = open && mine.find((s) => s.id === open.id)
   let body
-  if (shop) body = <ShopDetail db={db} shop={shop} orders={orders[shop.id]} starter={open.starter} back={() => setOpen(null)} />
+  if (open && !shop) body = <div className="card center"><div className="logo-big">✅</div><h3>Shop created!</h3><p className="muted">Opening…</p></div>
+  else if (shop) body = <ShopDetail db={db} shop={shop} orders={orders[shop.id]} starter={open.starter} back={() => setOpen(null)} />
   else if (tab === 'new') body = <NewShop onDone={(id) => { setTab('home'); setOpen({ id, starter: true }) }} />
   else body = <Home db={db} mine={mine} orders={orders} target={me.staff.target_shops} openShop={(id) => setOpen({ id, starter: false })} newShop={() => setTab('new')} />
 
@@ -91,7 +92,26 @@ function Home({ db, mine, orders, target, openShop, newShop }) {
 }
 
 function NewShop({ onDone }) {
-  const [f, setF] = useState({ ownerName: '', phone: '', password: '', shopName: '', category: CATEGORIES[0]?.id || 'grocery', address: '', upi: '', lat: null, lng: null, photoUrl: '' })
+  const [f, setF] = useState({ ownerName: '', phone: '', password: '', shopName: '', category: CATEGORIES[0]?.id || 'grocery', address: '', upi: '', lat: null, lng: null, photoUrl: '', kycDocs: [] })
+  const [docType, setDocType] = useState('owner_id')
+  const [docBusy, setDocBusy] = useState(false)
+  const needDocs = requiredDocs(f.category).filter((t) => !f.kycDocs.some((d) => d.type === t))
+  // Documents upload right away (BDM's private folder) so "Create" stays fast.
+  async function addDoc(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setDocBusy(true); setErr('')
+    const r = await uploadKycDoc(file, docType)
+    setDocBusy(false)
+    if (r.error) return setErr(r.error)
+    setF((x) => {
+      const kycDocs = [...x.kycDocs, r.doc]
+      const next = requiredDocs(x.category).find((t) => !kycDocs.some((d) => d.type === t))
+      if (next) setDocType(next)
+      return { ...x, kycDocs }
+    })
+  }
   const [showPw, setShowPw] = useState(false)
   const [gps, setGps] = useState('') // '' | 'getting' | 'ok' | error text
   const [busy, setBusy] = useState(false)
@@ -113,11 +133,9 @@ function NewShop({ onDone }) {
     if (!f.photoUrl) return setErr('Shop photo teeyandi (name board kanipinchela)')
     if (f.lat == null) return setErr('Shop lopala nunchoni 📍 location press cheyandi')
     setErr(''); setBusy(true)
-    const { photoUrl, ...form } = f
-    const r = await onboardShop({ ...form, phone: f.phone.replace(/\D/g, '') })
-    if (r.error) { setBusy(false); return setErr(r.error) }
-    await updateShop(r.shopId, { photoUrl }) // salesman may edit their new shop (sales_can_edit)
+    const r = await onboardShop({ ...f, phone: f.phone.replace(/\D/g, ''), submitKyc: needDocs.length === 0 })
     setBusy(false)
+    if (r.error) return setErr(r.error)
     onDone(r.shopId)
   }
 
@@ -147,15 +165,29 @@ function NewShop({ onDone }) {
       </button>
       {gps && gps !== 'ok' && gps !== 'getting' && <small className="error-text">{gps}</small>}
       <label>Owner UPI ID <small className="muted">(optional · PhonePe / GPay)</small><input value={f.upi} onChange={set('upi')} placeholder="name@ybl" autoCapitalize="none" /></label>
+      <b>🪪 Documents <small className="muted">(Aadhaar / PAN, shop proof{requiredDocs(f.category).length > 2 ? ', licence' : ''})</small></b>
+      {f.kycDocs.map((d, i) => (
+        <div key={d.path} className="doc-row">
+          <span>✅ {docLabel(d.type)}<small className="muted"> · {d.name}</small></span>
+          <button type="button" className="icon-btn" onClick={() => setF((x) => ({ ...x, kycDocs: x.kycDocs.filter((_, j) => j !== i) }))} aria-label="Remove">🗑️</button>
+        </div>
+      ))}
+      {needDocs.length > 0 && <small className="muted">Inka: {needDocs.map(docLabel).join(', ')} (ippude leda tarvata shop lo pettochu)</small>}
+      <select value={docType} onChange={(e) => setDocType(e.target.value)} aria-label="Document type">
+        {DOC_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+      </select>
+      <DocSourceButtons busy={docBusy} onPick={addDoc} />
       {err && <small className="error-text">{err}</small>}
-      <button className="btn primary block big" disabled={busy}>{busy ? 'Creating…' : '✅ Create shop & add items'}</button>
+      <button className="btn primary block big" disabled={busy || docBusy}>{busy ? '⏳ Creating shop…' : docBusy ? '⏳ Document upload…' : '✅ Create shop & add items'}</button>
     </form>
   )
 }
 
 function ShopDetail({ db, shop, orders, starter, back }) {
   const c = CATEGORIES.find((x) => x.id === shop.category)
-  const canEdit = Date.now() - shop.createdAt < EDIT_DAYS * 86400000
+  const fresh = Date.now() - shop.createdAt < EDIT_DAYS * 86400000
+  const unlocked = shop.bdmEditUntil && shop.bdmEditUntil > Date.now()
+  const canEdit = fresh || unlocked
   const n = db.products.filter((p) => p.shopId === shop.id).length
   const [upi, setUpi] = useState(shop.upiId || '')
   const [lic, setLic] = useState('')
@@ -190,10 +222,11 @@ function ShopDetail({ db, shop, orders, starter, back }) {
             </label>
             <b>Shop photo</b>
             <PhotoPicker big url={shop.photoUrl} onChange={(u) => updateShop(shop.id, { photoUrl: u })} label="Take shop photo" />
-            {!shop.lat && <button type="button" className="btn block" onClick={() => navigator.geolocation?.getCurrentPosition(
-              (p) => updateShop(shop.id, { lat: p.coords.latitude, lng: p.coords.longitude }),
+            <button type="button" className={'btn block' + (shop.lat ? '' : ' primary')} onClick={() => navigator.geolocation?.getCurrentPosition(
+              (p) => { if (!shop.lat || confirm('Shop location ni ippudu unna chotuki marchala? (shop lopala nunchoni press cheyandi)')) updateShop(shop.id, { lat: p.coords.latitude, lng: p.coords.longitude }) },
               () => alert('Location permission ivvandi, shop lopala nunchoni malli try cheyandi'),
-              { enableHighAccuracy: true, timeout: 15000 })}>📍 Save shop location (shop lopala nunchoni)</button>}
+              { enableHighAccuracy: true, timeout: 15000 })}>{shop.lat ? '📍 Update shop location (shop lopala nunchoni)' : '📍 Save shop location (shop lopala nunchoni)'}</button>
+            {shop.lat != null && <small className="muted"><a href={`https://www.google.com/maps?q=${shop.lat},${shop.lng}`} target="_blank" rel="noreferrer">Map lo chudandi</a></small>}
             {shop.category === 'medical' && (
               <label>Drug licence number
                 <span style={{ display: 'flex', gap: 6 }}>
@@ -204,10 +237,13 @@ function ShopDetail({ db, shop, orders, starter, back }) {
               </label>
             )}
           </div>
+          {unlocked && !fresh && <div className="note">🔓 Admin unlock chesaru · {new Date(shop.bdmEditUntil).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} varaku edit cheyochu</div>}
+          <ShopDetailsEdit shop={shop} />
+          <OwnerPassword shop={shop} />
           <SalesShopDocs shop={shop} />
           <Products db={db} shop={shop} starter={starter} />
         </>
-      ) : <div className="empty">Ee shop onboard chesi {EDIT_DAYS} rojulu ayyindi. Ippudu items owner matrame marchagalaru.</div>}
+      ) : <div className="empty">🔒 Ee shop onboard chesi {EDIT_DAYS} rojulu ayyindi. Marpulu cheyalante <b>Mee Bazar admin ni unlock cheyamani adagandi</b> (Admin → Shops → 🔓 BDM edit).</div>}
       <div className="card">
         <b>🤝 Owner ki handover</b>
         <ol className="sales-steps">
@@ -219,5 +255,61 @@ function ShopDetail({ db, shop, orders, starter, back }) {
         </ol>
       </div>
     </>
+  )
+}
+
+// Shop name, address, phone, category and owner name (BDM, while editing is allowed).
+function ShopDetailsEdit({ shop }) {
+  const [open, setOpen] = useState(false)
+  const [f, setF] = useState({ name: shop.name, address: shop.address || '', phone: shop.phone || '', category: shop.category, legalName: shop.legalName || '' })
+  const [msg, setMsg] = useState('')
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }))
+  async function save(e) {
+    e.preventDefault()
+    if (!f.name.trim() || !f.address.trim()) return setMsg('Shop peru, address kavali')
+    const ph = f.phone.replace(/\D/g, '').slice(-10)
+    if (ph && ph.length !== 10) return setMsg('Phone 10 digits undali')
+    const c = CATEGORIES.find((x) => x.id === f.category)
+    await updateShop(shop.id, { name: f.name.trim(), address: f.address.trim(), phone: ph || shop.phone, category: f.category, icon: c?.icon || shop.icon, legalName: f.legalName.trim() })
+    setMsg('Saved ✓'); setTimeout(() => setMsg(''), 2500)
+  }
+  if (!open) return <button className="btn block" onClick={() => setOpen(true)}>✏️ Shop details marchandi (peru, address, phone, category)</button>
+  return (
+    <form className="card form" onSubmit={save}>
+      <div className="row"><b>✏️ Shop details</b><button type="button" className="btn ghost sm" onClick={() => setOpen(false)}>✕</button></div>
+      <label>Shop name<input value={f.name} onChange={set('name')} required /></label>
+      <label>Category<select value={f.category} onChange={set('category')}>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.icon} {c.name}</option>)}</select></label>
+      <label>Shop address<textarea rows={2} value={f.address} onChange={set('address')} required /></label>
+      <label>Shop phone<input value={f.phone} onChange={set('phone')} inputMode="numeric" maxLength={10} /></label>
+      <label>Owner name (as on ID)<input value={f.legalName} onChange={set('legalName')} /></label>
+      {msg && <small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small>}
+      <button className="btn primary block">Save</button>
+    </form>
+  )
+}
+
+// Owner forgot the password: the BDM sets a new one with the owner (owner types it).
+function OwnerPassword({ shop }) {
+  const [open, setOpen] = useState(false)
+  const [pw, setPw] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState('')
+  async function save(e) {
+    e.preventDefault()
+    setBusy(true); setMsg('')
+    const err = await salesResetOwnerPassword(shop.id, pw)
+    setBusy(false)
+    if (err) return setMsg(err)
+    setPw(''); setMsg('✅ Owner kotha password set ayyindi. Owner ippudu /partner lo ee password tho login avvochu.')
+  }
+  if (!open) return <button className="btn block" onClick={() => setOpen(true)}>🔑 Owner password reset</button>
+  return (
+    <form className="card form" onSubmit={save}>
+      <div className="row"><b>🔑 Owner kotha password</b><button type="button" className="btn ghost sm" onClick={() => { setOpen(false); setMsg('') }}>✕</button></div>
+      <small className="muted">Owner ni type cheyamanandi — password owner ki matrame telisi undali.</small>
+      <label>New password (min 6)<input type="password" value={pw} onChange={(e) => setPw(e.target.value)} minLength={6} required autoComplete="new-password" /></label>
+      {msg && <small className={msg.startsWith('✅') ? 'muted' : 'error-text'}>{msg}</small>}
+      <button className="btn primary block" disabled={busy}>{busy ? 'Saving…' : 'Set password'}</button>
+    </form>
   )
 }

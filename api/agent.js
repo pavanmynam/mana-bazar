@@ -10,7 +10,7 @@ import { currentUser, db, json, preflight } from './_lib/server.js'
 import { TOOL_BY_NAME, TOOL_DEFS } from './_lib/agent-tools.js'
 import { scanItems } from './_lib/scan-items.js'
 import { pushTask } from './_lib/push.js'
-import { onboardShop } from './_lib/onboard.js'
+import { onboardShop, salesOwnerPassword } from './_lib/onboard.js'
 
 const MODEL = process.env.AGENT_MODEL || 'claude-opus-5-5'
 const MAX_STEPS = 8
@@ -53,6 +53,7 @@ export async function POST(request) {
   if (task === 'scan-items') return scanItems(request)
   if (task?.startsWith('push-')) return pushTask(task, request) // rider order alerts
   if (task === 'onboard-shop') return onboardShop(request) // salesman creates owner login + shop
+  if (task === 'sales-owner-password') return salesOwnerPassword(request) // BDM resets the owner's password
   if (!process.env.ANTHROPIC_API_KEY) return json({ error: 'Agent is not set up yet (ANTHROPIC_API_KEY missing in Vercel).' }, 503)
   if (!(await requireAdmin(request))) return json({ error: 'Admin login required' }, 401)
 

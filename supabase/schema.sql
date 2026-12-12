@@ -2654,6 +2654,36 @@ end $$;
 revoke all on function public.admin_otp_reset(text, text) from public, anon, authenticated;
 grant execute on function public.admin_otp_reset(text, text) to service_role;
 
+-- BDM editing: 30 days after onboarding, and again whenever admin unlocks the
+-- shop (shops.bdm_edit_until, set only by admin). Covers shop details, location,
+-- items, KYC documents and (through /api/agent) the owner's password.
+alter table public.shops add column if not exists bdm_edit_until timestamptz;
+create or replace function public.sales_can_edit(sid uuid)
+returns boolean language sql stable security definer set search_path = public as $$
+  select auth.uid() is not null and public.my_role() = 'sales'
+     and exists (select 1 from public.sales_staff t where t.id = auth.uid() and t.active)
+     and exists (select 1 from public.shops s where s.id = sid and s.onboarded_by = auth.uid()
+                 and (s.created_at > now() - interval '30 days' or s.bdm_edit_until > now()))
+$$;
+create or replace function public.protect_shop_fields() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_trusted() then
+    new.status      := old.status;
+    new.kyc_note    := old.kyc_note;
+    new.rating_avg  := old.rating_avg;
+    new.rating_count:= old.rating_count;
+    new.is_sample   := old.is_sample;
+    new.owner_id    := old.owner_id;
+    new.admin_checklist := old.admin_checklist;
+    new.phone_verified  := old.phone_verified;
+    new.bdm_edit_until  := old.bdm_edit_until;
+    if new.kyc_status not in ('not_submitted','submitted') then
+      new.kyc_status := old.kyc_status;
+    end if;
+  end if;
+  return new;
+end $$;
 -- Rider identity: a live selfie + driving licence + ID proof before approval.
 -- Files are private in kyc-docs (rider's own folder; rider + admin can open them).
 alter table public.delivery_partners add column if not exists selfie_path text;

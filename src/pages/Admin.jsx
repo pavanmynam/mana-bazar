@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from 'react'
-import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, markFeesReceived, FEE_STATUS_LABEL } from '../store'
+import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, setBdmEdit, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, markFeesReceived, FEE_STATUS_LABEL } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor, PrivatePhoto, riderMissing } from './ShopProfile'
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -178,6 +178,9 @@ function Shops({ db }) {
                   <td className="nowrap">
                     <button className="btn sm" onClick={() => { setReviewId(s.id); window.scrollTo(0, 0) }}>{s.status === 'pending' ? '🔍 Review' : 'View'}</button>
                     {s.status !== 'blocked' && <button className="btn danger sm" onClick={() => confirm(`Block ${s.name}?`) && updateShop(s.id, { status: 'blocked' })}>Block</button>}
+                    {s.onboardedBy && (s.bdmEditUntil && s.bdmEditUntil > Date.now()
+                      ? <button className="btn ghost sm" title={'BDM can edit till ' + new Date(s.bdmEditUntil).toLocaleDateString('en-IN')} onClick={() => setBdmEdit(s.id, 0)}>🔒 Lock BDM</button>
+                      : <button className="btn ghost sm" title="Let the BDM edit this shop again for 7 days" onClick={() => confirm(`Let ${userOf(s.onboardedBy)?.name || 'the BDM'} edit ${s.name} for 7 days (details, location, items, owner password)?`) && setBdmEdit(s.id, 7)}>🔓 BDM edit</button>)}
                   </td>
                 </tr>
               )

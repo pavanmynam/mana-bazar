@@ -46,7 +46,7 @@ function mapShop(r) {
     legalName: r.owner_legal_name || '', gst: r.gst_number || '', fssai: r.fssai_number || '',
     drugLicense: r.drug_license_number || '', tradeLicense: r.trade_license_number || '',
     kycNote: r.kyc_note || '', notice: r.notice || '', createdAt: Date.parse(r.created_at),
-    onboardedBy: r.onboarded_by || null,
+    onboardedBy: r.onboarded_by || null, bdmEditUntil: r.bdm_edit_until ? Date.parse(r.bdm_edit_until) : null,
   }
 }
 function mapProduct(r) {
@@ -146,7 +146,7 @@ async function fetchAllProducts() {
 // them, through the shop_private() database function.
 export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, ' +
   'is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km, rating_avg, rating_count, ' +
-  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice'
+  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, bdm_edit_until'
 // shops.onboarded_by is not readable directly (selecting it fails the whole
 // read); admin and salesmen get it through shop_onboarders().
 async function withOnboarders(rows, role) {
@@ -779,7 +779,7 @@ const SHOP_FIELDS = {
   minOrder: 'min_order', lat: 'lat', lng: 'lng', description: 'description', photoUrl: 'photo_url',
   kycDocs: 'kyc_docs', legalName: 'owner_legal_name', gst: 'gst_number', fssai: 'fssai_number',
   drugLicense: 'drug_license_number', tradeLicense: 'trade_license_number', kycNote: 'kyc_note',
-  checklist: 'admin_checklist', phoneVerified: 'phone_verified', notice: 'notice',
+  checklist: 'admin_checklist', phoneVerified: 'phone_verified', notice: 'notice', bdmEditUntil: 'bdm_edit_until',
 }
 export async function updateShop(id, patch) {
   const row = {}
@@ -922,6 +922,25 @@ export async function learnMaster(categoryId, p) {
 
 // ---------- sales team ----------
 // Salesman: create the owner's login + shop in the shop (server). Returns { shopId } or { error }.
+// BDM: set a new password for the owner of a shop they onboarded (while they may edit it).
+export async function salesResetOwnerPassword(shopId, password) {
+  const bad = checkPassword(password)
+  if (bad) return bad
+  try {
+    const { data } = await supabase.auth.getSession()
+    const r = await fetch(`${apiBase()}/api/agent?task=sales-owner-password`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${data.session?.access_token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ shopId, password }),
+    })
+    const out = await r.json().catch(() => ({}))
+    return r.ok && out.ok ? null : out.error || 'Could not change the password, please try again'
+  } catch { return 'Network problem, please try again' }
+}
+// Admin: let the BDM edit this shop again for `days` days (0 = lock now).
+export async function setBdmEdit(shopId, days) {
+  return updateShop(shopId, { bdmEditUntil: days ? new Date(Date.now() + days * 86400000).toISOString() : null })
+}
 export async function onboardShop(form) {
   try {
     const { data } = await supabase.auth.getSession()
@@ -932,7 +951,13 @@ export async function onboardShop(form) {
     })
     const out = await r.json().catch(() => ({}))
     if (!r.ok || !out.shopId) return { error: out.error || 'Could not create the shop. Please try again.' }
-    await refresh()
+    // Show the new shop at once; the full reload runs in the background.
+    if (out.shop) {
+      db = { ...db, shops: [...db.shops.filter((x) => x.id !== out.shop.id), mapShop(out.shop)] }
+      loadedShops.add(out.shop.id)
+      emit()
+    }
+    refresh()
     return { shopId: out.shopId }
   } catch {
     return { error: 'No internet connection. Please try again.' }
