@@ -656,6 +656,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .new-order-alert b { font-size: 17px; }
 .vscan-item { display: grid; gap: 8px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .vscan-item.off { opacity: .5; }
+/* Catalog picker (owner + BDM): readable in sunlight — dark red bold names, no faded rows */
+.pick-top { position: sticky; top: 60px; z-index: 5; box-shadow: 0 4px 8px rgba(0,0,0,.06); background: #fff; display: grid; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.pick-item .pick-name { color: #B71C1C; font-size: 16px; font-weight: 800; line-height: 1.25; }
+.pick-item .pick-sub { color: #1f2430; font-size: 13px; font-weight: 600; }
+.pick-item.on { background: #FFF4F4; border-left: 4px solid #B71C1C; padding-left: 8px; border-radius: 8px; }
 .vscan-head { display: grid; grid-template-columns: 22px 52px 1fr; gap: 8px; align-items: center; }
 .vscan-head input[type=checkbox] { width: 20px; height: 20px; margin: 0; }
 .vscan-thumb { width: 52px; height: 52px; border-radius: 10px; object-fit: cover; background: var(--brand-l); display: grid; place-items: center; font-size: 26px; }
