@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mee Bazar testing exam</title>
+<link rel="icon" href="/logo.png">
+<meta name="robots" content="noindex, nofollow">
+<meta name="x-desc" content="An exam-style testing sheet for the Mee Bazar shopping app with about 160 questions across the customer, shop partner, rider, BDM and area partner logins. Testers answer yes, no or other for each feature, describe problems, attach screenshots, raise issues, rate each app and suggest new ideas, then copy or WhatsApp the report. Indigo and yellow QA test paper.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;800&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f5fb,#121022);--card:light-dark(#fff,#1d1a33);--ink:light-dark(#1b1830,#ecebf6);--mut:light-dark(#5d5a72,#a9a6c2);--line:light-dark(#e3e0f0,#2f2b4d);--brand:#3B2A8C;--sun:#FFC93C;--ok:#1b8a46;--warn:#c77700;--bad:#c62828}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:Outfit,Inter,sans-serif;line-height:1.1;margin:0}
+button,input,select,textarea{font:inherit;font-size:16px;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.wrap{max-width:920px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--brand);color:#fff;padding:24px 0 18px}
+header h1{font-size:clamp(30px,6.5vw,46px)}
+header p{margin:8px 0 14px;color:#e4defa;max-width:62ch}
+.score{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.score div{background:rgba(255,255,255,.12);border-radius:12px;padding:8px 10px;font-size:13px}
+.score b{display:block;font:800 26px/1.1 Outfit,sans-serif}
+.score .y b{color:var(--sun)}
+.bar{height:10px;background:rgba(255,255,255,.18);border-radius:9px;margin-top:12px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--sun);transition:width .3s}
+</style>
+<header>
+ <div class="wrap">
+  <h1>Mee Bazar testing exam</h1>
+  <p>అన్ని logins (Customer, Shop, Rider, BDM, Area Partner) లో ప్రతి feature test చేసి answer చేయండి. Problem ఉంటే ఏం జరిగిందో రాయండి. కొత్త idea ఉంటే ప్రతి section చివర రాయండి.</p>
+  <div class="score">
+   <div><b id="cOk">0</b>✅ Yes</div>
+   <div><b id="cBad">0</b>❌ No</div>
+   <div><b id="cPart">0</b>💬 Other</div>
+   <div class="y"><b id="cLeft">0</b>Left</div>
+  </div>
+  <div class="bar"><i id="pb"></i></div>
+ </div>
+</header>
+
+<style>
+nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+nav .wrap{display:flex;gap:6px;overflow-x:auto;padding:8px 16px}
+nav button{flex:none;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:9px 13px;font-size:14px;font-weight:600;min-height:44px}
+nav button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+nav small{opacity:.75;font-weight:400}
+</style>
+<nav><div class="wrap" id="tabs"></div></nav>
+
+<style>
+main{padding:18px 0 60px}
+.intro{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.intro h2{font-size:26px;margin-bottom:6px}
+.intro p{margin:4px 0;color:var(--mut)}
+.intro a{color:var(--brand);font-weight:600;word-break:break-all}
+:root[data-theme=dark] .intro a,.intro a{color:light-dark(var(--brand),var(--sun))}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:10px}
+label.f{display:grid;gap:4px;font-size:14px;color:var(--mut)}
+label.f input,label.f select,textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+textarea{resize:vertical}
+.guide{display:grid;gap:8px;margin:10px 0 0;padding:0;list-style:none;counter-reset:g}
+.guide li{counter-increment:g;display:grid;grid-template-columns:34px 1fr;gap:10px;align-items:start}
+.guide li::before{content:counter(g);background:var(--sun);color:#1b1830;font-weight:800;border-radius:50%;width:30px;height:30px;display:grid;place-items:center}
+.ex{background:var(--bg);border:1px dashed var(--line);border-radius:10px;padding:10px 12px;font-size:14px;margin-top:10px}
+.q{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:12px;padding:12px 14px;margin:8px 0}
+.q.ok{border-left-color:var(--ok)}.q.other{border-left-color:var(--warn)}.q.bad{border-left-color:var(--bad)}.q.skip{opacity:.7}
+.q p{margin:0 0 8px}
+.q p b{color:var(--brand);margin-right:4px}
+:root[data-theme=dark] .q p b{color:var(--sun)}
+.ans{display:flex;flex-wrap:wrap;gap:6px}
+.ans button{border:1px solid var(--line);background:var(--bg);border-radius:10px;padding:8px 10px;min-height:44px;font-size:14px;font-weight:600}
+.q.ok .a-ok{background:var(--ok);border-color:var(--ok);color:#fff}
+.q.other .a-other{background:var(--warn);border-color:var(--warn);color:#fff}
+.q.bad .a-bad{background:var(--bad);border-color:var(--bad);color:#fff}
+.q.skip .a-skip{background:var(--mut);border-color:var(--mut);color:#fff}
+.more{display:none;gap:8px;margin-top:8px}
+.q.other .more,.q.bad .more{display:grid}
+.shots{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.shots figure{margin:0;position:relative;width:84px;height:84px}
+.shots img{width:100%;height:100%;object-fit:cover;border-radius:10px;border:1px solid var(--line)}
+.shots figure button{position:absolute;top:-8px;right:-8px;width:30px;height:30px;border-radius:50%;border:0;background:var(--bad);color:#fff;font-size:14px}
+.addshot{display:inline-flex;align-items:center;gap:6px;border:1px dashed var(--mut);border-radius:10px;padding:8px 12px;min-height:44px;font-size:14px;font-weight:600;cursor:pointer}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:10px}
+.gal img{width:100%;border-radius:10px;border:1px solid var(--line)}
+.gal small{display:block;font-size:13px;color:var(--mut)}
+.sev{display:flex;gap:6px;flex-wrap:wrap;font-size:14px}
+.sev button{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 12px;min-height:40px}
+.sev button.on{background:var(--ink);color:var(--bg)}
+.fb{background:var(--card);border:2px solid var(--sun);border-radius:14px;padding:14px;margin-top:16px;display:grid;gap:10px}
+.fb h3{font-size:20px}
+.stars{display:flex;gap:4px}
+.stars button{border:0;background:none;font-size:30px;line-height:1;padding:4px;min-width:44px;min-height:44px;color:var(--line)}
+.stars button.on{color:var(--sun)}
+.btn{border:0;border-radius:12px;padding:12px 16px;min-height:44px;font-weight:600;background:var(--brand);color:#fff}
+.btn.y{background:var(--sun);color:#1b1830}
+.btn.g{background:var(--card);color:var(--ink);border:1px solid var(--line)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.iss{background:var(--card);border:1px solid var(--line);border-left:5px solid var(--bad);border-radius:12px;padding:10px 14px;margin:8px 0;font-size:14px}
+.iss b{display:block}
+.iss button{float:right;border:0;background:none;font-size:18px;min-width:40px;min-height:40px}
+.sum{display:grid;gap:8px;margin:10px 0}
+.sum .r{display:grid;grid-template-columns:minmax(0,9em) 1fr 3.5em;gap:8px;align-items:center;font-size:14px}
+.sum .t{height:14px;border-radius:7px;background:var(--line);overflow:hidden;display:flex}
+.sum .t i{display:block;height:100%}
+#msg{font-weight:600;color:var(--ok);min-height:1.4em}
+.nextb{display:flex;justify-content:space-between;gap:8px;margin-top:18px}
+</style>
+<main class="wrap" id="main"></main>
+
+<script>
+{
+const S='https://meebazar.shop'
+// [id, tab name, link, who, questions]
+const SEC=[
+['gen','📱 General','https://meebazar.shop','అన్ని apps కి కామన్',[
+'Link 3 seconds లోపల open అవుతుంది','"Install app" / Add to Home Screen పని చేస్తుంది','Home screen icon, app పేరు సరిగ్గా ఉన్నాయి','App close చేసి open చేసినా login లోనే ఉంది','Logout చేసి మళ్ళీ login పని చేస్తుంది','EN / తెలుగు toggle నొక్కితే భాష మారుతుంది','Internet off చేస్తే "No internet" message, on చేస్తే మళ్ళీ load అవుతుంది','Slow internet లో కూడా app hang అవ్వట్లేదు','ఎండలో text, buttons clear గా కనిపిస్తున్నాయి','Buttons పెద్దగా, touch చేయడానికి easy గా ఉన్నాయి','Update వచ్చాక app hang అవ్వకుండా కొత్త version వస్తుంది']],
+['cust','🛒 Customer',S+'/','కొత్త mobile number తో customer account',[
+'Mobile + password తో sign up','Forgot password → SMS OTP వచ్చి కొత్త password పెట్టగలిగాను','Profile లో పేరు save అవుతుంది','Location permission అడుగుతుంది, current location సరిగ్గా వస్తుంది','Location manual గా మార్చగలిగాను','దగ్గర shops list కనిపిస్తుంది','Shop photos, పేర్లు సరిగ్గా ఉన్నాయి','Categories (grocery, medical, bakery…) పని చేస్తున్నాయి','Search: "rice", "milk" type చేస్తే items వస్తున్నాయి','Search తెలుగులో type చేసినా పని చేస్తుంది','🎤 Voice search తెలుగులో','🎤 Voice search హిందీలో','🎤 Voice search English లో','Product photos తొందరగా load అవుతున్నాయి','Product size, MRP, price సరిగ్గా కనిపిస్తున్నాయి','Discount / % OFF సరిగ్గా చూపిస్తుంది','Cart లో add చేయడం','Quantity + / − , remove','Cart total, delivery fee సరిగ్గా ఉన్నాయి','వేరే address కి deliver ఎంచుకోగలిగాను','Rider కి note రాయగలిగాను','Cash on Delivery తో order','Shop కి UPI direct payment తో order','Medical: Rx medicine కి prescription upload అడుగుతుంది','Order place అయ్యాక confirmation, order card వస్తుంది','Order status (Accepted → Packed → Picked up) మారుతుంది','Shop accept చేసినప్పుడు notification వస్తుంది','Pickup తర్వాత home screen పైన live rider bar వస్తుంది','Map లో rider location కదులుతూ కనిపిస్తుంది','Delivery అప్పుడు rider పేరు, call option ఉంది','Delivery PIN కనిపిస్తుంది, PIN చెప్తేనే deliver అవుతుంది','Shop accept చేయకముందు order cancel చేయగలిగాను','Order / shop కి rating ఇవ్వగలిగాను','"Buy again" పని చేస్తుంది','Order history కనిపిస్తుంది','Payment history కనిపిస్తుంది','Help → robo chat reply ఇస్తుంది','Help email option ఉంది, Mee Bazar call option లేదు','Shop QR scan చేస్తే నేరుగా ఆ shop open అవుతుంది','చాలా products ఉన్నా scroll smooth గా ఉంది']],
+['shop','🏪 Shop Partner',S+'/partner','Shop owner login',[
+'/partner లో owner login','Approval కాకముందు "pending" screen సరిగ్గా చూపిస్తుంది','Shop description save అవుతుంది','Shop photo: 📷 Camera direct గా open అవుతుంది','Shop photo: 🖼️ Gallery పని చేస్తుంది','Documents: 📷 Camera తో upload','Documents: 🖼️ Gallery / PDF తో upload','"Submit for verification" పని చేస్తుంది','Admin reject చేస్తే note కనిపిస్తుంది','Notifications Allow అడుగుతుంది','Ring test button నొక్కితే sound వస్తుంది','App open గా ఉన్నప్పుడు కొత్త order కి ring','App minimize చేసి ఉన్నప్పుడు order ring + notification','Phone lock లో ఉన్నప్పుడు order notification','Order Accept','Order Reject (reason తో)','Packed mark చేయడం','Rider assign అయ్యాక rider పేరు కనిపిస్తుంది','Item out of stock switch off చేస్తే customer కి కనిపించదు','Shop open / close switch','+ Add Product (manual)','పేరు type చేస్తుంటే suggestions (📚 / 🌐) వస్తున్నాయి','Product photo: Camera + Gallery, max 3','Cover photo మార్చడం (photo మీద tap)','📚 Catalog: item పేర్లు red గా, ఎండలో కనిపిస్తున్నాయి','Catalog: tick చేయగానే పైన Save button వస్తుంది','Catalog search: "maggi", "surf", "britannia"','Catalog: Tick all / Untick all','Price rule (ఉదా: MRP − 5%) అన్నింటికీ పడుతుంది','Size మారిస్తే (1 kg → 2 kg) price కూడా మారుతుంది','⚡ Fast scan: barcode చూపిస్తే beep + item add','Fast scan: catalog లో లేని barcode కి internet నుంచి name వస్తుంది','📹 AI video: shelf video నుంచి item list వస్తుంది','Product edit చేయడం','Product delete చేయడం','Earnings dashboard numbers సరిగ్గా ఉన్నాయి','Earnings filter: Online / Cash','UPI ID save','Shop QR poster download / print','Medical shop: customer prescription చూడగలిగాను']],
+['rider','🛵 Rider',S+'/delivery','Delivery partner login',[
+'/delivery లో rider sign up / login','Admin approve చేసేవరకు wait screen','Profile details save','Online / Offline switch','Notifications Allow అడుగుతుంది','Ring test sound వస్తుంది','App open గా ఉన్నప్పుడు కొత్త order popup + ring','App minimize చేసి ఉన్నప్పుడు order ring + notification','Phone lock లో ఉన్నప్పుడు order notification','Order Accept','Order వద్దు అనడం (skip)','Shop location map / navigation','Shop కి call (delivery సమయంలో మాత్రమే)','Picked up mark చేయడం','Customer app లో rider location live గా update అవుతుంది','Customer address కి navigation','Customer కి call delivery సమయంలో మాత్రమే','Customer note కనిపిస్తుంది','వేరే address order కి సరైన address కనిపిస్తుంది','సరైన PIN తో Delivered','తప్పు PIN వేస్తే accept చేయదు','ఒకే దారిలో 5 orders వరకు ఒకేసారి తీసుకోగలిగాను','Earnings screen సరిగ్గా ఉంది','Cash collected amount సరిగ్గా చూపిస్తుంది','GPS ఆన్ లో ఉన్నా battery ఎక్కువ అయిపోవట్లేదు']],
+['bdm','🧑‍💼 BDM',S+'/bdm','Sales / BDM team login, shop దగ్గర test చేయండి',[
+'/bdm లో BDM login','BDM app సపరేట్ గా install అవుతుంది','My shops list కనిపిస్తుంది','➕ New shop form: owner పేరు, mobile, category','Owner password సెట్ చేయడం','Shop లోపల 📍 location save','Location సరైన చోట పడింది (map లో check)','Shop photo: 📷 Camera direct గా open','Shop photo: 🖼️ Gallery','Owner UPI ID save','Medical shop: drug licence number save','🪪 Shop verification documents card కనిపిస్తుంది','Document: 📷 Camera తో upload','Document: 🖼️ Gallery / PDF తో upload','Upload చేసిన document open చేసి చూడగలిగాను','Document remove 🗑️','📤 Send for verification','"Approval ki inka kavali" checklist సరిగ్గా update అవుతుంది','⭐ Starter pack: common items tick అయి ఉన్నాయి','అమ్మని items untick చేయడం','Price rule అన్నింటికీ పడుతుంది','Catalog పేర్లు red, పైన Save button','⚡ Fast scan తో 10 packs scan (ప్రతిదానికీ beep)','📹 AI video upload','Shop daily orders count కనిపిస్తుంది','7 రోజుల తర్వాత edit lock message','Owner handover steps clear గా ఉన్నాయి']],
+['area','🗺️ Area Partner',S+'/area','Area partner login',[
+'/area లో login','Dashboard numbers సరిగ్గా ఉన్నాయి','నా area shops మాత్రమే కనిపిస్తున్నాయి','Pending shop checklist తో approve','Shop documents open చేసి చూడగలిగాను','Leads: కొత్త shop lead add','Lead follow-up date','Orders list (నా area)','Riders list (నా area)','Area map సరిగ్గా ఉంది','Shop కి call option']]
+]
+const SEV=[['high','🔴 Urgent'],['mid','🟠 Medium'],['low','🟢 Small']]
+const KEY='mb-exam-v1'
+let st={}
+try{st=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){st={}}
+st.a=st.a||{};st.f=st.f||{};st.iss=st.iss||[];st.me=st.me||{}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st))}catch(e){}}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))
+// number every question once
+let n=0;const Q=[]
+SEC.forEach(s=>s[4].forEach((t,i)=>{n++;Q.push({k:s[0]+'-'+i,sec:s[0],no:n,t})}))
+const TOTAL=Q.length
+const main=document.getElementById('main'),tabs=document.getElementById('tabs')
+const TAB=[['start','📝 Start'],...SEC.map(s=>[s[0],s[1]]),['report','📊 Report']]
+let cur=location.hash.slice(1)
+if(!TAB.some(t=>t[0]===cur))cur='start'
+function counts(sec){let ok=0,part=0,bad=0,skip=0,tot=0
+ Q.forEach(q=>{if(sec&&q.sec!==sec)return;tot++;const v=(st.a[q.k]||{}).v;if(v==='ok')ok++;else if(v==='other')part++;else if(v==='bad')bad++;else if(v==='skip')skip++})
+ return{ok,part,bad,skip,tot,left:tot-ok-part-bad-skip}}
+function head(){const c=counts();cOk.textContent=c.ok;cPart.textContent=c.part;cBad.textContent=c.bad;cLeft.textContent=c.left;pb.style.width=((TOTAL-c.left)/TOTAL*100)+'%'
+ tabs.innerHTML=TAB.map(([id,l])=>{const s=SEC.find(x=>x[0]===id);const c2=s?counts(id):null
+  return `<button data-tab="${id}" class="${id===cur?'on':''}">${l}${c2?` <small>${c2.tot-c2.left}/${c2.tot}</small>`:''}</button>`}).join('')}
+function go(id){cur=id;history.replaceState(null,'','#'+id);render();window.scrollTo(0,0)}
+function qHtml(q){const a=st.a[q.k]||{}
+ return `<div class="q ${a.v||''}" id="q-${q.k}"><p><b>Q${q.no}.</b>${esc(q.t)}</p>
+ <div class="ans"><button class="a-ok" data-q="${q.k}" data-v="ok">✅ Yes</button><button class="a-bad" data-q="${q.k}" data-v="bad">❌ No / not working</button><button class="a-other" data-q="${q.k}" data-v="other">💬 Other</button><button class="a-skip" data-q="${q.k}" data-v="skip">⏭️ Not tested</button></div>
+ <div class="more"><textarea rows="2" data-d="${q.k}" placeholder="ఏం జరిగింది? ఏ screen, ఏం నొక్కారు, ఏం వచ్చింది">${esc(a.d)}</textarea>
+ <div class="sev">${SEV.map(([v,l])=>`<button data-s="${q.k}" data-sv="${v}" class="${a.s===v?'on':''}">${l}</button>`).join('')}</div>
+ <div class="shots" data-shots="${q.k}">${shotsHtml(q.k)}</div></div></div>`}
+function fbHtml(id){const f=st.f[id]||{}
+ return `<div class="fb"><h3>⭐ ఈ app మీద మీ అభిప్రాయం</h3>
+ <div class="stars" role="group" aria-label="Rating">${[1,2,3,4,5].map(i=>`<button data-star="${id}" data-n="${i}" class="${(f.r||0)>=i?'on':''}" aria-label="${i} stars">★</button>`).join('')}</div>
+ <label class="f">👍 బాగున్నవి (what is good)<textarea rows="2" data-fb="${id}" data-fk="good">${esc(f.good)}</textarea></label>
+ <label class="f">💡 కొత్త ideas / ఇంకా ఏం కావాలి (new suggestions)<textarea rows="3" data-fb="${id}" data-fk="idea">${esc(f.idea)}</textarea></label>
+ <button class="btn g" data-raise="${id}">🐞 ఈ app లో వేరే problem raise చేయండి</button></div>`}
+function issueForm(sec){return `<div class="fb" id="issForm"><h3>🐞 New issue</h3>
+ <div class="grid2"><label class="f">App<select id="iApp">${SEC.map(s=>`<option value="${s[0]}" ${s[0]===sec?'selected':''}>${s[1]}</option>`).join('')}</select></label>
+ <label class="f">Screen / page<input id="iScr" placeholder="ఉదా: Cart, Orders, Catalog"></label></div>
+ <label class="f">1. మీరు ఏం చేశారు (steps)<textarea id="iDo" rows="2" placeholder="ఉదా: Cart → Place order నొక్కాను"></textarea></label>
+ <label class="f">2. ఏం రావాలి (expected)<textarea id="iExp" rows="2"></textarea></label>
+ <label class="f">3. ఏం వచ్చింది (actual)<textarea id="iAct" rows="2"></textarea></label>
+ <div class="sev" id="iSev">${SEV.map(([v,l],i)=>`<button data-isv="${v}" class="${i===1?'on':''}">${l}</button>`).join('')}</div>
+ <div class="shots" data-shots="iss-new">${shotsHtml('iss-new')}</div>
+ <div class="row"><button class="btn" id="iSave">Save issue</button><button class="btn g" id="iCancel">Cancel</button></div>
+ </div>`}
+function issuesHtml(sec){const l=st.iss.map((x,i)=>[x,i]).filter(([x])=>!sec||x.app===sec)
+ return l.length?`<h3 style="margin-top:18px">🐞 Raised issues (${l.length})</h3>`+l.map(([x,i])=>`<div class="iss"><button data-del="${i}" aria-label="Delete issue">🗑️</button><b>${(SEV.find(s=>s[0]===x.sev)||['',''])[1]} · ${esc((SEC.find(s=>s[0]===x.app)||[,''])[1])} · ${esc(x.scr)}</b>Did: ${esc(x.do)}<br>Expected: ${esc(x.exp)}<br>Got: ${esc(x.act)}${(shots[x.id]||[]).length?' · 📷 '+shots[x.id].length:''}</div>`).join(''):''}
+function startHtml(){const me=st.me
+ return `<div class="intro"><h2>Tester details</h2><p>ముందు మీ details రాయండి. ఇవి report లో వస్తాయి.</p>
+ <div class="grid2"><label class="f">మీ పేరు<input data-me="name" value="${esc(me.name)}"></label>
+ <label class="f">Phone model<input data-me="phone" value="${esc(me.phone)}" placeholder="ఉదా: Redmi Note 13, iPhone 15"></label>
+ <label class="f">Android / iPhone<select data-me="os">${['','Android','iPhone'].map(o=>`<option ${me.os===o?'selected':''}>${o}</option>`).join('')}</select></label>
+ <label class="f">Browser<select data-me="br">${['','Chrome','Safari','Installed app','Other'].map(o=>`<option ${me.br===o?'selected':''}>${o}</option>`).join('')}</select></label></div></div>
+ <div class="intro"><h2>Exam ఎలా రాయాలి</h2><ol class="guide">
+ <li><span>పైన tabs లో ఒక app ఎంచుకోండి. అక్కడ ఉన్న <b>Open</b> link నొక్కి ఆ app login అవ్వండి.</span></li>
+ <li><span>ప్రతి question లో చెప్పింది phone లో నిజంగా చేసి చూడండి.</span></li>
+ <li><span>Answer: <b>✅ Yes</b> పని చేస్తే · <b>❌ No</b> పని చేయకపోతే · <b>💬 Other</b> పని చేసినా slow / కొంచెం తప్పు / వేరే విషయం చెప్పాలంటే · <b>⏭️ Not tested</b> చేయలేకపోతే.</span></li>
+ <li><span>❌ / 💬 నొక్కితే box వస్తుంది. <b>ఏ screen, ఏం నొక్కారు, ఏం వచ్చింది</b> రాసి, 🔴 Urgent / 🟠 Medium / 🟢 Small ఎంచుకోండి. <b>📷 Add screenshot</b> నొక్కి problem screenshot పెట్టండి (3 వరకు).</span></li>
+ <li><span>Questions లో లేని problem కనిపిస్తే, section చివర <b>🐞 problem raise</b> నొక్కి 3 విషయాలు రాయండి: ఏం చేశారు, ఏం రావాలి, ఏం వచ్చింది.</span></li>
+ <li><span>ప్రతి section చివర ⭐ rating, 👍 బాగున్నవి, 💡 కొత్త ideas రాయండి.</span></li>
+ <li><span>చివర <b>📊 Report</b> tab లో <b>Copy</b> లేదా <b>WhatsApp</b> నొక్కి report పంపండి. Report కింద screenshots అన్నీ Q number తో వస్తాయి. ఒక్కోదాన్ని long-press చేసి Share / Save చేసి, అదే WhatsApp chat లో పంపండి.</span></li></ol>
+ <div class="ex"><b>మంచి problem description ఉదాహరణ:</b><br>Screen: Cart · చేసింది: 2 items add చేసి Place order నొక్కాను · రావాల్సింది: Order confirm · వచ్చింది: 10 sec loading తర్వాత "Error" వచ్చింది · 🔴 Urgent · Redmi Note 13, Chrome</div>
+ <div class="ex"><b>Urgent ఎప్పుడు?</b> Order, payment, login, delivery ఆగిపోతే 🔴. పని అవుతుంది కానీ ఇబ్బంది ఉంటే 🟠. Spelling, రంగు లాంటివి 🟢.</div></div>
+ <div class="nextb"><span></span><button class="btn y" data-go="gen">Start exam →</button></div>`}
+function secHtml(s){const i=TAB.findIndex(t=>t[0]===s[0])
+ return `<div class="intro"><h2>${s[1]}</h2><p>${esc(s[3])}</p>${s[2]?`<p><a href="${s[2]}" target="_blank" rel="noopener">Open ${s[2].replace('https://','')} ↗</a></p>`:''}</div>
+ ${Q.filter(q=>q.sec===s[0]).map(qHtml).join('')}${fbHtml(s[0])}<div id="issSlot"></div>${issuesHtml(s[0])}
+ <div class="nextb"><button class="btn g" data-go="${TAB[i-1][0]}">← Back</button><button class="btn y" data-go="${TAB[i+1][0]}">Next →</button></div>`}
+function reportText(){const c=counts(),me=st.me,L=[]
+ L.push('*Mee Bazar testing report*')
+ L.push(`Tester: ${me.name||'-'} · ${me.phone||'-'} · ${me.os||''} ${me.br||''}`.trim())
+ L.push(`✅ ${c.ok} · ❌ ${c.bad} · 💬 ${c.part} · ⏭️ ${c.skip} · left ${c.left} (of ${TOTAL})`,'')
+ SEC.forEach(s=>{const k=counts(s[0]),f=st.f[s[0]]||{}
+  const probs=Q.filter(q=>q.sec===s[0]&&['other','bad'].includes((st.a[q.k]||{}).v))
+  const iss=st.iss.filter(x=>x.app===s[0])
+  if(!(k.tot-k.left)&&!f.r&&!f.good&&!f.idea&&!iss.length)return
+  L.push(`*${s[1]}* — ✅${k.ok} ❌${k.bad} 💬${k.part}${f.r?' · '+'★'.repeat(f.r):''}`)
+  probs.forEach(q=>{const a=st.a[q.k];L.push(`${a.v==='bad'?'❌':'💬'} Q${q.no} ${q.t}${a.s?' ['+(SEV.find(x=>x[0]===a.s)||['',''])[1]+']':''}${a.d?' — '+a.d:''}${(shots[q.k]||[]).length?' 📷 '+shots[q.k].length+' photo':''}`)})
+  iss.forEach(x=>L.push(`🐞 ${(SEV.find(v=>v[0]===x.sev)||['',''])[1]} ${x.scr}: did "${x.do}", expected "${x.exp}", got "${x.act}"${(shots[x.id]||[]).length?' 📷 '+shots[x.id].length+' photo':''}`))
+  if(f.good)L.push('👍 '+f.good)
+  if(f.idea)L.push('💡 '+f.idea)
+  L.push('')})
+ return L.join('\n').trim()}
+function reportHtml(){const c=counts(),pct=TOTAL-c.left-c.skip?Math.round(c.ok/(TOTAL-c.left-c.skip)*100):0
+ return `<div class="intro"><h2>📊 Report</h2><p>${TOTAL-c.left} / ${TOTAL} questions answered · test చేసిన వాటిలో <b>${pct}%</b> పూర్తిగా పని చేస్తున్నాయి.</p>
+ <div class="sum">${SEC.map(s=>{const k=counts(s[0]),d=k.tot||1
+  return `<div class="r"><span>${s[1]}</span><span class="t"><i style="width:${k.ok/d*100}%;background:var(--ok)"></i><i style="width:${k.part/d*100}%;background:var(--warn)"></i><i style="width:${k.bad/d*100}%;background:var(--bad)"></i></span><span>${k.tot-k.left}/${k.tot}</span></div>`}).join('')}</div>
+ <div class="row"><button class="btn y" id="copy">📋 Copy report</button><a class="btn" id="wa" href="#" target="_blank" rel="noopener" style="text-decoration:none">WhatsApp లో పంపండి</a><button class="btn g" id="reset">↺ Clear all</button></div>
+ <div id="msg" role="status"></div></div>
+ <div class="intro"><h3>Report preview</h3><pre style="white-space:pre-wrap;font:14px/1.5 Inter,sans-serif;margin:8px 0 0" id="pre"></pre></div>${galleryHtml()}${issuesHtml('')}`}
+function render(){head()
+ if(cur==='start')main.innerHTML=startHtml()
+ else if(cur==='report'){main.innerHTML=reportHtml();const t=reportText();pre.textContent=t;wa.href='https://wa.me/?text='+encodeURIComponent(t.slice(0,3500))}
+ else main.innerHTML=secHtml(SEC.find(s=>s[0]===cur))}
+tabs.addEventListener('click',e=>{const b=e.target.closest('[data-tab]');if(b)go(b.dataset.tab)})
+let armed=false,isev='mid'
+main.addEventListener('click',async e=>{const t=e.target.closest('button,a');if(!t)return
+ const d=t.dataset
+ if(d.go){go(d.go);return}
+ if(d.q){const a=st.a[d.q]||{};a.v=a.v===d.v?'':d.v;st.a[d.q]=a;save()
+  const el=document.getElementById('q-'+d.q);el.className='q '+(a.v||'');head()
+  if(['other','bad'].includes(a.v))el.querySelector('textarea').focus();return}
+ if(d.s){const a=st.a[d.s]||{};a.s=a.s===d.sv?'':d.sv;st.a[d.s]=a;save()
+  t.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.sv===a.s));return}
+ if(d.star){const f=st.f[d.star]||{};f.r=+d.n;st.f[d.star]=f;save()
+  t.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',+b.dataset.n<=f.r));return}
+ if(d.raise){issSlot.innerHTML=issueForm(d.raise);isev='mid';document.getElementById('iScr').focus();return}
+ if(d.isv){isev=d.isv;t.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===t));return}
+ if(t.id==='iCancel'){delete shots['iss-new'];putShots('iss-new');issSlot.innerHTML='';return}
+ if(t.id==='iSave'){const x={app:iApp.value,scr:iScr.value.trim(),do:iDo.value.trim(),exp:iExp.value.trim(),act:iAct.value.trim(),sev:isev}
+  if(!x.act){iAct.focus();iAct.placeholder='ఏం వచ్చిందో తప్పకుండా రాయండి';return}
+  x.id='iss-'+Date.now();st.iss.push(x);save();if(shots['iss-new']){shots[x.id]=shots['iss-new'];delete shots['iss-new'];putShots(x.id);putShots('iss-new')}render();return}
+ if(d.del){const g=st.iss[+d.del];if(g&&g.id){delete shots[g.id];putShots(g.id)}st.iss.splice(+d.del,1);save();render();return}
+ if(d.rmshot){const [k,i]=d.rmshot.split('|');(shots[k]||[]).splice(+i,1);putShots(k);paintShots(k);return}
+ if(t.id==='copy'){try{await navigator.clipboard.writeText(reportText());msg.textContent='Report copy అయింది ✓ WhatsApp లో paste చేయండి.'}catch(err){msg.textContent='Copy కాలేదు. కింద preview select చేసి copy చేయండి.'};return}
+ if(t.id==='reset'){if(!armed){armed=true;t.textContent='Sure? మళ్ళీ tap చేయండి';setTimeout(()=>{armed=false;if(t.isConnected)t.textContent='↺ Clear all'},3000);return}
+  st={a:{},f:{},iss:[],me:{}};save();Object.keys(shots).forEach(k=>{delete shots[k];putShots(k)});armed=false;render();return}
+})
+main.addEventListener('input',e=>{const t=e.target,d=t.dataset
+ if(d.d){const a=st.a[d.d]||{};a.d=t.value;st.a[d.d]=a;save()}
+ else if(d.fb){const f=st.f[d.fb]||{};f[d.fk]=t.value;st.f[d.fb]=f;save()}
+ else if(d.me){st.me[d.me]=t.value;save()}
+})
+main.addEventListener('change',e=>{const d=e.target.dataset;if(d.me){st.me[d.me]=e.target.value;save()}})
+
+// ---- screenshots: kept on this phone (IndexedDB), shrunk, with the question number written on them ----
+const shots={}
+let idb=null
+try{const rq=indexedDB.open('mb-exam-shots',1);rq.onupgradeneeded=()=>rq.result.createObjectStore('s');rq.onsuccess=()=>{idb=rq.result;try{const c=idb.transaction('s').objectStore('s').openCursor();c.onsuccess=()=>{const r=c.result;if(r){shots[r.key]=r.value;r.continue()}else render()}}catch(e){}}}catch(e){}
+function putShots(k){if(!idb)return;try{const os=idb.transaction('s','readwrite').objectStore('s');(shots[k]&&shots[k].length)?os.put(shots[k],k):os.delete(k)}catch(e){}}
+function labelFor(k){const q=Q.find(x=>x.k===k);if(q)return 'Q'+q.no+' · '+((SEC.find(s=>s[0]===q.sec)||[,''])[1]);const g=st.iss.find(x=>x.id===k);return '🐞 Issue'+(g&&g.scr?' · '+g.scr:'')}
+function shotsHtml(k){const l=shots[k]||[]
+ return l.map((u,i)=>`<figure><img src="${u}" alt="Screenshot ${i+1}"><button data-rmshot="${k}|${i}" aria-label="Remove screenshot">✕</button></figure>`).join('')+(l.length<3?`<label class="addshot">📷 Add screenshot<input type="file" accept="image/*" data-shot="${k}" hidden></label>`:'')}
+function paintShots(k){document.querySelectorAll(`[data-shots="${k}"]`).forEach(el=>el.innerHTML=shotsHtml(k))}
+function shrink(file,label){return new Promise((res,rej)=>{const img=new Image(),u=URL.createObjectURL(file)
+ img.onload=()=>{const m=1100,sc=Math.min(1,m/Math.max(img.width,img.height)),w=Math.round(img.width*sc),h=Math.round(img.height*sc),bh=Math.max(34,Math.round(w/16))
+  const c=document.createElement('canvas');c.width=w;c.height=h+bh;const x=c.getContext('2d')
+  x.fillStyle='#3B2A8C';x.fillRect(0,0,w,bh);x.fillStyle='#FFC93C';x.font=`700 ${Math.round(bh*.55)}px Inter,sans-serif`;x.textBaseline='middle';x.fillText('Mee Bazar test · '+label,10,bh/2)
+  x.drawImage(img,0,bh,w,h);URL.revokeObjectURL(u);res(c.toDataURL('image/jpeg',.72))}
+ img.onerror=()=>{URL.revokeObjectURL(u);rej()};img.src=u})}
+main.addEventListener('change',async e=>{const k=e.target.dataset.shot;if(!k)return
+ const f=e.target.files&&e.target.files[0];e.target.value='';if(!f)return
+ try{const lab=k==='iss-new'?'🐞 Issue':labelFor(k);const u=await shrink(f,lab);(shots[k]=shots[k]||[]).push(u);shots[k]=shots[k].slice(0,3);putShots(k);paintShots(k);head()}catch(err){alert('Photo open కాలేదు')}})
+function galleryHtml(){const ks=Object.keys(shots).filter(k=>(shots[k]||[]).length&&k!=='iss-new')
+ if(!ks.length)return ''
+ return `<div class="intro"><h3>📷 Screenshots (${ks.reduce((n,k)=>n+shots[k].length,0)})</h3><p>ఒక్కో photo మీద long-press చేసి <b>Share</b> / <b>Download image</b> నొక్కి, report పంపిన WhatsApp chat లోనే పంపండి. ప్రతి photo పైన Q number ఉంటుంది.</p>
+ <div class="gal">${ks.map(k=>shots[k].map(u=>`<div><img src="${u}" alt="${esc(labelFor(k))}"><small>${esc(labelFor(k))}</small></div>`).join('')).join('')}</div></div>`}
+window.addEventListener('hashchange',()=>{const h=location.hash.slice(1);if(TAB.some(t=>t[0]===h)&&h!==cur){cur=h;render()}})
+render()
+}
+</script>
+</body>
+</html>
