@@ -3,9 +3,54 @@
 // after the user types the OTP, Firebase gives a short-lived token that proves
 // they own the phone number. We check that token with Google, then set the new
 // password on the matching Mee Bazar login (mobile + login type).
+// Admin: only the Mee Bazar admin mobile numbers (ADMIN_PHONES) can reset —
+// the first reset also creates that number's admin login (username = mobile).
+// Every reset sends an email to the admin (ADMIN_EMAIL) when RESEND_API_KEY is set.
 import { env, json, preflight } from './_lib/server.js'
 
-const ROLES = ['customer', 'owner', 'delivery'] // admin is never reset this way
+const ROLES = ['customer', 'owner', 'delivery', 'admin']
+const ADMIN_PHONES = (process.env.ADMIN_PHONES || '9666183665,8247366321').split(',').map((x) => x.replace(/\D/g, '').slice(-10)).filter(Boolean)
+const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'pavan.mynam@gmail.com'
+const KIND = { customer: 'Customer / BDM / Area Partner', owner: 'Shop owner', delivery: 'Rider', admin: 'ADMIN' }
+
+// Email to the admin: who changed a password and when. Never blocks the reset.
+async function notifyAdmin(role, phone) {
+  const key = process.env.RESEND_API_KEY
+  if (!key) return
+  const when = new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })
+  const subject = `${role === 'admin' ? '⚠️ ADMIN ' : ''}Password changed by OTP — ${KIND[role]} ${phone}`
+  const text = `Mee Bazar: a password was changed with SMS OTP.\n\nLogin type: ${KIND[role]}\nMobile: ${phone}\nTime: ${when} (IST)\n\nIf this was not expected, block the account in Admin → Users.`
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 5000)
+    await fetch('https://api.resend.com/emails', {
+      method: 'POST', signal: ctl.signal,
+      headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: process.env.MAIL_FROM || 'Mee Bazar <onboarding@resend.dev>', to: [ADMIN_EMAIL], subject, text }),
+    })
+    clearTimeout(t)
+  } catch (e) { console.error('admin mail failed', e) }
+}
+
+// Admin numbers only: set the password, creating the admin login the first time.
+async function resetAdmin(phone, password) {
+  const call = () => fetch(`${env.supabaseUrl}/rest/v1/rpc/admin_otp_reset`, {
+    method: 'POST',
+    headers: { apikey: env.serviceKey, authorization: `Bearer ${env.serviceKey}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ p_phone: phone, p_password: password }),
+  }).then(async (r) => ({ ok: r.ok, out: await r.json().catch(() => null) }))
+  let r = await call()
+  if (r.ok && r.out === 'missing') {
+    const c = await fetch(`${env.supabaseUrl}/auth/v1/admin/users`, {
+      method: 'POST',
+      headers: { apikey: env.serviceKey, authorization: `Bearer ${env.serviceKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ email: `${phone}.admin@users.manabazar.app`, password, email_confirm: true, user_metadata: { name: 'Admin', phone } }),
+    })
+    if (!c.ok) return 'Could not create the admin login, please try again'
+    r = await call()
+  }
+  if (!r.ok) return r.out?.message || 'Could not reset password, please try again'
+  return r.out === 'ok' ? null : 'This number is not a Mee Bazar admin number'
+}
 const MAX_AGE_MS = 10 * 60 * 1000 // OTP must have been verified in the last 10 minutes
 
 export function OPTIONS() { return preflight() }
@@ -30,6 +75,13 @@ export async function POST(request) {
 
   const m = /^\+91(\d{10})$/.exec(fbUser.phoneNumber)
   if (!m) return json({ error: 'Only Indian (+91) mobile numbers are supported' }, 400)
+  if (role === 'admin') {
+    if (!ADMIN_PHONES.includes(m[1])) return json({ error: 'This number is not a Mee Bazar admin number' }, 403)
+    const err = await resetAdmin(m[1], password)
+    if (err) return json({ error: err }, 400)
+    await notifyAdmin('admin', m[1])
+    return json({ ok: true })
+  }
   const email = `${m[1]}.${role}@users.manabazar.app` // same as loginEmail() in src/store.js
 
   // 2. Set the new password (service role only).
@@ -44,5 +96,6 @@ export async function POST(request) {
     const kind = role === 'owner' ? 'shop owner' : role === 'delivery' ? 'delivery partner' : 'customer'
     return json({ error: `No ${kind} account is registered with this mobile number` }, 404)
   }
+  await notifyAdmin(role, m[1])
   return json({ ok: true })
 }

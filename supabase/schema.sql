@@ -2631,3 +2631,25 @@ create policy kyc_partner_read on storage.objects for select to authenticated us
   bucket_id = 'kyc-docs' and public.is_area_partner() and exists (
     select 1 from public.shops s
     where s.owner_id::text = (storage.foldername(objects.name))[1] and public.partner_can_approve(s.id)));
+
+-- Admin "Forgot password" by SMS OTP: only these admin mobile numbers.
+-- Called only by /api/reset-password with the service role after the OTP is checked.
+-- 'missing' = no admin login for this number yet (the API creates it, then calls again).
+create table if not exists public.admin_phones (phone text primary key check (phone ~ '^\d{10}$'));
+alter table public.admin_phones enable row level security;
+insert into public.admin_phones (phone) values ('9666183665'), ('8247366321') on conflict do nothing;
+create or replace function public.admin_otp_reset(p_phone text, p_password text)
+returns text language plpgsql security definer set search_path = public, extensions as $$
+declare uid uuid;
+begin
+  if p_password is null or length(p_password) < 6 then raise exception 'Password must be at least 6 characters'; end if;
+  if not exists (select 1 from public.admin_phones where phone = p_phone) then return 'not_allowed'; end if;
+  select id into uid from auth.users where lower(email) = lower(p_phone || '.admin@users.manabazar.app');
+  if uid is null then return 'missing'; end if;
+  perform set_config('mana.internal', 'on', true);
+  update auth.users set encrypted_password = extensions.crypt(p_password, extensions.gen_salt('bf')), updated_at = now() where id = uid;
+  update public.profiles set role = 'admin', active = true, phone = p_phone, name = coalesce(nullif(name, ''), 'Admin') where id = uid;
+  return 'ok';
+end $$;
+revoke all on function public.admin_otp_reset(text, text) from public, anon, authenticated;
+grant execute on function public.admin_otp_reset(text, text) to service_role;

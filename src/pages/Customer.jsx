@@ -14,7 +14,7 @@ import Scanner from './Scanner'
 import { sfx, fxPrefs, setFxPref } from '../fx'
 import { buildIndex, searchProducts, shopMatches, parseQuery } from '../search'
 import { VOICE_LANGS, savedVoiceLang, saveVoiceLang, voiceSupported, listen, cleanSpoken } from '../voice'
-import { LegalLinks, deletionRequestLinks, BUSINESS } from './Legal'
+import { LegalLinks, deletionRequestLinks, BUSINESS, SupportContact } from './Legal'
 
 // "Nearby shops" shows shops within this distance of the delivery location.
 const NEARBY_KM = 5
@@ -1439,6 +1439,7 @@ export function HelpChat({ order = null, shop = null, onClose }) {
           )}
         </div>
         <a className="help-mail" href={mail}>Prefer email? ✉️ {BUSINESS.email}</a>
+        <SupportContact />
       </div>
     </div>
   )
