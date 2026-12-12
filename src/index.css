@@ -734,3 +734,8 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .hit-shop-top { display: inline-block; max-width: 100%; background: var(--brand-l); color: var(--brand); font-weight: 800; font-size: 13px; border-radius: 8px; padding: 2px 8px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hit-shop-top em { font-style: normal; font-weight: 600; color: #4b4f5c; }
 .hit-shop-top.closed { background: #f1f1f1; color: #6b7280; }
+.rider-selfie { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; border: 3px solid var(--brand-l); background: var(--bg); display: grid; place-items: center; font-size: 36px; flex: none; }
+.rider-selfie.sm { width: 52px; height: 52px; font-size: 22px; border-width: 2px; }
+.rk-selfie { display: flex; gap: 14px; align-items: center; }
+.rk-selfie > div { display: grid; gap: 6px; }
+.rk-doc { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }

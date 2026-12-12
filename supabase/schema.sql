@@ -2684,3 +2684,7 @@ begin
   end if;
   return new;
 end $$;
+-- Rider identity: a live selfie + driving licence + ID proof before approval.
+-- Files are private in kyc-docs (rider's own folder; rider + admin can open them).
+alter table public.delivery_partners add column if not exists selfie_path text;
+alter table public.delivery_partners add column if not exists kyc_docs jsonb not null default '[]'::jsonb;

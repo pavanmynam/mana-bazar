@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { updateShop, uploadPhoto, uploadKycDoc, kycDocUrl, CATEGORIES } from '../store'
+import { useEffect, useState } from 'react'
+import { updateShop, uploadPhoto, uploadKycDoc, kycDocUrl, saveRiderKyc, CATEGORIES } from '../store'
 
 // Which licence each department needs (shown to the owner and the admin).
 export function licenceFor(category) {
@@ -18,7 +18,14 @@ export const DOC_TYPES = [
   ['gst', 'GST certificate'],
   ['other', 'Other document'],
 ]
-export const docLabel = (t) => (DOC_TYPES.find(([k]) => k === t) || [t, t])[1]
+// Rider documents (a selfie is kept apart as delivery_partners.selfie_path).
+export const RIDER_DOCS = [
+  ['driving_licence', 'Driving licence', true],
+  ['rider_id', 'ID proof (Aadhaar / PAN)', true],
+  ['vehicle_rc', 'Vehicle RC (optional)', false],
+]
+export const riderMissing = (p) => [...(p?.selfie ? [] : ['selfie']), ...RIDER_DOCS.filter(([k, , need]) => need && !(p?.kycDocs || []).some((d) => d.type === k)).map(([k]) => k)]
+export const docLabel = (t) => (t === 'selfie' ? 'Selfie' : ([...DOC_TYPES, ...RIDER_DOCS].find(([k]) => k === t) || [t, t])[1])
 
 export function requiredDocs(category) {
   return ['owner_id', 'shop_proof', ...(licenceFor(category).doc !== 'trade_licence' ? [licenceFor(category).doc] : [])]
@@ -281,6 +288,76 @@ export function SalesShopDocs({ shop }) {
       {shop.kycStatus !== 'verified' && shop.kycStatus !== 'submitted' && (
         <button type="button" className="btn primary block" onClick={submit}>📤 Send for verification</button>
       )}
+    </div>
+  )
+}
+
+// A private photo (selfie) loaded through a 10-minute signed link.
+export function PrivatePhoto({ path, alt = '', className = 'rider-selfie' }) {
+  const [url, setUrl] = useState(null)
+  useEffect(() => { let live = true; if (path) kycDocUrl(path).then((u) => { if (live) setUrl(u) }); return () => { live = false } }, [path])
+  if (!path) return <div className={className + ' none'}>👤</div>
+  return url ? <img className={className} src={url} alt={alt} /> : <div className={className + ' none'}>⏳</div>
+}
+
+// Rider: live selfie (front camera) + driving licence + ID proof, needed before approval.
+export function RiderKyc({ me }) {
+  const [busy, setBusy] = useState('')
+  const [msg, setMsg] = useState('')
+  const missing = riderMissing(me)
+  async function selfie(e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy('selfie'); setMsg('')
+    const r = await uploadKycDoc(file, 'selfie')
+    if (r.error) { setBusy(''); return setMsg(r.error) }
+    const s2 = await saveRiderKyc({ selfie: r.doc.path })
+    setBusy('')
+    setMsg(s2.error || 'Selfie saved ✓')
+  }
+  async function addDoc(type, e) {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setBusy(type); setMsg('')
+    const r = await uploadKycDoc(file, type)
+    if (r.error) { setBusy(''); return setMsg(r.error) }
+    const next = [...(me.kycDocs || []).filter((d) => d.type !== type), r.doc]
+    const s2 = await saveRiderKyc({ kycDocs: next })
+    setBusy('')
+    setMsg(s2.error || docLabel(type) + ' saved ✓')
+  }
+  return (
+    <div className="card form rider-kyc">
+      <h3>🪪 Your identity</h3>
+      <small className="muted">Mee Bazar admin approve cheyyadaniki mee selfie, documents kavali. Only you and Mee Bazar admin can see these.</small>
+      <div className="rk-selfie">
+        <PrivatePhoto path={me.selfie} alt="Your selfie" />
+        <div>
+          <b>📸 Selfie {me.selfie ? '✅' : <span className="error-text">(required)</span>}</b>
+          <small className="muted">Face clear ga kanipinchali — cap / helmet / sunglasses lekunda.</small>
+          <label className="btn primary">{busy === 'selfie' ? '⏳ Uploading…' : me.selfie ? '📸 Retake selfie' : '📸 Take selfie'}
+            <input type="file" accept="image/*" capture="user" onChange={selfie} hidden />
+          </label>
+        </div>
+      </div>
+      {RIDER_DOCS.map(([k, label, need]) => {
+        const d = (me.kycDocs || []).find((x) => x.type === k)
+        return (
+          <div key={k} className="rk-doc">
+            <div className="row"><b>{label}</b>{d ? <DocLink doc={d} /> : need ? <small className="error-text">required</small> : <small className="muted">optional</small>}</div>
+            {busy === k ? <div className="photo-src"><span className="btn">⏳ Uploading…</span></div> : (
+              <div className="photo-src">
+                <label className="btn">📷 Camera<input type="file" accept="image/*" capture="environment" onChange={(e) => addDoc(k, e)} hidden /></label>
+                <label className="btn">🖼️ Gallery / PDF<input type="file" accept="image/*,application/pdf" onChange={(e) => addDoc(k, e)} hidden /></label>
+              </div>
+            )}
+          </div>
+        )
+      })}
+      {msg && <small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small>}
+      {missing.length ? <div className="warn">Inka kavali: {missing.map(docLabel).join(', ')}</div> : <div className="success">✅ All done — Mee Bazar admin verify chesi approve chestaru.</div>}
     </div>
   )
 }
