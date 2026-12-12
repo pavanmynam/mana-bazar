@@ -38,11 +38,17 @@ export function PhotoPicker({ url, onChange, label = 'Add photo', big }) {
     onChange(r.url)
   }
   return (
-    <label className={'photo-pick' + (big ? ' big' : '') + (url ? ' has' : '')}>
-      {url ? <img src={url} alt="" /> : <span>{busy ? 'Uploading…' : `📷 ${label}`}</span>}
-      {url && busy && <span className="photo-busy">Uploading…</span>}
-      <input type="file" accept="image/*" onChange={pick} hidden />
-    </label>
+    <div className="photo-pick-wrap">
+      <label className={'photo-pick' + (big ? ' big' : '') + (url ? ' has' : '')}>
+        {url ? <img src={url} alt="" /> : <span>{busy ? 'Uploading…' : `📷 ${label}`}</span>}
+        {url && busy && <span className="photo-busy">Uploading…</span>}
+        <input type="file" accept="image/*" capture="environment" onChange={pick} hidden />
+      </label>
+      <div className="photo-src">
+        <label className="btn">📷 Camera<input type="file" accept="image/*" capture="environment" onChange={pick} hidden /></label>
+        <label className="btn">🖼️ Gallery<input type="file" accept="image/*" onChange={pick} hidden /></label>
+      </div>
+    </div>
   )
 }
 
@@ -74,10 +80,16 @@ export function MultiPhotoPicker({ images, onChange, max = 3 }) {
         </div>
       ))}
       {images.length < max && (
-        <label className="mp-add">
-          {busy ? '…' : <>📷<small>{images.length}/{max}</small></>}
-          <input type="file" accept="image/*" multiple onChange={add} hidden />
-        </label>
+        <>
+          <label className="mp-add" title="Take photo with camera">
+            {busy ? '…' : <>📷<small>Camera {images.length}/{max}</small></>}
+            <input type="file" accept="image/*" capture="environment" onChange={add} hidden />
+          </label>
+          <label className="mp-add" title="Pick from gallery">
+            {busy ? '…' : <>🖼️<small>Gallery</small></>}
+            <input type="file" accept="image/*" multiple onChange={add} hidden />
+          </label>
+        </>
       )}
     </div>
   )
