@@ -940,7 +940,13 @@ export async function onboardShop(form) {
     })
     const out = await r.json().catch(() => ({}))
     if (!r.ok || !out.shopId) return { error: out.error || 'Could not create the shop. Please try again.' }
-    await refresh()
+    // Show the new shop at once; the full reload runs in the background.
+    if (out.shop) {
+      db = { ...db, shops: [...db.shops.filter((x) => x.id !== out.shop.id), mapShop(out.shop)] }
+      loadedShops.add(out.shop.id)
+      emit()
+    }
+    refresh()
     return { shopId: out.shopId }
   } catch {
     return { error: 'No internet connection. Please try again.' }

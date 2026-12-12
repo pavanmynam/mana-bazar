@@ -40,6 +40,11 @@ export async function onboardShop(request) {
   const address = clean(b.address, 300)
   const upi = clean(b.upi, 80) || null
   const lat = Number(b.lat), lng = Number(b.lng)
+  const photoUrl = /^https:\/\//.test(String(b.photoUrl || '')) ? clean(b.photoUrl, 500) : null
+  // KYC files the BDM already uploaded into their own private folder while filling the form.
+  const DOC_TYPES = ['owner_id', 'shop_proof', 'fssai', 'drug_licence', 'trade_licence', 'gst', 'other']
+  const docs = (Array.isArray(b.kycDocs) ? b.kycDocs : []).slice(0, 10)
+    .filter((d) => d && DOC_TYPES.includes(d.type) && typeof d.path === 'string' && d.path.startsWith(user.id + '/') && !d.path.includes('..'))
   if (phone.length !== 10) return json({ error: 'Enter the owner\'s 10-digit mobile number' }, 400)
   if (password.length < 6) return json({ error: 'Password must be at least 6 characters (owner should type it)' }, 400)
   if (!ownerName || !shopName) return json({ error: 'Owner name and shop name are required' }, 400)
@@ -70,10 +75,24 @@ export async function onboardShop(request) {
         owner_id: ownerId, name: shopName, category_id: cat.id, icon: cat.icon || '🏪', address, phone, upi_id: upi,
         lat: Number.isFinite(lat) && Math.abs(lat) <= 90 ? lat : null,
         lng: Number.isFinite(lng) && Math.abs(lng) <= 180 ? lng : null,
-        onboarded_by: user.id,
+        onboarded_by: user.id, photo_url: photoUrl, owner_legal_name: ownerName,
       },
     })
-    return json({ ok: true, shopId: shop.id })
+    // Move the KYC files into the owner's folder (owner + admin can open them), all at once.
+    if (docs.length) {
+      const moved = await Promise.all(docs.map(async (d) => {
+        const dest = `${ownerId}/${d.path.split('/').pop()}`
+        const r = await fetch(`${env.supabaseUrl}/storage/v1/object/move`, {
+          method: 'POST',
+          headers: { apikey: env.serviceKey, authorization: `Bearer ${env.serviceKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ bucketId: 'kyc-docs', sourceKey: d.path, destinationKey: dest }),
+        }).catch(() => null)
+        return { type: d.type, path: r?.ok ? dest : d.path, name: clean(d.name, 120), uploadedAt: clean(d.uploadedAt, 40) || new Date().toISOString() }
+      }))
+      const [upd] = await db(`shops?id=eq.${shop.id}`, { method: 'PATCH', body: { kyc_docs: moved, ...(b.submitKyc ? { kyc_status: 'submitted' } : {}) } })
+      if (upd) Object.assign(shop, upd)
+    }
+    return json({ ok: true, shopId: shop.id, shop })
   } catch (e) {
     console.error('[onboard] shop insert failed', e)
     await authAdmin(`users/${ownerId}`, { method: 'DELETE' }) // don't leave a login without a shop
