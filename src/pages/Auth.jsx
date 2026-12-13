@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, createFirstAdmin, useStore, resetPasswordWithOtp } from '../store'
 import { otpEnabled, sendOtp, verifyOtp } from '../otp'
-import { LegalLinks, BUSINESS, SupportContact } from './Legal'
+import { LegalLinks, BUSINESS } from './Legal'
 import { InstallBanner, installRequested } from '../install'
 
 const ROLES = [
@@ -225,7 +225,6 @@ export default function Auth() {
         </>
       )}
       {role !== 'customer' && <a className="partner-cta" href="/">← Back to Mee Bazar shopping</a>}
-      <SupportContact />
       <LegalLinks />
     </div>
   )

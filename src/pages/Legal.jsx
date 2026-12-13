@@ -12,7 +12,6 @@ export const BUSINESS = {
   hours: '9 AM – 9 PM, all days',
   // Mee Bazar admin / support contact (help screens, login screens)
   supportEmail: 'pavan.mynam@gmail.com',
-  supportPhones: ['9666183665', '8247366321'],
 }
 const UPDATED = '27 November 2026'
 
@@ -105,15 +104,5 @@ function DeleteAccount() {
         <li>Kept: order and payment records needed for tax and legal reasons (usually up to 8 years), with your name removed where the law allows.</li>
       </ul>
     </>
-  )
-}
-
-// "Need help?" line: Mee Bazar admin email and phone numbers.
-export function SupportContact() {
-  return (
-    <p className="support-contact">
-      Help: <a href={`mailto:${BUSINESS.supportEmail}`}>✉️ {BUSINESS.supportEmail}</a>
-      {BUSINESS.supportPhones.map((p) => <a key={p} href={`tel:+91${p}`}>📞 {p.slice(0, 5)} {p.slice(5)}</a>)}
-    </p>
   )
 }

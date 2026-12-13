@@ -727,8 +727,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
   cursor: pointer; max-width: calc(100% - 24px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: mbUpd .3s ease-out; }
 @keyframes mbUpd { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 
-.support-contact { display: flex; flex-wrap: wrap; gap: 8px 14px; justify-content: center; align-items: center; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
-.support-contact a { font-weight: 700; white-space: nowrap; }
 
 .chip-x.search-cat { margin: 12px 0 0; }
 .hit-shop-top { display: inline-block; max-width: 100%; background: var(--brand-l); color: var(--brand); font-weight: 800; font-size: 13px; border-radius: 8px; padding: 2px 8px; margin-bottom: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
