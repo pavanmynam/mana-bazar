@@ -82,28 +82,30 @@ export async function POST(request) {
     await notifyAdmin('admin', m[1])
     return json({ ok: true })
   }
-  const email = `${m[1]}.${role}@users.manabazar.app` // same as loginEmail() in src/store.js
 
-  // 2. Set the new password (service role only).
-  const r = await fetch(`${env.supabaseUrl}/rest/v1/rpc/reset_password_by_login`, {
-    method: 'POST',
-    headers: { apikey: env.serviceKey, authorization: `Bearer ${env.serviceKey}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ p_email: email, p_password: password }),
-  })
-  const out = await r.json().catch(() => null)
-  if (!r.ok) return json({ error: out?.message || 'Could not reset password, please try again' }, 400)
-  if (out !== true) {
-    const kind = role === 'owner' ? 'shop owner' : role === 'delivery' ? 'delivery partner' : 'customer'
-    return json({ error: `No ${kind} account is registered with this mobile number` }, 404)
+  // 2. Set the new password on every Mee Bazar login of this mobile
+  // (customer / BDM / Area Partner, shop owner, rider) that exists — one person,
+  // one number. The OTP already proves they own the number, so if the login
+  // they asked for doesn't exist but another one does, reset that one and tell
+  // them which login to use instead of failing.
+  const order = [role, ...['customer', 'owner', 'delivery'].filter((x) => x !== role)]
+  const results = await Promise.all(order.map(async (x) => {
+    try {
+      const r = await fetch(`${env.supabaseUrl}/rest/v1/rpc/reset_password_by_login`, {
+        method: 'POST',
+        headers: { apikey: env.serviceKey, authorization: `Bearer ${env.serviceKey}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ p_email: `${m[1]}.${x}@users.manabazar.app`, p_password: password }), // same as loginEmail() in src/store.js
+      })
+      const out = await r.json().catch(() => null)
+      return { role: x, ok: r.ok && out === true, error: r.ok ? null : (out?.message || 'Could not reset password, please try again') }
+    } catch { return { role: x, ok: false, error: 'Could not reset password, please try again' } }
+  }))
+  const done = results.filter((x) => x.ok).map((x) => x.role)
+  if (!done.length) {
+    const failed = results.find((x) => x.role === role)?.error
+    if (failed) return json({ error: failed }, 400)
+    return json({ error: 'No Mee Bazar account is registered with this mobile number. Please create a new account (Sign up).' }, 404)
   }
-  // One person, one number: the same new password for every Mee Bazar login of
-  // this mobile (customer / BDM / Area Partner, shop owner, rider) that exists.
-  await Promise.all(['customer', 'owner', 'delivery'].filter((x) => x !== role).map((x) =>
-    fetch(`${env.supabaseUrl}/rest/v1/rpc/reset_password_by_login`, {
-      method: 'POST',
-      headers: { apikey: env.serviceKey, authorization: `Bearer ${env.serviceKey}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ p_email: `${m[1]}.${x}@users.manabazar.app`, p_password: password }),
-    }).catch(() => null)))
-  await notifyAdmin(role, m[1])
-  return json({ ok: true })
+  await notifyAdmin(done.includes(role) ? role : done[0], m[1])
+  return json({ ok: true, reset: done, missing: done.includes(role) ? null : role })
 }

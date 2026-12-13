@@ -1583,16 +1583,17 @@ export const timeAgo = (t) => {
 // `idToken` comes from src/otp.js after the user types the right OTP.
 export async function resetPasswordWithOtp({ idToken, role, password }) {
   const bad = checkPassword(password)
-  if (bad) return bad
+  if (bad) return { error: bad }
   try {
     const r = await fetch(`${apiBase()}/api/reset-password`, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ idToken, role: role === 'area_partner' || role === 'sales' ? 'customer' : role, password }),
     })
     const out = await r.json().catch(() => ({}))
-    return r.ok && out.ok ? null : (out.error || 'Could not reset password, please try again')
+    // { error } on failure; on success { reset: [logins changed], missing: login asked for but not found }
+    return r.ok && out.ok ? { reset: out.reset || [], missing: out.missing || null } : { error: out.error || 'Could not reset password, please try again' }
   } catch {
-    return 'Network problem, please try again'
+    return { error: 'Network problem, please try again' }
   }
 }
 

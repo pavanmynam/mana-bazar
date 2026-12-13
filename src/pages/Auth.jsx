@@ -94,7 +94,7 @@ export default function Auth() {
           <h1>{HERO[role][1]}</h1>
           <p>పాస్‌వర్డ్ మర్చిపోయారా? OTP తో కొత్తది పెట్టుకోండి</p>
         </div>
-        <ForgotPassword role={role} initialPhone={f.phone.trim()} onDone={(phone) => { setF({ ...f, phone, password: '' }); setMode('login'); setErr('') }} />
+        <ForgotPassword role={role} initialPhone={f.phone.trim()} onDone={(phone, next) => { setF({ ...f, phone, password: '' }); setMode(next || 'login'); setErr('') }} />
         <LegalLinks />
       </div>
     )
@@ -250,6 +250,7 @@ function ForgotPassword({ role, initialPhone, onDone }) {
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [wait, setWait] = useState(0) // seconds until "Resend OTP"
+  const [result, setResult] = useState(null) // { reset, missing } from the server
 
   useEffect(() => {
     if (wait <= 0) return
@@ -281,13 +282,32 @@ function ForgotPassword({ role, initialPhone, onDone }) {
     try {
       const idToken = token || await verifyOtp(conf, otp.trim())
       setToken(idToken)
-      const msg = await resetPasswordWithOtp({ idToken, role, password: pw })
-      if (msg) setErr(msg)
-      else setStep('done')
+      const res = await resetPasswordWithOtp({ idToken, role, password: pw })
+      if (res.error) setErr(res.error)
+      else { setResult(res); setStep('done') }
     } catch (ex) { setErr(ex.message) }
     setBusy(false)
   }
 
+  if (step === 'done' && result?.missing) {
+    // The number has no login of the type asked for, but has other logins: those got the new password.
+    const LOGIN = { customer: { name: 'Customer', te: 'కస్టమర్', icon: '🛒' }, owner: { name: 'Shop owner', te: 'షాప్ ఓనర్', icon: '🏪' }, delivery: { name: 'Rider', te: 'రైడర్', icon: '🛵' } }
+    const asked = LOGIN[result.missing === 'customer' ? 'customer' : result.missing]?.name || 'this'
+    return (
+      <div className="card auth-card center">
+        <h2>✅ Password changed</h2>
+        <p>This number <b>{phone}</b> has no <b>{asked}</b> account.<br />
+          The new password is set for your {result.reset.map((x) => LOGIN[x]?.name).join(' & ')} login. Login there:</p>
+        <p className="muted te" style={{ marginTop: -4 }}>ఈ నంబర్‌కి {LOGIN[result.missing]?.te} అకౌంట్ లేదు. మీ {result.reset.map((x) => LOGIN[x]?.te).join(', ')} లాగిన్‌కి కొత్త పాస్‌వర్డ్ సెట్ అయింది.</p>
+        {result.reset.map((x) => (
+          <a key={x} className="btn primary block" style={{ marginBottom: 8 }} href={ROLE_PATHS[x]}>{LOGIN[x]?.icon} Go to {LOGIN[x]?.name} Login</a>
+        ))}
+        {result.missing === 'customer' && (
+          <button className="btn ghost block" onClick={() => onDone(phone, 'register')}>🛒 Create a Customer account with this number</button>
+        )}
+      </div>
+    )
+  }
   if (step === 'done') {
     return (
       <div className="card auth-card center">
