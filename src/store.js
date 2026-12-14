@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { supabase } from './supabase'
+import { supabase, LOGIN_SLOT } from './supabase'
 
 // Data layer backed by Supabase (real database, shared by every phone).
 // Pages read a cached snapshot through useStore(); every write goes to
@@ -173,7 +173,7 @@ async function withShopPrivate(rows, role) {
 // Works like Next.js ISR for this Vite app: customers and visitors read the
 // shop/product list from a copy cached at the edge for 60 seconds instead of
 // every phone downloading the whole catalogue from Supabase.
-const ROLE_KEY = 'meebazar_role_v1'
+const ROLE_KEY = `meebazar_role_v1_${LOGIN_SLOT}` // each app on the phone (customer / shop / rider…) has its own login
 let myRole = (() => { try { return localStorage.getItem(ROLE_KEY) } catch { return null } })()
 function rememberRole(role) {
   if (role === myRole) return
@@ -538,6 +538,7 @@ if (typeof window !== 'undefined') {
     refresh(); subscribe()
   })
   supabase.auth.onAuthStateChange((_event, s) => {
+    if (holdAuth) return // login() is still checking this login (role, blocked, 3-phone limit)
     const id = s?.user?.id || null
     if (id !== session.userId) {
       sessionKnown = true
@@ -551,7 +552,9 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { hiddenAt = Date.now(); return }
     if (Date.now() - hiddenAt > 60 * 1000) scheduleRefresh() // only after a real break
+    checkStillLoggedIn()
   })
+  setInterval(checkStillLoggedIn, 5 * 60 * 1000)
   window.addEventListener('online', scheduleRefresh)
 }
 
@@ -578,19 +581,79 @@ const VIEW_KEY = 'mb_view_as'
 export const staffAsCustomer = (u) => !!u && (u.role === 'sales' || u.role === 'area_partner') && (() => { try { return localStorage.getItem(VIEW_KEY) === 'customer' } catch { return false } })()
 export function setViewAs(v) { try { if (v) localStorage.setItem(VIEW_KEY, v); else localStorage.removeItem(VIEW_KEY) } catch { /* private mode */ } emit() }
 
+// Shop owners often share their login with shop workers: one shop login may be
+// open on at most this many phones at the same time.
+export const OWNER_MAX_PHONES = 3
+let holdAuth = false // true while login() checks a new login, so the app doesn't open early
+let pendingLogin = null // { userId, staffShopping } waiting for the "3 phones" answer
+
 export async function login(phone, password, role) {
   if (role !== 'admin') { const bad = checkPhone(phone); if (bad) return bad }
-  // An Area Partner is a customer account the admin upgraded: same mobile + password.
-  const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail(phone, role === 'area_partner' || role === 'sales' ? 'customer' : role), password })
-  if (error) return 'Wrong mobile number / password for this login type'
-  const { data: prof } = await supabase.from('profiles').select('role, active').eq('id', data.user.id).maybeSingle()
-  if (prof && !prof.active) { await supabase.auth.signOut(); return 'Your account is blocked. Contact admin.' }
-  const staffShopping = role === 'customer' && prof && (prof.role === 'sales' || prof.role === 'area_partner')
-  if (prof && prof.role !== role && !staffShopping) { await supabase.auth.signOut(); return 'This account is not a ' + role + ' account' }
+  holdAuth = true
+  try {
+    // An Area Partner is a customer account the admin upgraded: same mobile + password.
+    const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail(phone, role === 'area_partner' || role === 'sales' ? 'customer' : role), password })
+    if (error) return 'Wrong mobile number / password for this login type'
+    const { data: prof } = await supabase.from('profiles').select('role, active').eq('id', data.user.id).maybeSingle()
+    if (prof && !prof.active) { await supabase.auth.signOut(); return 'Your account is blocked. Contact admin.' }
+    const staffShopping = role === 'customer' && prof && (prof.role === 'sales' || prof.role === 'area_partner')
+    if (prof && prof.role !== role && !staffShopping) { await supabase.auth.signOut(); return 'This account is not a ' + role + ' account' }
+    if (role === 'owner') {
+      const { data: others, error: e2 } = await supabase.rpc('my_other_sessions')
+      if (!e2 && others >= OWNER_MAX_PHONES) {
+        pendingLogin = { userId: data.user.id, staffShopping }
+        return { phoneLimit: others } // the login screen asks: log out the oldest phone, or cancel
+      }
+    }
+    finishLogin(data.user.id, staffShopping)
+    await refresh()
+    return null
+  } finally {
+    if (!pendingLogin) holdAuth = false
+  }
+}
+function finishLogin(userId, staffShopping) {
   setViewAs(staffShopping ? 'customer' : null)
-  session = { ...session, userId: data.user.id }
+  holdAuth = false
+  session = { ...session, userId }
+  emit(); subscribe()
+}
+// "3 phones" answer: yes = log out the least-used other phone(s) and continue here.
+export async function continueLoginHere() {
+  if (!pendingLogin) return 'Please log in again'
+  const { error } = await supabase.rpc('make_room_for_this_phone', { p_keep: OWNER_MAX_PHONES - 1 })
+  if (error) return fail(error)
+  const p = pendingLogin; pendingLogin = null
+  finishLogin(p.userId, p.staffShopping)
   await refresh()
   return null
+}
+export async function cancelPendingLogin() {
+  pendingLogin = null
+  await supabase.auth.signOut()
+  holdAuth = false
+}
+// Shop owner settings: log out every other phone using this shop login (e.g. a worker left).
+export async function logoutOtherPhones() {
+  const { data, error } = await supabase.rpc('logout_other_sessions')
+  return error ? { error: fail(error) } : { ok: true, count: data || 0 }
+}
+export async function otherPhonesCount() {
+  const { data, error } = await supabase.rpc('my_other_sessions')
+  return error ? null : data
+}
+// Another phone took this login's place: log out here too (checked on app open and every 5 min).
+let checking = false
+async function checkStillLoggedIn() {
+  if (checking || !session.userId || document.hidden) return
+  checking = true
+  try {
+    const { data, error } = await supabase.rpc('my_session_alive')
+    if (!error && data === false) {
+      await logout()
+      alert('ఈ షాప్ లాగిన్ వేరే ఫోన్‌లో లాగిన్ అయ్యింది (ఒకేసారి 3 ఫోన్లు మాత్రమే). మళ్ళీ లాగిన్ అవ్వండి.')
+    }
+  } finally { checking = false }
 }
 
 export async function logout() {

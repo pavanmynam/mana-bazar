@@ -2946,3 +2946,53 @@ grant execute on function public.rider_drop_order(uuid, text) to authenticated;
 
 -- The app reads these with the other public shop columns.
 grant select (bdm_edit_until, self_delivery_until) on public.shops to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- ONE PHONE, MANY APPS + SHOP LOGIN ON MAX 3 PHONES (Dec 2026)
+-- ---------------------------------------------------------------------
+-- One phone can be customer + rider + shop owner: one push registration per (phone, login).
+alter table public.push_subscriptions drop constraint if exists push_subscriptions_pkey;
+alter table public.push_subscriptions add primary key (endpoint, user_id);
+
+-- Shop owner login shared with workers: at most 3 phones at once (checked by the app at login).
+-- A login counts as "active" if the app used it in the last 14 days.
+create or replace function public.my_other_sessions() returns int
+language sql stable security definer set search_path = public, auth as $$
+  select count(*)::int from auth.sessions s
+  where s.user_id = auth.uid()
+    and s.id::text is distinct from (auth.jwt() ->> 'session_id')
+    and (s.not_after is null or s.not_after > now())
+    and coalesce(s.refreshed_at, s.updated_at, s.created_at) > now() - interval '14 days';
+$$;
+-- Owner settings: "log out every other phone" (e.g. a worker left).
+create or replace function public.logout_other_sessions() returns int
+language plpgsql security definer set search_path = public, auth as $$
+declare n int;
+begin
+  if auth.uid() is null or (auth.jwt() ->> 'session_id') is null then raise exception 'Please log in again'; end if;
+  delete from auth.sessions s where s.user_id = auth.uid() and s.id::text <> (auth.jwt() ->> 'session_id');
+  get diagnostics n = row_count;
+  return n;
+end $$;
+-- 4th phone logging in: log out only the least recently used other phone(s), keeping 2 others.
+create or replace function public.make_room_for_this_phone(p_keep int default 2) returns int
+language plpgsql security definer set search_path = public, auth as $$
+declare n int;
+begin
+  if auth.uid() is null or (auth.jwt() ->> 'session_id') is null then raise exception 'Please log in again'; end if;
+  delete from auth.sessions s where s.id in (
+    select x.id from auth.sessions x
+    where x.user_id = auth.uid() and x.id::text <> (auth.jwt() ->> 'session_id')
+    order by coalesce(x.refreshed_at, x.updated_at, x.created_at) desc
+    offset greatest(p_keep, 0));
+  get diagnostics n = row_count;
+  return n;
+end $$;
+-- Is this phone's login still valid? (false after it was logged out from another phone)
+create or replace function public.my_session_alive() returns boolean
+language sql stable security definer set search_path = public, auth as $$
+  select (auth.jwt() ->> 'session_id') is null
+      or exists (select 1 from auth.sessions s where s.id::text = (auth.jwt() ->> 'session_id'));
+$$;
+revoke execute on function public.my_other_sessions(), public.logout_other_sessions(), public.my_session_alive(), public.make_room_for_this_phone(int) from public, anon;
+grant execute on function public.my_other_sessions(), public.logout_other_sessions(), public.my_session_alive(), public.make_room_for_this_phone(int) to authenticated;

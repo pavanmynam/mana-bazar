@@ -5,6 +5,7 @@ import {
   shopLink, upiQrImage, fetchShopPayouts, confirmUpiPayment, upiSplit,
   learnMaster, rejectOrder, prescriptionUrl, lookupMasterBarcode, offerMasterPhoto,
   setSelfDelivery, setShopSelfDeliveryToday, deliverWithPin, cancelOrderByShop,
+  logoutOtherPhones, otherPhonesCount, OWNER_MAX_PHONES,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -119,7 +120,7 @@ export default function Owner({ user }) {
         {tab === 'orders' && <Orders db={db} orders={orders} shop={shop} />}
         {tab === 'products' && <Products db={db} shop={shop} />}
         {tab === 'dashboard' && <Dashboard db={db} orders={orders} shop={shop} />}
-        {tab === 'shop' && <><ShopSettings shop={shop} /><FxSettings /><ChangePassword /><DeleteMyAccount phone={user.phone} /><LegalLinks /></>}
+        {tab === 'shop' && <><ShopSettings shop={shop} /><FxSettings /><ChangePassword /><LoginPhones /><DeleteMyAccount phone={user.phone} /><LegalLinks /></>}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
         ['orders', '📥', `Orders${newCount ? ` (${newCount})` : ''}`], ['products', '📦', 'Products'], ['dashboard', '📊', 'Earnings'], ['shop', '⚙️', 'Shop'],
@@ -201,6 +202,29 @@ function Orders({ db, orders, shop }) {
         )
       })}
     </>
+  )
+}
+
+// Shop login shared with workers: max 3 phones at once. The owner can log out
+// every other phone (e.g. when a worker leaves) — then change the password too.
+function LoginPhones() {
+  const [n, setN] = useState(null)
+  const [msg, setMsg] = useState('')
+  useEffect(() => { otherPhonesCount().then(setN) }, [])
+  async function out() {
+    if (!confirm('ఈ ఫోన్ తప్ప మిగతా అన్ని ఫోన్ల నుండి ఈ షాప్ లాగిన్ logout చేయాలా?')) return
+    const r = await logoutOtherPhones()
+    setMsg(r.error || `✓ ${r.count} ఫోన్లు logout అయ్యాయి`)
+    setN(0)
+  }
+  return (
+    <div className="card form">
+      <b>📱 ఈ షాప్ లాగిన్ ఉన్న ఫోన్లు</b>
+      <small className="muted">ఒకేసారి {OWNER_MAX_PHONES} ఫోన్లలో మాత్రమే (ఓనర్ + వర్కర్స్). ఇప్పుడు: ఈ ఫోన్{n ? ` + ఇంకా ${n}` : ''}.</small>
+      <small className="muted">వర్కర్ మానేస్తే: ఇక్కడ logout చేసి, పైన పాస్‌వర్డ్ మార్చండి.</small>
+      {n > 0 && <button className="btn ghost block" onClick={out}>🚪 మిగతా ఫోన్లన్నీ logout చేయి</button>}
+      {msg && <small className={msg.startsWith('✓') ? 'muted' : 'error-text'}>{msg}</small>}
+    </div>
   )
 }
 

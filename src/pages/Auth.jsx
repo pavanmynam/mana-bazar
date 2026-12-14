@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, createFirstAdmin, useStore, resetPasswordWithOtp } from '../store'
+import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, createFirstAdmin, useStore, resetPasswordWithOtp, continueLoginHere, cancelPendingLogin, OWNER_MAX_PHONES } from '../store'
 import { otpEnabled, sendOtp, verifyOtp } from '../otp'
 import { LegalLinks, BUSINESS } from './Legal'
 import { InstallBanner, installRequested } from '../install'
@@ -58,6 +58,7 @@ export default function Auth() {
   const [f, setF] = useState({ phone: '', password: '', password2: '', name: '', address: '', shopName: '', category: 'grocery', vehicleType: 'bike', vehicleNumber: '', license: '' })
   const [showPw, setShowPw] = useState(false)
   const [err, setErr] = useState('')
+  const [phoneLimit, setPhoneLimit] = useState(0) // shop login already open on 3 phones
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   const r = ROLES.find((x) => x.id === role)
   const adminSetup = role === 'admin' && !adminExists
@@ -83,7 +84,33 @@ export default function Auth() {
       msg = ex?.message || 'Network problem, please try again'
     }
     setBusy(false)
+    if (msg && typeof msg === 'object' && msg.phoneLimit) return setPhoneLimit(msg.phoneLimit)
     if (msg) setErr(msg)
+  }
+  async function useHere() {
+    setBusy(true)
+    const m = await continueLoginHere()
+    setBusy(false)
+    if (m) { setPhoneLimit(0); setErr(m) }
+  }
+  async function notNow() {
+    await cancelPendingLogin()
+    setPhoneLimit(0)
+  }
+
+  if (phoneLimit) {
+    return (
+      <div className="auth">
+        <div className={'auth-hero role-' + role}><div className="logo-big">📱</div><h1>{HERO[role][1]}</h1></div>
+        <div className="card auth-card">
+          <h2>ఇప్పటికే {OWNER_MAX_PHONES} ఫోన్లలో లాగిన్ ఉంది</h2>
+          <p>ఒక షాప్ లాగిన్ ఒకేసారి <b>{OWNER_MAX_PHONES} ఫోన్లలో</b> మాత్రమే వాడొచ్చు (ఓనర్ + వర్కర్స్).</p>
+          <p className="muted">ఈ ఫోన్‌లో లాగిన్ అవ్వాలంటే, చాలా రోజులుగా వాడని ఒక ఫోన్ ఆటోమేటిక్‌గా logout అవుతుంది.</p>
+          <button className="btn primary block" disabled={busy} onClick={useHere}>{busy ? 'Please wait…' : '✅ పాత ఫోన్ logout చేసి, ఇక్కడ లాగిన్ అవ్వు'}</button>
+          <button className="btn ghost block" disabled={busy} onClick={notNow} style={{ marginTop: 8 }}>వద్దు</button>
+        </div>
+      </div>
+    )
   }
 
   if (mode === 'forgot') {

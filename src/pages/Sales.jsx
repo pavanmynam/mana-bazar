@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders, salesResetOwnerPassword, uploadKycDoc } from '../store'
-import { PhotoPicker, SalesShopDocs, DocSourceButtons, requiredDocs, docLabel, DOC_TYPES, DocYesNo, noDoc, uploadedDocs, docKey } from './ShopProfile'
+import { PhotoPicker, SalesShopDocs, requiredDocs, docLabel, DocChecklist, noDoc } from './ShopProfile'
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat } from './ui'
 import { Products } from './Owner'
@@ -93,32 +93,22 @@ function Home({ db, mine, orders, target, openShop, newShop }) {
 
 function NewShop({ onDone }) {
   const [f, setF] = useState({ ownerName: '', phone: '', password: '', shopName: '', category: CATEGORIES[0]?.id || 'grocery', address: '', upi: '', lat: null, lng: null, photoUrl: '', kycDocs: [] })
-  const [docType, setDocType] = useState('owner_id')
-  const [docBusy, setDocBusy] = useState(false)
-  const needDocs = requiredDocs(f.category).filter((t) => !f.kycDocs.some((d) => d.type === t))
+  const [docBusy, setDocBusy] = useState(null) // document type being uploaded
+  const needDocs = requiredDocs(f.category).filter((t) => !f.kycDocs.some((d) => d.type === t && !d.none))
   // Documents upload right away (BDM's private folder) so "Create" stays fast.
-  async function addDoc(e) {
+  async function addDoc(e, type) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    setDocBusy(true); setErr('')
-    const r = await uploadKycDoc(file, docType)
-    setDocBusy(false)
+    setDocBusy(type); setErr('')
+    const r = await uploadKycDoc(file, type)
+    setDocBusy(null)
     if (r.error) return setErr(r.error)
-    setF((x) => {
-      const kycDocs = [...x.kycDocs.filter((d) => !(d.type === r.doc.type && d.none)), r.doc]
-      const next = requiredDocs(x.category).find((t) => !kycDocs.some((d) => d.type === t))
-      if (next) setDocType(next)
-      return { ...x, kycDocs }
-    })
+    setF((x) => ({ ...x, kycDocs: [...x.kycDocs.filter((d) => !(d.type === r.doc.type && d.none)), r.doc] }))
   }
-  const docsChange = (fn) => setF((x) => {
-    const kycDocs = fn(x.kycDocs)
-    setDocType(requiredDocs(x.category).find((t) => !kycDocs.some((d) => d.type === t)) || 'other')
-    return { ...x, kycDocs }
-  })
-  const sayNo = (t) => docsChange((ds) => [...ds.filter((d) => d.type !== t || !d.none), noDoc(t)])
-  const undoNo = (t) => docsChange((ds) => ds.filter((d) => !(d.type === t && d.none)))
+  const sayNo = (t) => setF((x) => ({ ...x, kycDocs: [...x.kycDocs.filter((d) => d.type !== t), noDoc(t)] }))
+  const undoNo = (t) => setF((x) => ({ ...x, kycDocs: x.kycDocs.filter((d) => !(d.type === t && d.none)) }))
+  const removeDoc = (d) => setF((x) => ({ ...x, kycDocs: x.kycDocs.filter((y) => y !== d) }))
   const [showPw, setShowPw] = useState(false)
   const [gps, setGps] = useState('') // '' | 'getting' | 'ok' | error text
   const [busy, setBusy] = useState(false)
@@ -172,19 +162,9 @@ function NewShop({ onDone }) {
       </button>
       {gps && gps !== 'ok' && gps !== 'getting' && <small className="error-text">{gps}</small>}
       <label>Owner UPI ID <small className="muted">(optional · PhonePe / GPay)</small><input value={f.upi} onChange={set('upi')} placeholder="name@ybl" autoCapitalize="none" /></label>
-      <b>🪪 Documents <small className="muted">(Aadhaar / PAN, shop proof{requiredDocs(f.category).length > 2 ? ', licence' : ''})</small></b>
-      {uploadedDocs(f.kycDocs).map((d) => (
-        <div key={docKey(d)} className="doc-row">
-          <span>✅ {docLabel(d.type)}<small className="muted"> · {d.name}</small></span>
-          <button type="button" className="icon-btn" onClick={() => setF((x) => ({ ...x, kycDocs: x.kycDocs.filter((y) => y !== d) }))} aria-label="Remove">🗑️</button>
-        </div>
-      ))}
-      <DocYesNo category={f.category} docs={f.kycDocs} docType={docType} setDocType={setDocType} onNo={sayNo} onUndo={undoNo} />
+      <b>🪪 Documents <small className="muted">(Aadhaar / PAN, shop proof తప్పనిసరి · మిగతావి ఉంటే Yes, లేకపోతే No)</small></b>
+      <DocChecklist category={f.category} docs={f.kycDocs} busyType={docBusy} onUpload={addDoc} onNo={sayNo} onUndo={undoNo} onRemove={removeDoc} />
       {needDocs.length > 0 && <small className="muted">Inka: {needDocs.map(docLabel).join(', ')} (ippude leda tarvata shop lo pettochu)</small>}
-      <select value={docType} onChange={(e) => setDocType(e.target.value)} aria-label="Document type">
-        {DOC_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-      </select>
-      <DocSourceButtons busy={docBusy} onPick={addDoc} />
       {err && <small className="error-text">{err}</small>}
       <button className="btn primary block big" disabled={busy || docBusy}>{busy ? '⏳ Creating shop…' : docBusy ? '⏳ Document upload…' : '✅ Create shop & add items'}</button>
     </form>

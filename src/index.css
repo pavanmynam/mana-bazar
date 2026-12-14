@@ -761,3 +761,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .doc-row.ask.on { outline: 2px solid var(--brand); }
 .doc-row.none { opacity: .75; }
 .doc-none { color: #b42318; font-size: 13px; }
+
+/* Document checklist: mandatory + Yes/No */
+.doc-list { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.doc-item { border: 1px solid #e6e3f5; border-radius: 12px; padding: 10px; background: #fff; }
+.doc-item.must { border-color: #f2b8b5; background: #fff8f7; }
+.doc-item.done { border-color: #b7e4c7; background: #f5fcf7; }
+.doc-item.off { opacity: .55; background: #f4f4f5; }
+.doc-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.doc-tag.must { font-size: 11px; color: #b42318; background: #fde8e7; border-radius: 6px; padding: 2px 6px; }
+.doc-file { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
+.doc-item .photo-src { margin-top: 8px; }
