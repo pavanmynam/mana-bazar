@@ -176,6 +176,26 @@ export async function pushTask(task, request) {
       return json({ ok: true, sent })
     }
 
+    if (task === 'push-items') {
+      // At the door the customer paid the items money to the shop's UPI: ask the shop to check (once).
+      const id = String(body.orderId || '')
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'bad order' }, 400)
+      const claimed = await db(`orders?id=eq.${id}&items_pay=eq.upi_claimed&items_push_at=is.null&select=id,code,shop_id,total,delivery_fee,fee_status,customer_id,delivery_partner_id`,
+        { method: 'PATCH', body: { items_push_at: new Date().toISOString() } })
+      const o = claimed?.[0]
+      if (!o) return json({ ok: true, sent: 0 })
+      const [shop] = await db(`shops?id=eq.${o.shop_id}&select=owner_id`)
+      if (![o.customer_id, o.delivery_partner_id, shop?.owner_id].includes(user.id)) return json({ ok: true, sent: 0 })
+      const items = Number(o.total) - (['none', 'to_shop'].includes(o.fee_status) ? 0 : Number(o.delivery_fee || 0))
+      const subs = shop?.owner_id ? await db(`push_subscriptions?user_id=eq.${shop.owner_id}&select=endpoint,p256dh,auth`) : []
+      const sent = await sendAll(subs, {
+        title: `💰 ₹${items} మీ UPI కి వచ్చిందా?`,
+        body: `Order #${o.code} · customer paid by UPI. Tap and press ✅ Received`,
+        url: '/partner', tag: `shop-pay-${o.id}`,
+      })
+      return json({ ok: true, sent })
+    }
+
     if (task === 'push-order') {
       const id = String(body.orderId || '')
       if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'bad order' }, 400)

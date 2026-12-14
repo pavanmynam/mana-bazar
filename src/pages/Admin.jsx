@@ -1,5 +1,5 @@
 import { Fragment, useState, useEffect } from 'react'
-import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, setBdmEdit, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, markFeesReceived, FEE_STATUS_LABEL } from '../store'
+import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, setBdmEdit, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, markFeesReceived, FEE_STATUS_LABEL, riderPayState, adminMarkRiderPaid, upiPayLink } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor, PrivatePhoto, riderMissing } from './ShopProfile'
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -28,6 +28,7 @@ export default function Admin() {
         {tab === 'agent' && <Agent />}
         {tab === 'payouts' && <Payouts db={db} />}
         {tab === 'fees' && <DeliveryFees db={db} />}
+        {tab === 'riderpay' && <RiderPayouts db={db} />}
         {tab === 'business' && <Business db={db} />}
         {tab === 'crm' && <Crm db={db} />}
         {tab === 'partners' && <AdminPartners db={db} />}
@@ -35,7 +36,7 @@ export default function Admin() {
         {tab === 'sales' && <AdminSales db={db} />}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
-        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['crm', '🤝', 'CRM'], ['partners', '🗺️', 'Partners'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['catalog', '📚', 'Catalog'], ['sales', '🧑‍💼', 'BDM team'], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['fees', '🏦', 'Delivery fees'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
+        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['crm', '🤝', 'CRM'], ['partners', '🗺️', 'Partners'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['catalog', '📚', 'Catalog'], ['sales', '🧑‍💼', 'BDM team'], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['fees', '🏦', 'Delivery fees'], ['riderpay', '🛵', 'Rider pay'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
       ]} />
     </>
   )
@@ -339,6 +340,8 @@ function Settings({ db }) {
           <label>Rider base pay ₹ (first km)<input type="number" value={f.riderPayMin} onChange={set('riderPayMin')} /></label>
           <label>Base covers first … km<input type="number" step="0.5" value={f.riderBaseKm} onChange={set('riderBaseKm')} /></label>
           <label>Rider ₹ per extra km<input type="number" value={f.riderPayPerKm} onChange={set('riderPayPerKm')} /></label>
+          <label>Rider pay hold (days)<input type="number" value={f.riderHoldDays} onChange={set('riderHoldDays')} /></label>
+          <label>Max delivery distance km (0 = no limit)<input type="number" value={f.maxDeliveryKm} onChange={set('maxDeliveryKm')} /></label>
         </div>
         <small className="muted">Rider pay = base ₹{f.riderPayMin} for the first {f.riderBaseKm} km + ₹{f.riderPayPerKm} per extra km (shop → customer, straight line). e.g. 1 km → ₹{f.riderPayMin}, 5 km → ₹{Math.round(f.riderPayMin + Math.max(5 - f.riderBaseKm, 0) * f.riderPayPerKm)}. Customers still pay the delivery fee above. New orders use the new rates.</small>
         <label>Mee Bazar UPI ID (delivery fees come here)
@@ -790,6 +793,85 @@ function DeliveryFees({ db }) {
           </div>
         </div>
       ))}
+    </>
+  )
+}
+
+// Rider pay: each delivered order earns riderPay; it is held riderHoldDays, then Mee Bazar
+// sends it to the rider's UPI and marks it Paid. Also: shops that said "UPI money not received".
+function RiderPayouts({ db }) {
+  const [busy, setBusy] = useState(false)
+  const hold = db.settings.riderHoldDays ?? 3
+  const done = db.orders.filter((o) => o.status === 'delivered' && o.partnerId && o.riderPay != null)
+  const byRider = new Map()
+  for (const o of done) {
+    const st = riderPayState(o, hold)
+    const r = byRider.get(o.partnerId) || { ready: [], hold: 0, paid: 0 }
+    if (st === 'ready') r.ready.push(o)
+    else if (st === 'hold') r.hold += o.riderPay
+    else if (st === 'paid') r.paid += o.riderPay
+    byRider.set(o.partnerId, r)
+  }
+  const nameOf = (id) => db.users.find((u) => u.id === id)?.name || 'Rider'
+  const phoneOf = (id) => db.users.find((u) => u.id === id)?.phone || ''
+  const upiOf = (id) => db.partners.find((p) => p.id === id)?.upiId || ''
+  const total = (list) => list.reduce((t, o) => t + o.riderPay, 0)
+  const readyAll = [...byRider.values()].reduce((t, r) => t + total(r.ready), 0)
+  const holdAll = [...byRider.values()].reduce((t, r) => t + r.hold, 0)
+  async function pay(id, r) {
+    const amt = total(r.ready)
+    const ref = prompt(`Sent ${money(amt)} to ${nameOf(id)} (${upiOf(id) || 'no UPI ID'})?\nUPI reference / UTR (optional):`, '')
+    if (ref === null) return
+    setBusy(true)
+    const res = await adminMarkRiderPaid(r.ready.map((o) => o.id), ref)
+    setBusy(false)
+    if (res.error) alert(res.error)
+  }
+  const disputes = db.orders.filter((o) => o.itemsPay === 'not_received')
+  return (
+    <>
+      <h2 className="page-title">Rider pay</h2>
+      <div className="stats">
+        <Stat icon="✅" label="Ready to pay now" value={money(readyAll)} tone="green" />
+        <Stat icon="🔒" label={`On hold (${hold} days)`} value={money(holdAll)} />
+      </div>
+      <small className="muted">Rider pay = ₹{db.settings.riderPayMin} for the first {db.settings.riderBaseKm} km + ₹{db.settings.riderPayPerKm}/km after, per delivered order. It becomes ready {hold} days after delivery. Send it to the rider's UPI, then tap Paid.</small>
+      {byRider.size === 0 && <div className="empty">No rider earnings yet</div>}
+      {[...byRider.entries()].sort((a, b) => total(b[1].ready) - total(a[1].ready)).map(([id, r]) => {
+        const amt = total(r.ready)
+        const upi = upiOf(id)
+        const link = amt > 0 && upi ? upiPayLink({ upiId: upi, payeeName: nameOf(id), amount: amt, orderId: 'rider pay' }) : null
+        return (
+          <div key={id} className="card">
+            <div className="row"><b>🛵 {nameOf(id)}</b><small>{phoneOf(id)}</small></div>
+            <small className="muted">UPI: {upi || '— not added yet (ask the rider to add it in Profile)'}</small>
+            <div className="row">
+              <span>✅ Ready <b>{money(amt)}</b> ({r.ready.length} orders) · 🔒 Hold {money(r.hold)} · 💸 Paid {money(r.paid)}</span>
+            </div>
+            {amt > 0 && (
+              <div className="actions">
+                {link && <a className="btn ghost" href={link}>📲 Pay {money(amt)} by UPI</a>}
+                <button className="btn primary" disabled={busy} onClick={() => pay(id, r)}>✅ Mark {money(amt)} paid</button>
+              </div>
+            )}
+          </div>
+        )
+      })}
+      {disputes.length > 0 && (
+        <>
+          <h3 className="section-title">⚠️ Shops say UPI money not received ({disputes.length})</h3>
+          {disputes.map((o) => {
+            const shop = db.shops.find((x) => x.id === o.shopId)
+            const cust = db.users.find((u) => u.id === o.customerId)
+            return (
+              <div key={o.id} className="card">
+                <div className="row"><b>#{o.code} · {shop?.name}</b><small>{timeAgo(o.createdAt)}</small></div>
+                <small className="muted">Customer {cust?.name} · <a href={`tel:${cust?.phone}`}>📞 {cust?.phone}</a> · Shop <a href={`tel:${shop?.phone}`}>📞 {shop?.phone}</a>{o.partnerId ? ` · Rider ${nameOf(o.partnerId)}` : ''}</small>
+              </div>
+            )
+          })}
+        </>
+      )}
     </>
   )
 }

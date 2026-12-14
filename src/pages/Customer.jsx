@@ -6,7 +6,7 @@ import {
   money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
   fetchRiderPosition, fetchDeliveryPin, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
   uploadPrescription,
-} from '../store'
+customerPaidItems, customerPaidFee } from '../store'
 import { sellable, OTC_ONLY } from '../platform'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
@@ -870,6 +870,7 @@ function TrackOrder({ db, id, back }) {
             {riding && <small>{rider ? `📍 Live location on map${toShop ? ' · going to the shop' : ''}` : 'Live location will appear shortly'}</small>}
           </div>
         )}
+        <PayPending o={o} shop={shop} companyUpi={db.settings.companyUpiId} />
         <OrderTimer o={o} shop={shop} />
         <Tracker o={o} />
         <small className="muted">Live updates: when the shop owner changes status, it shows here.</small>
@@ -902,6 +903,49 @@ function TrackOrder({ db, id, back }) {
 }
 
 const STARS = [1, 2, 3, 4, 5]
+// Pay on delivery: once the order is on the way (or delivered and still unpaid), the customer
+// sees 2 payments — items to the shop, delivery to Mee Bazar — with UPI buttons.
+function PayPending({ o, shop, companyUpi }) {
+  const [busy, setBusy] = useState('')
+  if (o.payment !== 'COD' || !['picked_up', 'out_for_delivery', 'delivered'].includes(o.status)) return null
+  const feeOpen = o.deliveryFee > 0 && o.feeStatus === 'due' && !!companyUpi
+  const itemsAmount = o.deliveryFee > 0 && !['none', 'to_shop'].includes(o.feeStatus) ? o.total - o.deliveryFee : o.total
+  const itemsOpen = !o.itemsPay && !!shop?.upiId
+  if (!itemsOpen && !feeOpen) return null
+  const shopLink = itemsOpen ? upiPayLink({ upiId: shop.upiId, payeeName: shop.name, amount: itemsAmount, orderId: o.code }) : null
+  const feeLink = feeOpen ? upiPayLink({ upiId: companyUpi, payeeName: 'Mee Bazar', amount: o.deliveryFee, orderId: o.code }) : null
+  async function paid(kind) {
+    setBusy(kind)
+    const r = kind === 'items' ? await customerPaidItems(o.id) : await customerPaidFee(o.id)
+    setBusy('')
+    if (r.error) alert(r.error)
+  }
+  return (
+    <div className="pay-pending">
+      <b>💳 {o.status === 'delivered' ? 'Payment pending' : 'Pay now by UPI (or at the door)'}</b>
+      {itemsOpen && (
+        <div className="pay-row">
+          <span>1️⃣ {shop.name}<b>{money(itemsAmount)}</b></span>
+          <span className="pay-btns">
+            <a className="btn primary sm" href={shopLink}>Pay</a>
+            <button className="btn ghost sm" disabled={busy === 'items'} onClick={() => paid('items')}>✅ Paid</button>
+          </span>
+        </div>
+      )}
+      {feeOpen && (
+        <div className="pay-row">
+          <span>2️⃣ Mee Bazar delivery<b>{money(o.deliveryFee)}</b></span>
+          <span className="pay-btns">
+            <a className="btn primary sm" href={feeLink}>Pay</a>
+            <button className="btn ghost sm" disabled={busy === 'fee'} onClick={() => paid('fee')}>✅ Paid</button>
+          </span>
+        </div>
+      )}
+      <small className="muted">"Pay" opens GPay / PhonePe / Paytm. After paying, tap ✅ Paid.</small>
+    </div>
+  )
+}
+
 function Stars({ value, onPick, size = 26 }) {
   return (
     <span className="stars" style={{ fontSize: size }}>

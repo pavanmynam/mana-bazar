@@ -69,6 +69,9 @@ function mapOrder(r) {
     address: r.address, note: r.note, status: r.status, createdAt: Date.parse(r.created_at), lat: r.lat, lng: r.lng,
     deliveredAt: r.delivered_at ? Date.parse(r.delivered_at) : null, selfDelivery: !!r.self_delivery,
     riderPay: r.rider_pay == null ? null : num(r.rider_pay), riderKm: r.rider_km == null ? null : num(r.rider_km), // rider earns ₹/km (shop -> customer)
+    // Pay on delivery: items money to the shop's UPI ('upi_claimed' -> shop taps Received = 'confirmed') or 'cash'.
+    itemsPay: r.items_pay || null, itemsPayAt: r.items_pay_at ? Date.parse(r.items_pay_at) : null,
+    riderPaidAt: r.rider_paid_at ? Date.parse(r.rider_paid_at) : null, riderPayoutRef: r.rider_payout_ref || '',
     history: (r.history || []).map((h) => ({ status: h.status, at: Date.parse(h.at) })),
   }
 }
@@ -77,7 +80,7 @@ function mapPartner(r) {
     id: r.id, vehicleType: r.vehicle_type, vehicleNumber: r.vehicle_number || '', license: r.driving_license || '',
     approved: !!r.approved, online: !!r.is_online, lat: r.current_lat, lng: r.current_lng,
     lastSeen: r.last_seen ? Date.parse(r.last_seen) : null, createdAt: Date.parse(r.created_at),
-    selfie: r.selfie_path || null, kycDocs: Array.isArray(r.kyc_docs) ? r.kyc_docs : [],
+    selfie: r.selfie_path || null, kycDocs: Array.isArray(r.kyc_docs) ? r.kyc_docs : [], upiId: r.upi_id || '',
   }
 }
 
@@ -413,7 +416,9 @@ export async function refresh() {
             // Rider pay: ₹ per km (shop -> customer), with a minimum per order.
             riderPayPerKm: cfg.data.rider_pay_per_km == null ? 8 : num(cfg.data.rider_pay_per_km),
             riderPayMin: cfg.data.rider_pay_min == null ? 25 : num(cfg.data.rider_pay_min),
-            riderBaseKm: cfg.data.rider_base_km == null ? 2 : num(cfg.data.rider_base_km) }
+            riderBaseKm: cfg.data.rider_base_km == null ? 2 : num(cfg.data.rider_base_km),
+            maxDeliveryKm: cfg.data.max_delivery_km == null ? 8 : num(cfg.data.max_delivery_km),
+            riderHoldDays: cfg.data.rider_hold_days == null ? 3 : num(cfg.data.rider_hold_days) }
         : emptyDb.settings,
     }
     if (!adm.error) adminExists = !!adm.data
@@ -1208,7 +1213,7 @@ export async function updateSettings(patch) {
   report(error)
   // Saved on its own so the other settings still save on an older database.
   if (patch.riderPayPerKm !== undefined || patch.riderPayMin !== undefined) {
-    const r = await supabase.from('settings').update({ rider_pay_per_km: patch.riderPayPerKm, rider_pay_min: patch.riderPayMin, rider_base_km: patch.riderBaseKm }).eq('id', 1)
+    const r = await supabase.from('settings').update({ rider_pay_per_km: patch.riderPayPerKm, rider_pay_min: patch.riderPayMin, rider_base_km: patch.riderBaseKm, max_delivery_km: patch.maxDeliveryKm, rider_hold_days: patch.riderHoldDays }).eq('id', 1)
     report(r.error)
   }
   if (patch.companyUpiId !== undefined) {
@@ -1435,6 +1440,53 @@ export async function placeOrder({ address, payment, note, promoCode, lat, lng, 
   await refresh()
   return { id: data.id, code: data.code }
 }
+// ---------- pay on delivery: 2 payments (items -> shop UPI, delivery fee -> Mee Bazar UPI) ----------
+// Rider / shop (self-delivery) at the door: how the items money was paid. 'upi_claimed' alerts the shop.
+export async function setItemsPayment(orderId, via) {
+  const { error } = await supabase.rpc('set_items_payment', { p_order: orderId, p_via: via })
+  if (error) return { error: fail(error) }
+  if (via === 'upi_claimed') pushApi('push-items', { orderId }).catch(() => {})
+  await refresh()
+  return { ok: true }
+}
+// Shop owner: one click — the items money reached my UPI (or it did not).
+export async function shopConfirmItems(orderId, ok) {
+  const { error } = await supabase.rpc('shop_confirm_items', { p_order: orderId, p_ok: ok })
+  if (error) return { error: fail(error) }
+  await refresh()
+  return { ok: true }
+}
+// Customer: "I paid" buttons on the payment pending card.
+export async function customerPaidItems(orderId) { return setItemsPayment(orderId, 'upi_claimed') }
+export async function customerPaidFee(orderId) {
+  const { error } = await supabase.rpc('customer_paid_fee', { p_order: orderId })
+  if (error) return { error: fail(error) }
+  await refresh()
+  return { ok: true }
+}
+// Rider pay is held for riderHoldDays after delivery, then Mee Bazar pays it.
+export function riderPayState(o, holdDays = 3) {
+  if (o.status !== 'delivered' || !o.partnerId || o.riderPay == null) return null
+  if (o.riderPaidAt) return 'paid'
+  const readyAt = (o.deliveredAt || o.createdAt) + holdDays * 86400000
+  return Date.now() >= readyAt ? 'ready' : 'hold'
+}
+export const riderReadyAt = (o, holdDays = 3) => (o.deliveredAt || o.createdAt) + holdDays * 86400000
+export async function adminMarkRiderPaid(orderIds, ref) {
+  const { data, error } = await supabase.rpc('admin_mark_rider_paid', { p_orders: orderIds, p_ref: ref || null })
+  if (error) return { error: fail(error) }
+  await refresh()
+  return { ok: true, count: data }
+}
+export async function saveRiderUpi(upi) {
+  const v = String(upi || '').trim()
+  if (v && !/^[\w.-]{2,}@[a-zA-Z]{2,}$/.test(v)) return { error: 'UPI ID looks like name@bank' }
+  const { error } = await supabase.from('delivery_partners').update({ upi_id: v || null }).eq('id', session.userId)
+  if (error) return { error: fail(error) }
+  await refresh()
+  return { ok: true }
+}
+
 // ---------- direct UPI (shop gets items money, Mee Bazar gets delivery fee) ----------
 // How a UPI order was paid: shopAmount went to the shop's UPI, feeAmount to
 // Mee Bazar's UPI (fee_status 'to_shop' / 'none' = everything went to the shop).

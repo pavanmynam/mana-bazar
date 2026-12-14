@@ -6,6 +6,7 @@ import {
   learnMaster, rejectOrder, prescriptionUrl, lookupMasterBarcode, offerMasterPhoto,
   setSelfDelivery, setShopSelfDeliveryToday, deliverWithPin, cancelOrderByShop,
   logoutOtherPhones, otherPhonesCount, OWNER_MAX_PHONES,
+  shopConfirmItems,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -148,6 +149,8 @@ function Orders({ db, orders, shop }) {
         const awaitingPay = (o.payment === 'RAZORPAY' && o.paymentStatus !== 'paid') || upiCheck
         // Direct UPI: the shop receives the items amount; the delivery fee went to Mee Bazar.
         const shopAmount = o.payment === 'UPI' ? upiSplit(o).shopAmount : o.total
+        // Pay on delivery: the shop gets the items money; the delivery fee goes to Mee Bazar.
+        const codItems = o.deliveryFee > 0 && !['none', 'to_shop'].includes(o.feeStatus) ? o.total - o.deliveryFee : o.total
         const rider = o.partnerId ? db.users.find((u) => u.id === o.partnerId) : null
         // Once a Mee Bazar rider takes the order, the rider app moves it on.
         const next = awaitingPay || i < 0 || (rider && i >= ORDER_STEPS.indexOf('packed')) ? null : ORDER_STEPS[i + 1]
@@ -181,6 +184,9 @@ function Orders({ db, orders, shop }) {
               <button className="btn block" onClick={() => confirm('Ee order meere deliver chestara? Riders ki vellaledu.') && setSelfDelivery(o.id, true)}>🛵 Nene deliver chestanu (rider vaddu)</button>
             )}
             {o.note && <small className="note">📝 {o.note}</small>}
+            {o.payment === 'COD' && ['upi_claimed', 'not_received'].includes(o.itemsPay) && <ShopPayCheck o={o} amount={codItems} cust={cust} />}
+            {o.payment === 'COD' && o.itemsPay === 'confirmed' && <small className="muted">✅ {money(codItems)} received in your UPI</small>}
+            {o.payment === 'COD' && o.itemsPay === 'cash' && o.status === 'delivered' && <small className="muted">💵 Customer paid cash {money(codItems)}{o.partnerId ? ' to the rider — collect it from the rider' : ''}</small>}
             {upiCheck && (
               <div className="warn" style={{ marginTop: 8 }}>
                 📱 Open your UPI app (GPay / PhonePe / bank SMS) and check: did <b>{money(shopAmount)}</b> come from {cust?.name || 'the customer'}?
@@ -224,6 +230,28 @@ function LoginPhones() {
       <small className="muted">వర్కర్ మానేస్తే: ఇక్కడ logout చేసి, పైన పాస్‌వర్డ్ మార్చండి.</small>
       {n > 0 && <button className="btn ghost block" onClick={out}>🚪 మిగతా ఫోన్లన్నీ logout చేయి</button>}
       {msg && <small className={msg.startsWith('✓') ? 'muted' : 'error-text'}>{msg}</small>}
+    </div>
+  )
+}
+
+// Pay on delivery: the customer paid the items money to the shop's UPI. One click to confirm.
+function ShopPayCheck({ o, amount, cust }) {
+  const [busy, setBusy] = useState(false)
+  async function answer(ok) {
+    if (!ok && !confirm(`${money(amount)} రాలేదా? Mee Bazar కి తెలియజేస్తాం.`)) return
+    setBusy(true)
+    const r = await shopConfirmItems(o.id, ok)
+    setBusy(false)
+    if (r.error) alert(r.error)
+  }
+  if (o.itemsPay === 'not_received') return <div className="warn">⚠️ {money(amount)} రాలేదని చెప్పారు — Mee Bazar చెక్ చేస్తుంది. <button className="btn sm primary" disabled={busy} onClick={() => answer(true)}>ఇప్పుడు వచ్చింది ✅</button></div>
+  return (
+    <div className="warn pay-check">
+      💰 Customer {cust?.name || ''} UPI లో <b>{money(amount)}</b> కట్టారు. మీ UPI app (GPay / PhonePe / bank SMS) లో చూసి నొక్కండి:
+      <div className="actions">
+        <button className="btn ghost" disabled={busy} onClick={() => answer(false)}>❌ రాలేదు</button>
+        <button className="btn primary" disabled={busy} onClick={() => answer(true)}>✅ Received {money(amount)}</button>
+      </div>
     </div>
   )
 }

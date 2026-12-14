@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import {
   useStore, reloadData, setRiderOnline, sendRiderLocation, acceptDelivery, setOrderStatus, deliverWithPin, riderDropOrder,
   money, timeAgo, distanceKm, STATUS_LABEL, upiPayLink, upiQrImage, enableRiderPush, riderPushState,
+  setItemsPayment, riderPayState, riderReadyAt, saveRiderUpi,
 } from '../store'
 import { BottomNav, StatusBadge, Stat } from './ui'
 import { PushAsk, SoundAsk } from './alerts'
@@ -215,6 +216,9 @@ export default function Delivery({ user }) {
     // COD cash in hand today. If the customer paid the fee by UPI to Mee Bazar, the rider only took the items money.
     const cash = todays.filter((o) => o.payment === 'COD').reduce((t, o) => t + o.total - (o.feeStatus === 'upi_claimed' ? o.deliveryFee : 0), 0)
     const feeCash = done.filter((o) => o.feeStatus === 'cash_with_rider').reduce((t, o) => t + o.deliveryFee, 0)
+    // Rider pay: held for a few days after delivery, then Mee Bazar pays it to the rider's UPI.
+    const hold = db.settings.riderHoldDays ?? 3
+    const sumBy = (st) => done.filter((o) => riderPayState(o, hold) === st).reduce((t, o) => t + (o.riderPay || 0), 0)
     body = (
       <>
         <h2 className="page-title">My deliveries</h2>
@@ -222,9 +226,13 @@ export default function Delivery({ user }) {
           <Stat icon="📦" label="Delivered today" value={todays.length} />
           <Stat icon="💰" label="My earnings today" value={money(todays.reduce((t, o) => t + (o.riderPay || 0), 0))} tone="green" />
           <Stat icon="📅" label="Earnings this month" value={money(done.filter((o) => { const d = new Date(o.deliveredAt || o.createdAt), n = new Date(); return d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear() }).reduce((t, o) => t + (o.riderPay || 0), 0))} />
+          <Stat icon="🔒" label={`On hold (${hold} days)`} value={money(sumBy('hold'))} />
+          <Stat icon="✅" label="Ready — Mee Bazar will pay" value={money(sumBy('ready'))} tone="green" />
+          <Stat icon="💸" label="Paid to you" value={money(sumBy('paid'))} />
           <Stat icon="💵" label="Cash collected today" value={money(cash)} />
           <Stat icon="🏆" label="All-time deliveries" value={done.length} />
         </div>
+        {!me?.upiId && done.length > 0 && <div className="warn">💸 Add your UPI ID in Profile so Mee Bazar can pay your earnings.</div>}
         {cash > 0 && <div className="warn">💵 {money(cash)} cash collected today — give each shop its items money.</div>}
         {feeCash > 0 && <div className="warn">🏦 You are holding {money(feeCash)} delivery fees in cash — pay this to Mee Bazar (UPI {db.settings.companyUpiId || 'as told by Mee Bazar'}).</div>}
         {mine.length === 0 && <div className="empty">No deliveries yet</div>}
@@ -234,7 +242,10 @@ export default function Delivery({ user }) {
             <div key={o.id} className="card">
               <div className="row"><b>#{o.code} · {s?.name}</b><StatusBadge s={o.status} /></div>
               <small className="muted">{timeAgo(o.createdAt)} · {o.payment} · {money(o.total)}</small>
-              {o.riderPay != null && o.status === 'delivered' && <small className="rider-earn">💰 Earned {money(o.riderPay)}{o.riderKm ? ` · ${km(o.riderKm)}` : ''}</small>}
+              {o.riderPay != null && o.status === 'delivered' && (() => {
+                const st = riderPayState(o, hold)
+                return <small className="rider-earn">💰 {money(o.riderPay)}{o.riderKm ? ` · ${km(o.riderKm)}` : ''} · {st === 'paid' ? '💸 Paid' : st === 'ready' ? '✅ Ready to pay' : `🔒 on hold till ${new Date(riderReadyAt(o, hold)).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`}</small>
+              })()}
             </div>
           )
         })}
@@ -248,6 +259,7 @@ export default function Delivery({ user }) {
           <p><b>{user.name}</b> · {user.phone}</p>
           <p className="muted">Vehicle: {me.vehicleType} · {me.vehicleNumber}{me.license ? ` · DL ${me.license}` : ''}</p>
         </div>
+        <RiderUpi me={me} />
         <RiderKyc me={me} />
         <FxSettings />
         <ChangePassword />
@@ -363,7 +375,7 @@ function ActiveDelivery({ o, db, pos }) {
       {atShop && o.status === 'accepted' && <small className="muted">Shop is packing. You can pick up once it's ready.</small>}
       {atShop && <button className="btn primary block" onClick={() => step('picked_up', o.status !== 'packed' ? 'Shop has not marked this packed yet. Picked up anyway?' : null)}>✅ Picked up from shop</button>}
       {o.status === 'picked_up' && <button className="btn primary block" onClick={() => step('out_for_delivery')}>🛵 Start delivery</button>}
-      {o.status === 'out_for_delivery' && <FinishDelivery o={o} companyUpi={db.settings.companyUpiId} />}
+      {o.status === 'out_for_delivery' && <FinishDelivery o={o} companyUpi={db.settings.companyUpiId} shop={db.shops.find((x) => x.id === o.shopId)} />}
       <RiderCancel o={o} atShop={atShop} />
       <small className="muted">{STATUS_LABEL[o.status]} · Problem? <a onClick={() => setHelp(true)}>💬 Message Mee Bazar</a></small>
       {help && <HelpChat order={o} shop={s} onClose={() => setHelp(false)} />}
@@ -371,27 +383,39 @@ function ActiveDelivery({ o, db, pos }) {
   )
 }
 
-// Finish the order at the customer's door: the customer tells the rider the
-// 4-digit PIN from their Mee Bazar order screen. For COD, the delivery fee is
-// paid to Mee Bazar — by scanning Mee Bazar's UPI QR on this phone, or in cash
-// (the rider then pays it to Mee Bazar).
-function FinishDelivery({ o, companyUpi }) {
+// Finish the order at the customer's door. Cash-on-delivery orders are paid in
+// 2 parts, never through the rider's pocket if possible:
+//   1. items money -> the shop's own UPI (shop QR on this phone; the shop taps "Received")
+//   2. delivery fee -> Mee Bazar's UPI (Mee Bazar QR on this phone)
+// Cash only when the customer can't pay by UPI. Then the customer tells the 4-digit PIN.
+function FinishDelivery({ o, companyUpi, shop }) {
   const [open, setOpen] = useState(false)
   const [pin, setPin] = useState('')
-  const [fee, setFee] = useState(null) // 'upi' | 'cash'
+  const [fee, setFee] = useState(o.feeStatus === 'upi_claimed' ? 'upi' : null) // 'upi' | 'cash'
+  const [items, setItems] = useState(o.itemsPay === 'upi_claimed' || o.itemsPay === 'confirmed' ? 'upi' : o.itemsPay === 'cash' ? 'cash' : null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
-  const feeDue = o.payment === 'COD' && o.feeStatus === 'due' && o.deliveryFee > 0
+  const cod = o.payment === 'COD'
+  const feeDue = cod && ['due', 'upi_claimed'].includes(o.feeStatus) && o.deliveryFee > 0
+  const itemsAmount = feeDue ? o.total - o.deliveryFee : o.total
+  const shopUpi = cod ? shop?.upiId : null
+  const itemsChoice = cod ? (shopUpi ? items : 'cash') : null
   const feeChoice = feeDue ? (companyUpi ? fee : 'cash') : null
-  const cash = o.payment !== 'COD' ? 0 : feeChoice === 'upi' ? o.total - o.deliveryFee : o.total
-  const link = feeDue && companyUpi ? upiPayLink({ upiId: companyUpi, payeeName: 'Mee Bazar', amount: o.deliveryFee, orderId: o.code }) : null
+  const cash = (itemsChoice === 'cash' ? itemsAmount : 0) + (feeChoice === 'cash' ? o.deliveryFee : 0)
+  const shopLink = shopUpi ? upiPayLink({ upiId: shopUpi, payeeName: shop?.name || 'Shop', amount: itemsAmount, orderId: o.code }) : null
+  const feeLink = feeDue && companyUpi ? upiPayLink({ upiId: companyUpi, payeeName: 'Mee Bazar', amount: o.deliveryFee, orderId: o.code }) : null
 
-  if (!open) return <button className="btn primary block" onClick={() => setOpen(true)}>🎉 Deliver — enter customer PIN</button>
+  if (!open) return <button className="btn primary block" onClick={() => setOpen(true)}>🎉 Deliver — {cod ? 'collect payment & ' : ''}enter customer PIN</button>
 
   async function finish() {
     if (!/^\d{4}$/.test(pin)) return setErr('Enter the 4-digit PIN the customer tells you')
-    if (feeDue && !feeChoice) return setErr('Choose how the customer paid the delivery fee')
+    if (cod && !itemsChoice) return setErr('Payment 1: did the customer pay the shop by UPI or cash?')
+    if (feeDue && !feeChoice) return setErr('Payment 2: did the customer pay Mee Bazar by UPI or cash?')
     setBusy(true); setErr('')
+    if (cod && itemsChoice && o.itemsPay !== 'confirmed') {
+      const p = await setItemsPayment(o.id, itemsChoice === 'upi' ? 'upi_claimed' : 'cash')
+      if (p.error) { setBusy(false); return setErr(p.error) }
+    }
     const r = await deliverWithPin(o.id, pin, feeChoice)
     setBusy(false)
     if (r.error) { setErr(r.error); setPin(''); return }
@@ -400,13 +424,29 @@ function FinishDelivery({ o, companyUpi }) {
 
   return (
     <div className="finish-delivery">
+      {cod && (
+        <div className="fee-collect">
+          <b>Payment 1 · {money(itemsAmount)} → {shop?.name || 'Shop'}</b>
+          {shopLink ? (
+            <>
+              <small className="muted">Customer scans the shop's QR in any UPI app. Money goes straight to the shop.</small>
+              <img src={upiQrImage(shopLink)} alt="Shop UPI QR" width={150} height={150} />
+              <div className="chips">
+                <button type="button" className={items === 'upi' ? 'active' : ''} onClick={() => setItems('upi')}>✅ Paid to shop by UPI</button>
+                <button type="button" className={items === 'cash' ? 'active' : ''} onClick={() => setItems('cash')}>💵 Took cash</button>
+              </div>
+            </>
+          ) : <small className="muted">This shop has no UPI yet: take cash and give it to the shop.</small>}
+        </div>
+      )}
       {feeDue && (
         <div className="fee-collect">
-          <b>Delivery fee {money(o.deliveryFee)} → Mee Bazar</b>
-          {link ? (
+          <b>Payment 2 · {money(o.deliveryFee)} → Mee Bazar</b>
+          {o.feeStatus === 'upi_claimed' && <small className="muted">✅ Customer says they already paid this in the app.</small>}
+          {feeLink ? (
             <>
-              <small className="muted">Ask the customer to scan this QR in any UPI app. If they want to pay cash, take it and pay Mee Bazar later.</small>
-              <img src={upiQrImage(link)} alt="Mee Bazar UPI QR" width={150} height={150} />
+              <small className="muted">Customer scans Mee Bazar's QR. If they want to pay cash, take it and pay Mee Bazar later.</small>
+              <img src={upiQrImage(feeLink)} alt="Mee Bazar UPI QR" width={150} height={150} />
               <div className="chips">
                 <button type="button" className={fee === 'upi' ? 'active' : ''} onClick={() => setFee('upi')}>✅ Paid by UPI</button>
                 <button type="button" className={fee === 'cash' ? 'active' : ''} onClick={() => setFee('cash')}>💵 Took cash</button>
@@ -415,7 +455,7 @@ function FinishDelivery({ o, companyUpi }) {
           ) : <small className="muted">Take it in cash and pay it to Mee Bazar.</small>}
         </div>
       )}
-      {o.payment === 'COD' && (!feeDue || feeChoice) && <div className="warn">💵 Cash to collect now: <b>{money(cash)}</b></div>}
+      {cod && cash > 0 && <div className="warn">💵 Cash to collect now: <b>{money(cash)}</b>{itemsChoice === 'cash' ? ` (give ${money(itemsAmount)} to the shop)` : ''}</div>}
       <label>Customer's delivery PIN
         <input className="pin-input" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
           inputMode="numeric" autoComplete="one-time-code" maxLength={4} placeholder="• • • •" />
@@ -430,6 +470,25 @@ function FinishDelivery({ o, companyUpi }) {
   )
 }
 
+
+// Rider's UPI ID: Mee Bazar sends the earnings here after the hold days.
+function RiderUpi({ me }) {
+  const [upi, setUpi] = useState(me?.upiId || '')
+  const [msg, setMsg] = useState('')
+  async function save() {
+    const r = await saveRiderUpi(upi)
+    setMsg(r.error || 'Saved ✓')
+  }
+  return (
+    <div className="card form">
+      <b>💸 My UPI ID (for my earnings)</b>
+      <small className="muted">Mee Bazar pays your delivery earnings to this UPI ID, a few days after each delivery.</small>
+      <input value={upi} onChange={(e) => setUpi(e.target.value)} placeholder="e.g. 9876543210@ybl" autoCapitalize="none" />
+      {msg && <small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small>}
+      <button className="btn primary" onClick={save} disabled={upi.trim() === (me?.upiId || '')}>Save</button>
+    </div>
+  )
+}
 
 const CANCEL_REASONS = ['Bike / vehicle problem', 'Phone / app problem', 'Shop closed or items not ready', 'Customer not reachable', 'Wrong address', 'Other']
 // Technical problem: drop the order. Before pickup another rider gets it; after pickup it is cancelled.

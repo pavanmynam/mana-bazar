@@ -3076,3 +3076,108 @@ begin
   pay := round(coalesce(cfg.rider_pay_min, 25)
                + greatest(coalesce(km, 0) - coalesce(cfg.rider_base_km, 2), 0) * coalesce(cfg.rider_pay_per_km, 8));
 end $$;
+
+-- ---------------------------------------------------------------------
+-- PAY ON DELIVERY, 2 PAYMENTS + RIDER PAY HOLD + MAX DISTANCE (Dec 2026)
+-- items -> shop's UPI (shop taps Received), delivery fee -> Mee Bazar UPI.
+-- Rider pay held rider_hold_days, then admin pays and marks it.
+-- ---------------------------------------------------------------------
+alter table public.orders add column if not exists items_pay text
+  check (items_pay is null or items_pay in ('upi_claimed','cash','confirmed','not_received'));
+alter table public.orders add column if not exists items_pay_at timestamptz;
+alter table public.orders add column if not exists items_push_at timestamptz;
+alter table public.orders add column if not exists rider_paid_at timestamptz;
+alter table public.orders add column if not exists rider_payout_ref text;
+alter table public.delivery_partners add column if not exists upi_id text;
+alter table public.settings add column if not exists max_delivery_km numeric(6,2) not null default 8;
+alter table public.settings add column if not exists rider_hold_days int not null default 3;
+
+create or replace function public.guard_payment_fields() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_trusted() then
+    new.items_pay := old.items_pay; new.items_pay_at := old.items_pay_at; new.items_push_at := old.items_push_at;
+    new.rider_paid_at := old.rider_paid_at; new.rider_payout_ref := old.rider_payout_ref;
+  end if;
+  return new;
+end $$;
+drop trigger if exists guard_payment_fields on public.orders;
+create trigger guard_payment_fields before update on public.orders for each row execute function public.guard_payment_fields();
+
+create or replace function public.check_delivery_distance() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare lim numeric;
+begin
+  select max_delivery_km into lim from public.settings where id = 1;
+  if coalesce(lim, 0) > 0 and new.rider_km is not null and new.rider_km > lim then
+    raise exception 'ఈ షాప్ మీ అడ్రస్ నుండి % km దూరం. % km లోపు షాప్‌ల నుండి మాత్రమే ఆర్డర్ చేయొచ్చు.', round(new.rider_km, 1), trim_scale(lim);
+  end if;
+  return new;
+end $$;
+drop trigger if exists t_check_delivery_distance on public.orders;
+create trigger t_check_delivery_distance before insert on public.orders for each row execute function public.check_delivery_distance();
+
+create or replace function public.set_items_payment(p_order uuid, p_via text) returns text
+language plpgsql security definer set search_path = public as $$
+declare o public.orders; is_shop boolean;
+begin
+  if p_via not in ('upi_claimed','cash') then raise exception 'bad value'; end if;
+  select * into o from public.orders where id = p_order for update;
+  if o.id is null then raise exception 'Order not found'; end if;
+  is_shop := exists (select 1 from public.shops s where s.id = o.shop_id and s.owner_id = auth.uid());
+  if not (o.delivery_partner_id = auth.uid() or is_shop or public.is_admin() or (o.customer_id = auth.uid() and p_via = 'upi_claimed')) then
+    raise exception 'Not your order';
+  end if;
+  if o.payment_method <> 'cod' then return 'not_cod'; end if;
+  if o.items_pay = 'confirmed' then return 'already'; end if;
+  perform set_config('mana.internal', 'on', true);
+  update public.orders set items_pay = p_via, items_pay_at = now(),
+    payment_status = case when p_via = 'cash' and o.status = 'delivered' then 'paid' else payment_status end
+  where id = p_order;
+  perform set_config('mana.internal', '', true);
+  return 'ok';
+end $$;
+create or replace function public.shop_confirm_items(p_order uuid, p_ok boolean) returns text
+language plpgsql security definer set search_path = public as $$
+declare o public.orders;
+begin
+  select * into o from public.orders where id = p_order for update;
+  if o.id is null then raise exception 'Order not found'; end if;
+  if not exists (select 1 from public.shops s where s.id = o.shop_id and s.owner_id = auth.uid()) and not public.is_admin() then
+    raise exception 'Not your order';
+  end if;
+  perform set_config('mana.internal', 'on', true);
+  update public.orders set items_pay = case when p_ok then 'confirmed' else 'not_received' end, items_pay_at = now(),
+    payment_status = case when p_ok then 'paid' else payment_status end
+  where id = p_order;
+  perform set_config('mana.internal', '', true);
+  return 'ok';
+end $$;
+create or replace function public.customer_paid_fee(p_order uuid) returns text
+language plpgsql security definer set search_path = public as $$
+declare o public.orders;
+begin
+  select * into o from public.orders where id = p_order for update;
+  if o.id is null or o.customer_id is distinct from auth.uid() then raise exception 'Not your order'; end if;
+  if o.fee_status <> 'due' then return 'already'; end if;
+  perform set_config('mana.internal', 'on', true);
+  update public.orders set fee_status = 'upi_claimed' where id = p_order;
+  perform set_config('mana.internal', '', true);
+  return 'ok';
+end $$;
+create or replace function public.admin_mark_rider_paid(p_orders uuid[], p_ref text default null) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public.is_admin() then raise exception 'Admin only'; end if;
+  perform set_config('mana.internal', 'on', true);
+  update public.orders set rider_paid_at = now(), rider_payout_ref = nullif(trim(p_ref), '')
+   where id = any(p_orders) and status = 'delivered' and delivery_partner_id is not null and rider_paid_at is null;
+  get diagnostics n = row_count;
+  perform set_config('mana.internal', '', true);
+  return n;
+end $$;
+revoke execute on function public.set_items_payment(uuid,text), public.shop_confirm_items(uuid,boolean),
+  public.customer_paid_fee(uuid), public.admin_mark_rider_paid(uuid[],text) from public, anon;
+grant execute on function public.set_items_payment(uuid,text), public.shop_confirm_items(uuid,boolean),
+  public.customer_paid_fee(uuid), public.admin_mark_rider_paid(uuid[],text) to authenticated;
