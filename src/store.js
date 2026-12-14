@@ -89,7 +89,7 @@ function mapProfile(r, shops) { // shops: Map ownerId -> shop id
 }
 
 // ---------- cached snapshot ----------
-const emptyDb = { users: [], partners: [], shops: [], products: [], orders: [], settings: { deliveryFee: 20, freeDeliveryAbove: 499, commission: 5, riderPayPerKm: 20, riderPayMin: 10 } }
+const emptyDb = { users: [], partners: [], shops: [], products: [], orders: [], settings: { deliveryFee: 20, freeDeliveryAbove: 499, commission: 5, riderPayPerKm: 10, riderPayMin: 10 } }
 let db = emptyDb
 let session = { userId: null, cart: loadCart() }
 let ready = false
@@ -411,7 +411,7 @@ export async function refresh() {
             // Mee Bazar's own UPI ID: customers pay the delivery fee here.
             companyUpiId: cfg.data.company_upi_id || '',
             // Rider pay: ₹ per km (shop -> customer), with a minimum per order.
-            riderPayPerKm: cfg.data.rider_pay_per_km == null ? 20 : num(cfg.data.rider_pay_per_km),
+            riderPayPerKm: cfg.data.rider_pay_per_km == null ? 10 : num(cfg.data.rider_pay_per_km),
             riderPayMin: cfg.data.rider_pay_min == null ? 10 : num(cfg.data.rider_pay_min) }
         : emptyDb.settings,
     }

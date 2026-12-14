@@ -3023,7 +3023,7 @@ create policy profiles_partner_read on public.profiles for select
 -- RIDER PAY BY DISTANCE (Dec 2026): ₹ per km shop -> customer, with a minimum.
 -- The customer's delivery fee is unchanged; only the rider's earning is per km.
 -- ---------------------------------------------------------------------
-alter table public.settings add column if not exists rider_pay_per_km numeric(10,2) not null default 20;
+alter table public.settings add column if not exists rider_pay_per_km numeric(10,2) not null default 10;
 alter table public.settings add column if not exists rider_pay_min    numeric(10,2) not null default 10;
 alter table public.orders add column if not exists rider_km  numeric(6,2);
 alter table public.orders add column if not exists rider_pay numeric(10,2);
@@ -3041,7 +3041,7 @@ begin
   select * into s from public.shops where id = p_shop;
   select * into cfg from public.settings where id = 1;
   km := public.km_between(s.lat, s.lng, p_lat, p_lng);
-  pay := greatest(coalesce(cfg.rider_pay_min, 10), round(coalesce(km, 0) * coalesce(cfg.rider_pay_per_km, 20)));
+  pay := greatest(coalesce(cfg.rider_pay_min, 10), round(coalesce(km, 0) * coalesce(cfg.rider_pay_per_km, 10)));
 end $$;
 create or replace function public.set_rider_pay() returns trigger
 language plpgsql security definer set search_path = public as $$
