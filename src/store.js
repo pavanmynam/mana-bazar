@@ -68,6 +68,7 @@ function mapOrder(r) {
     feeStatus: r.fee_status || 'none', feeReceivedAt: r.fee_received_at ? Date.parse(r.fee_received_at) : null,
     address: r.address, note: r.note, status: r.status, createdAt: Date.parse(r.created_at), lat: r.lat, lng: r.lng,
     deliveredAt: r.delivered_at ? Date.parse(r.delivered_at) : null, selfDelivery: !!r.self_delivery,
+    riderPay: r.rider_pay == null ? null : num(r.rider_pay), riderKm: r.rider_km == null ? null : num(r.rider_km), // rider earns ₹/km (shop -> customer)
     history: (r.history || []).map((h) => ({ status: h.status, at: Date.parse(h.at) })),
   }
 }
@@ -88,7 +89,7 @@ function mapProfile(r, shops) { // shops: Map ownerId -> shop id
 }
 
 // ---------- cached snapshot ----------
-const emptyDb = { users: [], partners: [], shops: [], products: [], orders: [], settings: { deliveryFee: 20, freeDeliveryAbove: 499, commission: 5 } }
+const emptyDb = { users: [], partners: [], shops: [], products: [], orders: [], settings: { deliveryFee: 20, freeDeliveryAbove: 499, commission: 5, riderPayPerKm: 20, riderPayMin: 10 } }
 let db = emptyDb
 let session = { userId: null, cart: loadCart() }
 let ready = false
@@ -408,7 +409,10 @@ export async function refresh() {
             // Demo shops stay hidden from customers unless the admin turns them on.
             showDemoShops: cfg.data.show_demo_shops === true,
             // Mee Bazar's own UPI ID: customers pay the delivery fee here.
-            companyUpiId: cfg.data.company_upi_id || '' }
+            companyUpiId: cfg.data.company_upi_id || '',
+            // Rider pay: ₹ per km (shop -> customer), with a minimum per order.
+            riderPayPerKm: cfg.data.rider_pay_per_km == null ? 20 : num(cfg.data.rider_pay_per_km),
+            riderPayMin: cfg.data.rider_pay_min == null ? 10 : num(cfg.data.rider_pay_min) }
         : emptyDb.settings,
     }
     if (!adm.error) adminExists = !!adm.data
@@ -1202,6 +1206,10 @@ export async function updateSettings(patch) {
   }).eq('id', 1)
   report(error)
   // Saved on its own so the other settings still save on an older database.
+  if (patch.riderPayPerKm !== undefined || patch.riderPayMin !== undefined) {
+    const r = await supabase.from('settings').update({ rider_pay_per_km: patch.riderPayPerKm, rider_pay_min: patch.riderPayMin }).eq('id', 1)
+    report(r.error)
+  }
   if (patch.companyUpiId !== undefined) {
     const upi = String(patch.companyUpiId || '').trim() || null
     const r = await supabase.from('settings').update({ company_upi_id: upi }).eq('id', 1)

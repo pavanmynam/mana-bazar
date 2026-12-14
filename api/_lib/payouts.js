@@ -22,7 +22,8 @@ export function splitOrder(order, settings) {
   const items = paise(order.item_total)
   const commission = Math.round((items * Number(settings.commission_percent || 0)) / 100)
   const shop = items - commission
-  const rider = order.delivery_partner_id ? paise(settings.partner_pay_per_order || 0) : 0
+  // Rider pay is worked out per order by distance (orders.rider_pay); older orders fall back to the flat setting.
+  const rider = order.delivery_partner_id ? paise(order.rider_pay ?? settings.partner_pay_per_order ?? 0) : 0
   return { shop, rider, total: paise(order.total), commission }
 }
 

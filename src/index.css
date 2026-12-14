@@ -772,3 +772,6 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .doc-tag.must { font-size: 11px; color: #b42318; background: #fde8e7; border-radius: 6px; padding: 2px 6px; }
 .doc-file { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
 .doc-item .photo-src { margin-top: 8px; }
+
+/* Rider earnings per order (₹/km) */
+.rider-earn { display: inline-block; margin: 6px 0 2px; padding: 4px 10px; border-radius: 999px; background: #e9f9ef; color: #0f7a3a; font-weight: 700; font-size: 14px; }

@@ -190,6 +190,7 @@ export default function Delivery({ user }) {
                 <div key={o.id} className="card rider-job">
                   <div className="row"><b>{s?.icon} {s?.name}</b><StatusBadge s={o.status} /></div>
                   <small className="muted">{s?.address}</small>
+                  {o.riderPay != null && <div className="rider-earn">💰 మీకు <b>{money(o.riderPay)}</b>{o.riderKm ? ` · ${km(o.riderKm)}` : ''}</div>}
                   <div className="job-meta">
                     {toShop != null && <span>🛵→🏪 {km(toShop)}</span>}
                     {trip != null && <span>🏪→🏠 {km(trip)}</span>}
@@ -219,7 +220,8 @@ export default function Delivery({ user }) {
         <h2 className="page-title">My deliveries</h2>
         <div className="stats">
           <Stat icon="📦" label="Delivered today" value={todays.length} />
-          <Stat icon="💰" label="Delivery fees today (Mee Bazar)" value={money(todays.reduce((t, o) => t + o.deliveryFee, 0))} tone="green" />
+          <Stat icon="💰" label="My earnings today" value={money(todays.reduce((t, o) => t + (o.riderPay || 0), 0))} tone="green" />
+          <Stat icon="📅" label="Earnings this month" value={money(done.filter((o) => { const d = new Date(o.deliveredAt || o.createdAt), n = new Date(); return d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear() }).reduce((t, o) => t + (o.riderPay || 0), 0))} />
           <Stat icon="💵" label="Cash collected today" value={money(cash)} />
           <Stat icon="🏆" label="All-time deliveries" value={done.length} />
         </div>
@@ -232,6 +234,7 @@ export default function Delivery({ user }) {
             <div key={o.id} className="card">
               <div className="row"><b>#{o.code} · {s?.name}</b><StatusBadge s={o.status} /></div>
               <small className="muted">{timeAgo(o.createdAt)} · {o.payment} · {money(o.total)}</small>
+              {o.riderPay != null && o.status === 'delivered' && <small className="rider-earn">💰 Earned {money(o.riderPay)}{o.riderKm ? ` · ${km(o.riderKm)}` : ''}</small>}
             </div>
           )
         })}
@@ -307,6 +310,7 @@ function NewOrderPopup({ o, db, pos, batch = 0, onClose }) {
           <small className="muted">{s?.address}</small>
         </div>
         <div className="job-meta">
+          {o.riderPay != null && <span className="rider-earn">💰 మీకు {money(o.riderPay)}</span>}
           {toShop != null && <span>🛵→🏪 {km(toShop)}</span>}
           {trip != null && <span>🏪→🏠 {km(trip)}</span>}
           <span>{o.items.reduce((n, i) => n + i.qty, 0)} items</span>

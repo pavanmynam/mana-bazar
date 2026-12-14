@@ -2996,3 +2996,68 @@ language sql stable security definer set search_path = public, auth as $$
 $$;
 revoke execute on function public.my_other_sessions(), public.logout_other_sessions(), public.my_session_alive(), public.make_room_for_this_phone(int) from public, anon;
 grant execute on function public.my_other_sessions(), public.logout_other_sessions(), public.my_session_alive(), public.make_room_for_this_phone(int) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- SPEED: profiles visibility worked out once per request (was 3.5 s per load)
+-- ---------------------------------------------------------------------
+create or replace function public.visible_profile_ids() returns setof uuid
+language sql stable security definer set search_path = public as $f$
+  select auth.uid()
+  union
+  select x.pid from public.orders o
+    left join public.shops s on s.id = o.shop_id
+    cross join lateral (values (o.customer_id), (o.delivery_partner_id), (s.owner_id)) x(pid)
+  where x.pid is not null
+    and (o.customer_id = auth.uid() or o.delivery_partner_id = auth.uid() or s.owner_id = auth.uid())
+$f$;
+revoke execute on function public.visible_profile_ids() from public, anon;
+grant execute on function public.visible_profile_ids() to authenticated;
+drop policy if exists profiles_select on public.profiles;
+create policy profiles_select on public.profiles for select
+  using ((select public.is_admin()) or id in (select public.visible_profile_ids()));
+drop policy if exists profiles_partner_read on public.profiles;
+create policy profiles_partner_read on public.profiles for select
+  using ((select public.is_area_partner()) and public.partner_sees_profile(id));
+
+-- ---------------------------------------------------------------------
+-- RIDER PAY BY DISTANCE (Dec 2026): ₹ per km shop -> customer, with a minimum.
+-- The customer's delivery fee is unchanged; only the rider's earning is per km.
+-- ---------------------------------------------------------------------
+alter table public.settings add column if not exists rider_pay_per_km numeric(10,2) not null default 20;
+alter table public.settings add column if not exists rider_pay_min    numeric(10,2) not null default 10;
+alter table public.orders add column if not exists rider_km  numeric(6,2);
+alter table public.orders add column if not exists rider_pay numeric(10,2);
+create or replace function public.km_between(a_lat double precision, a_lng double precision, b_lat double precision, b_lng double precision)
+returns numeric language sql immutable as $$
+  select case when a_lat is null or a_lng is null or b_lat is null or b_lng is null then null else
+    round((12742 * asin(sqrt(
+      power(sin(radians(b_lat - a_lat) / 2), 2) +
+      cos(radians(a_lat)) * cos(radians(b_lat)) * power(sin(radians(b_lng - a_lng) / 2), 2))))::numeric, 2) end
+$$;
+create or replace function public.rider_pay_for(p_shop uuid, p_lat double precision, p_lng double precision, out km numeric, out pay numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare s public.shops; cfg public.settings;
+begin
+  select * into s from public.shops where id = p_shop;
+  select * into cfg from public.settings where id = 1;
+  km := public.km_between(s.lat, s.lng, p_lat, p_lng);
+  pay := greatest(coalesce(cfg.rider_pay_min, 10), round(coalesce(km, 0) * coalesce(cfg.rider_pay_per_km, 20)));
+end $$;
+create or replace function public.set_rider_pay() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare r record;
+begin
+  if tg_op = 'INSERT' or new.lat is distinct from old.lat or new.lng is distinct from old.lng then
+    if tg_op = 'UPDATE' and not public.is_trusted() then
+      new.rider_km := old.rider_km; new.rider_pay := old.rider_pay; return new;
+    end if;
+    select * into r from public.rider_pay_for(new.shop_id, new.lat, new.lng);
+    new.rider_km := r.km; new.rider_pay := r.pay;
+  elsif not public.is_trusted() then
+    new.rider_km := old.rider_km; new.rider_pay := old.rider_pay;
+  end if;
+  return new;
+end $$;
+drop trigger if exists set_rider_pay on public.orders;
+create trigger set_rider_pay before insert or update on public.orders
+  for each row execute function public.set_rider_pay();
