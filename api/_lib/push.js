@@ -1,6 +1,10 @@
-// Push notifications (Web Push) for riders and shop owners: a new order
-// reaches them even when Mee Bazar is minimized or the phone is locked.
-// Runs inside /api/agent (?task=push-key | push-subscribe | push-order | push-shop),
+// Push notifications (Web Push) for riders, shop owners and customers: alerts
+// reach them even when Mee Bazar is minimized or the phone is locked.
+//   push-shop   : new order -> shop owner
+//   push-order  : order accepted/packed (or a rider left it) -> nearby online riders
+//   push-status : any later step -> customer (accepted, rider coming, on the way,
+//                 delivered, rejected, cancelled), and cancellations -> shop / rider
+// Runs inside /api/agent (?task=push-key | push-subscribe | push-order | push-shop | push-status),
 // because the Vercel free plan allows only 12 functions.
 //
 // The VAPID key pair (the server's "signature" for push messages) is made
@@ -49,6 +53,26 @@ async function sendAll(subs, message) {
   return sent
 }
 
+// Order waiting for a rider: alert nearby online riders once (claimed with rider_push_at).
+async function alertRiders(id) {
+  const claimed = await db(`orders?id=eq.${id}&delivery_partner_id=is.null&self_delivery=eq.false&rider_push_at=is.null&status=in.(accepted,packed)&select=id,code,shop_id,items,total,payment_method`,
+    { method: 'PATCH', body: { rider_push_at: new Date().toISOString() } })
+  const o = claimed?.[0]
+  if (!o) return 0
+  const [shop] = await db(`shops?id=eq.${o.shop_id}&select=name,lat,lng,self_delivery_until`)
+  if (shop?.self_delivery_until && Date.parse(shop.self_delivery_until) > Date.now()) return 0 // shop delivers itself today
+  const riders = await db('delivery_partners?approved=eq.true&is_online=eq.true&select=id,current_lat,current_lng')
+  const ids = riders.filter((r) => { const d = km(shop?.lat, shop?.lng, r.current_lat, r.current_lng); return d == null || d <= NEAR_KM }).map((r) => r.id)
+  if (!ids.length) return 0
+  const subs = await db(`push_subscriptions?user_id=in.(${ids.join(',')})&select=endpoint,p256dh,auth`)
+  const items = (o.items || []).reduce((n, i) => n + (i.qty || 0), 0)
+  return sendAll(subs, {
+    title: '🛵 New delivery order',
+    body: `${shop?.name || 'Shop'} · ${items} items${String(o.payment_method).toLowerCase() === 'cod' ? ` · Collect ₹${o.total}` : ' · Prepaid'}`,
+    url: '/delivery', tag: `order-${o.id}`,
+  })
+}
+
 export async function pushTask(task, request) {
   try {
     if (task === 'push-key') return json({ publicKey: (await vapid()).publicKey })
@@ -58,8 +82,8 @@ export async function pushTask(task, request) {
     const body = await request.json().catch(() => ({}))
 
     if (task === 'push-subscribe') {
-      const [p] = await db(`profiles?id=eq.${user.id}&select=role`)
-      if (!['delivery', 'owner'].includes(p?.role)) return json({ error: 'Only riders and shop owners get order alerts' }, 403)
+      // Everyone with a login gets alerts: riders and shops for new orders, customers for order updates.
+      // (One mobile number can be customer, rider and shop owner, so the role is not checked here.)
       const s = body.subscription || {}
       if (!/^https:\/\//.test(s.endpoint || '') || !s.keys?.p256dh || !s.keys?.auth) return json({ error: 'bad subscription' }, 400)
       await db('push_subscriptions', {
@@ -73,42 +97,82 @@ export async function pushTask(task, request) {
       // A customer placed an order: alert the shop owner once.
       const id = String(body.orderId || '')
       if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'bad order' }, 400)
-      const claimed = await db(`orders?id=eq.${id}&customer_id=eq.${user.id}&status=eq.placed&shop_push_at=is.null&select=id,code,shop_id,items,total,payment_method`,
+      const claimed = await db(`orders?id=eq.${id}&customer_id=eq.${user.id}&status=eq.placed&shop_push_at=is.null&select=id,code,shop_id,items,total,payment_method,address`,
         { method: 'PATCH', body: { shop_push_at: new Date().toISOString() } })
       const o = claimed?.[0]
       if (!o) return json({ ok: true, sent: 0 })
-      const [shop] = await db(`shops?id=eq.${o.shop_id}&select=owner_id`)
+      const [shop] = await db(`shops?id=eq.${o.shop_id}&select=owner_id,self_delivery_until`)
       if (!shop?.owner_id) return json({ ok: true, sent: 0 })
       const subs = await db(`push_subscriptions?user_id=eq.${shop.owner_id}&select=endpoint,p256dh,auth`)
       const items = (o.items || []).reduce((n, i) => n + (i.qty || 0), 0)
+      // "Today I deliver myself" is on: tell the owner where the customer is right away.
+      const selfToday = shop.self_delivery_until && Date.parse(shop.self_delivery_until) > Date.now()
       const sent = await sendAll(subs, {
         title: `🛒 New order #${o.code}`,
-        body: `${items} items · ₹${o.total} · Tap to accept`,
+        body: `${items} items · ₹${o.total} · Tap to accept${selfToday && o.address ? `\n📍 Deliver to: ${String(o.address).slice(0, 90)}` : ''}`,
         url: '/partner', tag: `shop-order-${o.id}`,
       })
+      return json({ ok: true, sent })
+    }
+
+    if (task === 'push-status') {
+      // Someone moved an order on (shop, rider or customer). The server reads the
+      // order itself and alerts the other people once per step.
+      const id = String(body.orderId || '')
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'bad order' }, 400)
+      const [o] = await db(`orders?id=eq.${id}&select=id,code,status,customer_id,shop_id,delivery_partner_id,self_delivery,reject_reason,total,payment_method,address,status_push_key,rider_push_at`)
+      if (!o) return json({ ok: true, sent: 0 })
+      const [shop] = await db(`shops?id=eq.${o.shop_id}&select=name,owner_id`)
+      const parties = [o.customer_id, o.delivery_partner_id, shop?.owner_id]
+      if (!parties.includes(user.id)) {
+        const [me] = await db(`profiles?id=eq.${user.id}&select=role`)
+        if (me?.role !== 'admin') return json({ error: 'Not your order' }, 403)
+      }
+      // A rider gave the order back before pickup: alert the other riders again.
+      if (!o.delivery_partner_id && ['accepted', 'packed'].includes(o.status) && !o.rider_push_at && !o.self_delivery) {
+        await alertRiders(o.id)
+      }
+      const key = o.status + (o.delivery_partner_id && ['accepted', 'packed'].includes(o.status) ? ':r' : '')
+      if (key === o.status_push_key || o.status === 'placed') return json({ ok: true, sent: 0 })
+      // Claim this step so two calls don't both alert.
+      const was = o.status_push_key == null ? 'is.null' : `eq.${encodeURIComponent(o.status_push_key)}`
+      const claimed = await db(`orders?id=eq.${id}&status_push_key=${was}&select=id`, { method: 'PATCH', body: { status_push_key: key } })
+      if (!claimed?.length) return json({ ok: true, sent: 0 })
+
+      const shopName = shop?.name || 'The shop'
+      const why = o.reject_reason ? ` · ${String(o.reject_reason).slice(0, 80)}` : ''
+      let rider = null
+      if (o.delivery_partner_id) [rider] = await db(`profiles?id=eq.${o.delivery_partner_id}&select=name`)
+      const toCustomer = {
+        accepted: { title: `✅ ${shopName} accepted your order`, body: `Order #${o.code} is being packed` },
+        packed: { title: '📦 Your order is packed', body: o.self_delivery ? `${shopName} will deliver it to you` : `Order #${o.code} · finding a rider` },
+        'accepted:r': { title: `🛵 ${rider?.name || 'Your rider'} is going to the shop`, body: `Order #${o.code} · track live in Mee Bazar` },
+        'packed:r': { title: `🛵 ${rider?.name || 'Your rider'} is going to the shop`, body: `Order #${o.code} · track live in Mee Bazar` },
+        picked_up: { title: '🛵 Your order is on the way!', body: 'Keep your 4-digit delivery PIN ready' },
+        out_for_delivery: { title: '🛵 Your order is on the way!', body: 'Keep your 4-digit delivery PIN ready' },
+        delivered: { title: '🎉 Order delivered', body: `Thank you! Rate ${shopName} in Mee Bazar` },
+        rejected: { title: `❌ ${shopName} could not take your order`, body: `Order #${o.code}${why}` },
+        cancelled: { title: '❌ Your order was cancelled', body: `Order #${o.code}${why}` },
+      }[key]
+
+      const subsOf = async (uid) => (uid ? db(`push_subscriptions?user_id=eq.${uid}&select=endpoint,p256dh,auth`) : [])
+      let sent = 0
+      // The customer hears about every step (except a cancel they did themselves).
+      if (toCustomer && user.id !== o.customer_id) {
+        sent += await sendAll(await subsOf(o.customer_id), { ...toCustomer, url: '/', tag: `my-order-${o.id}` })
+      }
+      if (o.status === 'cancelled') {
+        const msg = { title: `❌ Order #${o.code} cancelled`, body: `${o.reject_reason || 'Cancelled by the customer'}`.slice(0, 120) }
+        if (shop?.owner_id && user.id !== shop.owner_id) sent += await sendAll(await subsOf(shop.owner_id), { ...msg, url: '/partner', tag: `shop-order-${o.id}` })
+        if (o.delivery_partner_id && user.id !== o.delivery_partner_id) sent += await sendAll(await subsOf(o.delivery_partner_id), { ...msg, url: '/delivery', tag: `order-${o.id}` })
+      }
       return json({ ok: true, sent })
     }
 
     if (task === 'push-order') {
       const id = String(body.orderId || '')
       if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'bad order' }, 400)
-      // Claim the order for alerting once: only if it is waiting for a rider and not alerted yet.
-      const claimed = await db(`orders?id=eq.${id}&delivery_partner_id=is.null&rider_push_at=is.null&status=in.(accepted,packed)&select=id,code,shop_id,items,total,payment_method`,
-        { method: 'PATCH', body: { rider_push_at: new Date().toISOString() } })
-      const o = claimed?.[0]
-      if (!o) return json({ ok: true, sent: 0 })
-      const [shop] = await db(`shops?id=eq.${o.shop_id}&select=name,lat,lng`)
-      const riders = await db('delivery_partners?approved=eq.true&is_online=eq.true&select=id,current_lat,current_lng')
-      const ids = riders.filter((r) => { const d = km(shop?.lat, shop?.lng, r.current_lat, r.current_lng); return d == null || d <= NEAR_KM }).map((r) => r.id)
-      if (!ids.length) return json({ ok: true, sent: 0 })
-      const subs = await db(`push_subscriptions?user_id=in.(${ids.join(',')})&select=endpoint,p256dh,auth`)
-      const items = (o.items || []).reduce((n, i) => n + (i.qty || 0), 0)
-      const sent = await sendAll(subs, {
-        title: '🛵 New delivery order',
-        body: `${shop?.name || 'Shop'} · ${items} items${String(o.payment_method).toLowerCase() === 'cod' ? ` · Collect ₹${o.total}` : ' · Prepaid'}`,
-        url: '/delivery', tag: `order-${o.id}`,
-      })
-      return json({ ok: true, sent })
+      return json({ ok: true, sent: await alertRiders(id) })
     }
     return json({ error: 'unknown task' }, 400)
   } catch (e) {

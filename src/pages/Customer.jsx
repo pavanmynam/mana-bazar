@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
+import { PushAsk, usePushAutoRenew } from './alerts'
 import {
   useStore, CATEGORIES, addToCart, cartTotals, placeOrder, setOrderStatus, updateUser,
   availablePromos, checkPromo, paymentsConfig, payOnline, fetchShopReviews, fetchOrderReview, submitReview, changeMyPassword,
@@ -714,10 +715,12 @@ function UpiPayBox({ step, title, upiId, payee, amount, hint, checked, onCheck }
 
 function MyOrders({ db, user, open }) {
   const orders = db.orders.filter((o) => o.customerId === user.id)
+  const [push, setPush] = usePushAutoRenew(orders.length > 0)
   if (!orders.length) return <div className="empty big">📦<p>No orders yet</p></div>
   return (
     <>
       <h2 className="page-title">My Orders</h2>
+      {push !== 'on' && <PushAsk who="customer" push={push} setPush={setPush} />}
       {orders.map((o) => {
         const shop = db.shops.find((s) => s.id === o.shopId)
         return (
@@ -814,12 +817,15 @@ function TrackOrder({ db, id, back }) {
     return () => { alive = false; clearInterval(t) }
   }, [riding, o?.partnerId])
   const [trip, setTrip] = useState(null) // road distance / minutes from the map
+  // Order updates on the lock screen ("accepted", "on the way", "delivered").
+  const [push, setPush] = usePushAutoRenew(true)
   if (!o) return null
   const shop = db.shops.find((s) => s.id === o.shopId)
   const riderUser = o.partnerId ? db.users.find((u) => u.id === o.partnerId) : null
   return (
     <>
       <button className="back" onClick={back}>← Back</button>
+      {ACTIVE.includes(o.status) && push !== 'on' && <PushAsk who="customer" push={push} setPush={setPush} />}
       {ACTIVE.concat('delivered').includes(o.status) && (
         <div className="track-hero">
           <LiveMap shop={shop} home={{ lat: o.lat, lng: o.lng }} status={o.status}

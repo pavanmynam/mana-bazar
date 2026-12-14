@@ -1647,6 +1647,9 @@ grant select, insert, update, delete on public.push_config to service_role;
 
 -- When the shop owner was alerted about this new order (sent only once).
 alter table public.orders add column if not exists shop_push_at timestamptz;
+-- Last order step pushed to the customer's / shop's / rider's phone (e.g. 'accepted',
+-- 'packed:r' = rider assigned), so each step is alerted only once.
+alter table public.orders add column if not exists status_push_key text;
 
 -- ---------------------------------------------------------------------
 -- 27. MASTER CATALOG (Mee Bazar's own list of common items per category)

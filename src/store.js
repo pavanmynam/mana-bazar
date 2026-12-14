@@ -676,6 +676,7 @@ export async function acceptDelivery(orderId) {
   await refresh()
   if (error) return fail(error)
   if (!data?.length) return 'Another rider already took this order'
+  notifyStatus(orderId) // customer: "your rider is going to the shop"
   return null
 }
 // Rider's own selfie + documents (private files: only the rider and admin can open them).
@@ -729,6 +730,7 @@ export async function pickupWithPin(orderId, pin) {
     const left = Number(String(data).split(':')[1])
     return { error: left > 0 ? `Wrong pickup PIN. ${left} tries left — ask the shop again.` : 'Too many wrong PINs. Ask the shop to call Mee Bazar.' }
   }
+  notifyStatus(orderId) // customer: "on the way"
   await refresh()
   return { ok: true }
 }
@@ -762,6 +764,7 @@ export async function deliverWithPin(orderId, pin, fee) {
     return { error: left > 0 ? `Wrong PIN. ${left} tr${left === 1 ? 'y' : 'ies'} left — ask the customer to check the PIN in their Mee Bazar order.` : 'Wrong PIN. No tries left — message Mee Bazar from this order.' }
   }
   settlePayout(orderId)
+  notifyStatus(orderId) // customer: "delivered"
   await refresh()
   return { ok: true }
 }
@@ -1370,6 +1373,7 @@ export function upiSplit({ total, deliveryFee, feeStatus }) {
 export async function confirmUpiPayment(id, received) {
   const { error } = await supabase.from('orders').update(received ? { payment_status: 'paid' } : { payment_status: 'failed', status: 'rejected' }).eq('id', id)
   report(error)
+  if (!error && !received) notifyStatus(id)
   await refresh()
 }
 // Shop owner rejects a new order with a reason the customer sees (e.g. prescription not valid).
@@ -1377,18 +1381,21 @@ export async function confirmUpiPayment(id, received) {
 export async function cancelOrderByShop(id, reason) {
   const { error } = await supabase.from('orders').update({ status: 'cancelled', reject_reason: 'Cancelled by shop: ' + (reason || 'Technical problem') }).eq('id', id)
   report(error)
+  if (!error) notifyStatus(id) // customer + rider
   await refresh()
   return error ? { error: fail(error) } : { ok: true }
 }
 // Rider: can't continue. Before pickup the order goes back to other riders; after pickup it is cancelled.
 export async function riderDropOrder(id, reason) {
   const { data, error } = await supabase.rpc('rider_drop_order', { p_order: id, p_reason: reason || '' })
+  if (!error) notifyStatus(id) // released: other riders are alerted again; cancelled: customer + shop
   await refresh()
   return error ? { error: fail(error) } : { ok: true, result: data }
 }
 export async function rejectOrder(id, reason) {
   const { error } = await supabase.from('orders').update({ status: 'rejected', reject_reason: reason || null }).eq('id', id)
   report(error)
+  if (!error) notifyStatus(id)
   await refresh()
   return error ? { error: fail(error) } : { ok: true }
 }
@@ -1397,6 +1404,7 @@ export async function setOrderStatus(id, status) {
   report(error)
   if (!error && status === 'delivered') settlePayout(id) // don't wait; the daily job retries
   if (!error && ['accepted', 'packed'].includes(status)) notifyRiders(id) // push alert to nearby online riders
+  if (!error) notifyStatus(id) // customer: "accepted", "on the way", "delivered"…; shop: customer cancelled
   await refresh()
 }
 
@@ -1414,12 +1422,14 @@ async function pushApi(task, body) {
 }
 // Shop accepted/packed an order: the server alerts online riders once (it checks the order itself).
 function notifyRiders(orderId) { pushApi('push-order', { orderId }).catch(() => {}) }
+// Any order step changed: the server alerts the customer (and shop/rider on a cancel) once per step.
+function notifyStatus(orderId) { pushApi('push-status', { orderId }).catch(() => {}) }
 
 const b64ToBytes = (b64) => {
   const s = atob((b64 + '='.repeat((4 - (b64.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/'))
   return Uint8Array.from(s, (c) => c.charCodeAt(0))
 }
-// Rider or shop owner: allow notifications and register this phone for order alerts.
+// Rider, shop owner or customer: allow notifications and register this phone for order alerts.
 // Returns 'on' | 'denied' | 'unsupported' | 'error'.
 export async function enableRiderPush() {
   try {
@@ -1440,6 +1450,7 @@ export async function enableRiderPush() {
     return 'error'
   }
 }
+export const enablePush = enableRiderPush
 export const riderPushState = () => (!('Notification' in window) || !('PushManager' in window) ? 'unsupported' : Notification.permission)
 
 // ---------- Razorpay Route payouts ----------

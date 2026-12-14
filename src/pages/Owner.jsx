@@ -40,6 +40,11 @@ function playNewOrderBeep() {
 
 const NEXT_LABEL = { placed: 'Accept Order', accepted: 'Mark Packed', packed: '🛵 Out for Delivery', out_for_delivery: 'Mark Delivered' }
 
+// Shop delivers itself: open the customer's location in Google Maps (directions).
+const navUrl = (lat, lng, address) => lat != null
+  ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}&travelmode=two-wheeler`
+  : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address || '')}`
+
 export default function Owner({ user }) {
   const { db } = useStore()
   const [tab, setTab] = useState('orders')
@@ -162,7 +167,15 @@ function Orders({ db, orders, shop }) {
             {shopAmount !== o.total && <small className="muted">Customer paid you {money(shopAmount)} · delivery fee {money(o.total - shopAmount)} went to Mee Bazar</small>}
             <small className="muted">📍 {o.address}</small>
             {rider && <small className="rider-chip">🛵 Rider: <b>{rider.name}</b> · <a href={`tel:${rider.phone}`}>📞 {rider.phone}</a>{['accepted', 'packed'].includes(o.status) && ' · coming to pick up'}</small>}
-            {selfDel && !['delivered', 'cancelled', 'rejected'].includes(o.status) && <small className="note">🏪 Meere deliver chestunnaru · customer PIN tho finish cheyandi</small>}
+            {selfDel && !['delivered', 'cancelled', 'rejected'].includes(o.status) && (
+              <div className="self-del-box">
+                <small className="note">🏪 Meere deliver chestunnaru · customer PIN tho finish cheyandi</small>
+                <div className="actions">
+                  <a className="btn primary" href={navUrl(o.lat, o.lng, o.address)} target="_blank" rel="noreferrer">📍 Customer location (Map)</a>
+                  {cust?.phone && <a className="btn ghost" href={`tel:${cust.phone}`}>📞 Call customer</a>}
+                </div>
+              </div>
+            )}
             {!rider && !selfDel && ['accepted', 'packed'].includes(o.status) && !awaitingPay && (
               <button className="btn block" onClick={() => confirm('Ee order meere deliver chestara? Riders ki vellaledu.') && setSelfDelivery(o.id, true)}>🛵 Nene deliver chestanu (rider vaddu)</button>
             )}
