@@ -3061,3 +3061,18 @@ end $$;
 drop trigger if exists set_rider_pay on public.orders;
 create trigger set_rider_pay before insert or update on public.orders
   for each row execute function public.set_rider_pay();
+
+-- Rider pay v2 (Dec 2026): base ₹25 for the first 2 km, then ₹8 per extra km.
+alter table public.settings add column if not exists rider_base_km numeric(5,2) not null default 2;
+alter table public.settings alter column rider_pay_min set default 25;
+alter table public.settings alter column rider_pay_per_km set default 8;
+create or replace function public.rider_pay_for(p_shop uuid, p_lat double precision, p_lng double precision, out km numeric, out pay numeric)
+language plpgsql stable security definer set search_path = public as $$
+declare s public.shops; cfg public.settings;
+begin
+  select * into s from public.shops where id = p_shop;
+  select * into cfg from public.settings where id = 1;
+  km := public.km_between(s.lat, s.lng, p_lat, p_lng);
+  pay := round(coalesce(cfg.rider_pay_min, 25)
+               + greatest(coalesce(km, 0) - coalesce(cfg.rider_base_km, 2), 0) * coalesce(cfg.rider_pay_per_km, 8));
+end $$;

@@ -89,7 +89,7 @@ function mapProfile(r, shops) { // shops: Map ownerId -> shop id
 }
 
 // ---------- cached snapshot ----------
-const emptyDb = { users: [], partners: [], shops: [], products: [], orders: [], settings: { deliveryFee: 20, freeDeliveryAbove: 499, commission: 5, riderPayPerKm: 10, riderPayMin: 10 } }
+const emptyDb = { users: [], partners: [], shops: [], products: [], orders: [], settings: { deliveryFee: 20, freeDeliveryAbove: 499, commission: 5, riderPayPerKm: 8, riderPayMin: 25, riderBaseKm: 2 } }
 let db = emptyDb
 let session = { userId: null, cart: loadCart() }
 let ready = false
@@ -411,8 +411,9 @@ export async function refresh() {
             // Mee Bazar's own UPI ID: customers pay the delivery fee here.
             companyUpiId: cfg.data.company_upi_id || '',
             // Rider pay: ₹ per km (shop -> customer), with a minimum per order.
-            riderPayPerKm: cfg.data.rider_pay_per_km == null ? 10 : num(cfg.data.rider_pay_per_km),
-            riderPayMin: cfg.data.rider_pay_min == null ? 10 : num(cfg.data.rider_pay_min) }
+            riderPayPerKm: cfg.data.rider_pay_per_km == null ? 8 : num(cfg.data.rider_pay_per_km),
+            riderPayMin: cfg.data.rider_pay_min == null ? 25 : num(cfg.data.rider_pay_min),
+            riderBaseKm: cfg.data.rider_base_km == null ? 2 : num(cfg.data.rider_base_km) }
         : emptyDb.settings,
     }
     if (!adm.error) adminExists = !!adm.data
@@ -1207,7 +1208,7 @@ export async function updateSettings(patch) {
   report(error)
   // Saved on its own so the other settings still save on an older database.
   if (patch.riderPayPerKm !== undefined || patch.riderPayMin !== undefined) {
-    const r = await supabase.from('settings').update({ rider_pay_per_km: patch.riderPayPerKm, rider_pay_min: patch.riderPayMin }).eq('id', 1)
+    const r = await supabase.from('settings').update({ rider_pay_per_km: patch.riderPayPerKm, rider_pay_min: patch.riderPayMin, rider_base_km: patch.riderBaseKm }).eq('id', 1)
     report(r.error)
   }
   if (patch.companyUpiId !== undefined) {

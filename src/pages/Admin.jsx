@@ -336,10 +336,11 @@ function Settings({ db }) {
           <label>Delivery fee ₹<input type="number" value={f.deliveryFee} onChange={set('deliveryFee')} /></label>
           <label>Free delivery above ₹<input type="number" value={f.freeDeliveryAbove} onChange={set('freeDeliveryAbove')} /></label>
           <label>Commission from shops %<input type="number" value={f.commission} onChange={set('commission')} /></label>
-          <label>Rider pay ₹ per km<input type="number" value={f.riderPayPerKm} onChange={set('riderPayPerKm')} /></label>
-          <label>Rider pay minimum ₹ per order<input type="number" value={f.riderPayMin} onChange={set('riderPayMin')} /></label>
+          <label>Rider base pay ₹ (first km)<input type="number" value={f.riderPayMin} onChange={set('riderPayMin')} /></label>
+          <label>Base covers first … km<input type="number" step="0.5" value={f.riderBaseKm} onChange={set('riderBaseKm')} /></label>
+          <label>Rider ₹ per extra km<input type="number" value={f.riderPayPerKm} onChange={set('riderPayPerKm')} /></label>
         </div>
-        <small className="muted">Rider earns ₹/km × distance from the shop to the customer (straight line), at least the minimum. Customers still pay the delivery fee above. New orders use the new rates.</small>
+        <small className="muted">Rider pay = base ₹{f.riderPayMin} for the first {f.riderBaseKm} km + ₹{f.riderPayPerKm} per extra km (shop → customer, straight line). e.g. 1 km → ₹{f.riderPayMin}, 5 km → ₹{Math.round(f.riderPayMin + Math.max(5 - f.riderBaseKm, 0) * f.riderPayPerKm)}. Customers still pay the delivery fee above. New orders use the new rates.</small>
         <label>Mee Bazar UPI ID (delivery fees come here)
           <input value={f.companyUpiId || ''} onChange={(e) => setF({ ...f, companyUpiId: e.target.value })} placeholder="e.g. meebazar@ybl" />
         </label>
