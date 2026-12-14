@@ -160,7 +160,7 @@ function ShopReview({ s, owner, canApprove, orders, onClose }) {
             {' '}<a href={`https://wa.me/91${String(phone || '').replace(/\D/g, '').slice(-10)}`} target="_blank" rel="noreferrer">WhatsApp</a></p>
           {kyc && <>
             <p><b>{lic.label.replace(' (optional)', '')}:</b> {kyc[lic.key] || '—'} · <b>GST:</b> {kyc.gst || '—'}</p>
-            <p><b>Documents:</b> {kyc.kycDocs.length ? kyc.kycDocs.map((d) => <Fragment key={d.path}><DocLink doc={d} />{' '}</Fragment>) : <i className="muted">none uploaded</i>}</p>
+            <p><b>Documents:</b> {kyc.kycDocs.length ? kyc.kycDocs.map((d) => <Fragment key={d.path || `none-${d.type}`}><DocLink doc={d} />{' '}</Fragment>) : <i className="muted">none uploaded</i>}</p>
             {requiredDocs(s.category).filter((t) => !kyc.kycDocs.some((d) => d.type === t)).length > 0 &&
               <small className="error-text">Missing: {requiredDocs(s.category).filter((t) => !kyc.kycDocs.some((d) => d.type === t)).map(docLabel).join(', ')}</small>}
           </>}

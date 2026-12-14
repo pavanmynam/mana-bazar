@@ -107,7 +107,7 @@ function ShopReview({ s, owner, items, salesman, onClose }) {
           <p><b>Owner:</b> {s.legalName || owner?.name || '—'} · <a href={`tel:${s.phone || owner?.phone}`}>📞 {s.phone || owner?.phone}</a>
             {' '}<a href={`https://wa.me/91${String(s.phone || owner?.phone || '').replace(/\D/g, '').slice(-10)}`} target="_blank" rel="noreferrer">WhatsApp</a></p>
           <p><b>{lic.label.replace(' (optional)', '')}:</b> {s[lic.key] || '—'} · <b>GST:</b> {s.gst || '—'}</p>
-          <p><b>Documents:</b> {s.kycDocs.length ? s.kycDocs.map((d) => <Fragment key={d.path}><DocLink doc={d} />{' '}</Fragment>) : <i className="muted">none uploaded</i>}</p>
+          <p><b>Documents:</b> {s.kycDocs.length ? s.kycDocs.map((d) => <Fragment key={d.path || `none-${d.type}`}><DocLink doc={d} />{' '}</Fragment>) : <i className="muted">none uploaded</i>}</p>
           {missingDocs.length > 0 && <small className="error-text">Missing: {missingDocs.map(docLabel).join(', ')}</small>}
           {needLicence && <small className="error-text">Medical shop: the drug licence number is required before approval.</small>}
           <p><b>KYC:</b> {s.kycStatus.replace('_', ' ')}</p>
@@ -265,7 +265,7 @@ function Riders({ db }) {
                   <td><PrivatePhoto path={p.selfie} alt={u?.name || 'Rider'} className="rider-selfie sm" /></td>
                   <td><b>{u?.name || 'Rider'}</b><br /><a href={`tel:${u?.phone}`}>📞 {u?.phone}</a><br /><small className="muted">joined {timeAgo(p.createdAt)}</small></td>
                   <td>{p.vehicleType}<br /><small>{p.vehicleNumber}</small>{p.license && <><br /><small className="muted">DL {p.license}</small></>}
-                    {(p.kycDocs || []).map((d) => <div key={d.path}><DocLink doc={d} /></div>)}
+                    {(p.kycDocs || []).map((d) => <div key={d.path || `none-${d.type}`}><DocLink doc={d} /></div>)}
                     {miss.length > 0 && <div><small className="error-text">Missing: {miss.map(docLabel).join(', ')}</small></div>}</td>
                   <td>{!p.approved ? <span className="badge sh-pending">Pending</span> : p.online ? <span className="badge sh-approved">Online</span> : <span className="badge">Offline</span>}
                     {p.lastSeen && <><br /><small className="muted">seen {timeAgo(p.lastSeen)}</small></>}</td>

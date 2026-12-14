@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders, salesResetOwnerPassword, uploadKycDoc } from '../store'
-import { PhotoPicker, SalesShopDocs, DocSourceButtons, requiredDocs, docLabel, DOC_TYPES } from './ShopProfile'
+import { PhotoPicker, SalesShopDocs, DocSourceButtons, requiredDocs, docLabel, DOC_TYPES, DocYesNo, noDoc, uploadedDocs, docKey } from './ShopProfile'
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat } from './ui'
 import { Products } from './Owner'
@@ -106,12 +106,19 @@ function NewShop({ onDone }) {
     setDocBusy(false)
     if (r.error) return setErr(r.error)
     setF((x) => {
-      const kycDocs = [...x.kycDocs, r.doc]
+      const kycDocs = [...x.kycDocs.filter((d) => !(d.type === r.doc.type && d.none)), r.doc]
       const next = requiredDocs(x.category).find((t) => !kycDocs.some((d) => d.type === t))
       if (next) setDocType(next)
       return { ...x, kycDocs }
     })
   }
+  const docsChange = (fn) => setF((x) => {
+    const kycDocs = fn(x.kycDocs)
+    setDocType(requiredDocs(x.category).find((t) => !kycDocs.some((d) => d.type === t)) || 'other')
+    return { ...x, kycDocs }
+  })
+  const sayNo = (t) => docsChange((ds) => [...ds.filter((d) => d.type !== t || !d.none), noDoc(t)])
+  const undoNo = (t) => docsChange((ds) => ds.filter((d) => !(d.type === t && d.none)))
   const [showPw, setShowPw] = useState(false)
   const [gps, setGps] = useState('') // '' | 'getting' | 'ok' | error text
   const [busy, setBusy] = useState(false)
@@ -166,12 +173,13 @@ function NewShop({ onDone }) {
       {gps && gps !== 'ok' && gps !== 'getting' && <small className="error-text">{gps}</small>}
       <label>Owner UPI ID <small className="muted">(optional · PhonePe / GPay)</small><input value={f.upi} onChange={set('upi')} placeholder="name@ybl" autoCapitalize="none" /></label>
       <b>🪪 Documents <small className="muted">(Aadhaar / PAN, shop proof{requiredDocs(f.category).length > 2 ? ', licence' : ''})</small></b>
-      {f.kycDocs.map((d, i) => (
-        <div key={d.path} className="doc-row">
+      {uploadedDocs(f.kycDocs).map((d) => (
+        <div key={docKey(d)} className="doc-row">
           <span>✅ {docLabel(d.type)}<small className="muted"> · {d.name}</small></span>
-          <button type="button" className="icon-btn" onClick={() => setF((x) => ({ ...x, kycDocs: x.kycDocs.filter((_, j) => j !== i) }))} aria-label="Remove">🗑️</button>
+          <button type="button" className="icon-btn" onClick={() => setF((x) => ({ ...x, kycDocs: x.kycDocs.filter((y) => y !== d) }))} aria-label="Remove">🗑️</button>
         </div>
       ))}
+      <DocYesNo category={f.category} docs={f.kycDocs} docType={docType} setDocType={setDocType} onNo={sayNo} onUndo={undoNo} />
       {needDocs.length > 0 && <small className="muted">Inka: {needDocs.map(docLabel).join(', ')} (ippude leda tarvata shop lo pettochu)</small>}
       <select value={docType} onChange={(e) => setDocType(e.target.value)} aria-label="Document type">
         {DOC_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}

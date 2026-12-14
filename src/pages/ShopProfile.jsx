@@ -30,6 +30,40 @@ export const docLabel = (t) => (t === 'selfie' ? 'Selfie' : ([...DOC_TYPES, ...R
 export function requiredDocs(category) {
   return ['owner_id', 'shop_proof', ...(licenceFor(category).doc !== 'trade_licence' ? [licenceFor(category).doc] : [])]
 }
+// A document the owner said they don't have ("No") is kept as { type, none: true }:
+// it counts as answered (not missing), and admin sees "not available".
+export const noDoc = (type) => ({ type, none: true, name: 'Not available', uploadedAt: new Date().toISOString() })
+export const uploadedDocs = (docs) => (docs || []).filter((d) => !d.none)
+export const docKey = (d) => d.path || `none-${d.type}`
+
+// For each required document: "Do you have it? ✅ Yes / ❌ No".
+// Yes -> picks it as the document to upload next. No -> marks it "not available" so they can go ahead.
+export function DocYesNo({ category, docs, docType, setDocType, onNo, onUndo }) {
+  const req = requiredDocs(category)
+  const has = (t) => (docs || []).some((d) => d.type === t && !d.none)
+  const said = (t) => (docs || []).some((d) => d.type === t && d.none)
+  const rows = req.filter((t) => !has(t))
+  if (!rows.length) return null
+  return (
+    <div className="doc-yesno">
+      {rows.map((t) => said(t) ? (
+        <div key={t} className="doc-row none">
+          <span>❌ {docLabel(t)} <small className="muted">· లేదు (not available)</small></span>
+          <button type="button" className="btn ghost sm" onClick={() => onUndo(t)}>మార్చు</button>
+        </div>
+      ) : (
+        <div key={t} className={'doc-row ask' + (docType === t ? ' on' : '')}>
+          <span>{docLabel(t)} ఉందా?</span>
+          <span style={{ display: 'flex', gap: 6 }}>
+            <button type="button" className={'btn sm' + (docType === t ? ' primary' : '')} onClick={() => setDocType(t)}>✅ Yes</button>
+            <button type="button" className="btn sm danger" onClick={() => onNo(t)}>❌ No</button>
+          </span>
+        </div>
+      ))}
+      {rows.some((t) => !said(t)) && <small className="muted">✅ Yes నొక్కితే కింద 📷 Camera / 🖼️ Gallery తో అప్‌లోడ్ చేయండి. డాక్యుమెంట్ లేకపోతే ❌ No నొక్కి ముందుకు వెళ్ళొచ్చు.</small>}
+    </div>
+  )
+}
 
 // One photo with a camera/gallery picker.
 export function PhotoPicker({ url, onChange, label = 'Add photo', big }) {
@@ -115,6 +149,14 @@ export function ShopProfileEditor({ shop }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  async function saveDocs(next) {
+    setDocs(next)
+    await updateShop(shop.id, { kycDocs: next })
+    const nextMissing = requiredDocs(shop.category).find((t) => !next.some((d) => d.type === t))
+    setDocType(nextMissing || 'other')
+  }
+  const sayNo = (t) => saveDocs([...docs.filter((d) => d.type !== t || !d.none), noDoc(t)])
+  const undoNo = (t) => saveDocs(docs.filter((d) => !(d.type === t && d.none)))
   const missing = requiredDocs(shop.category).filter((t) => !docs.some((d) => d.type === t))
 
   async function addDoc(e) {
@@ -125,14 +167,10 @@ export function ShopProfileEditor({ shop }) {
     const r = await uploadKycDoc(file, docType)
     setBusy(false)
     if (r.error) return alert(r.error)
-    const next = [...docs, r.doc]
-    setDocs(next)
-    await updateShop(shop.id, { kycDocs: next })
-    const nextMissing = requiredDocs(shop.category).find((t) => !next.some((d) => d.type === t))
-    if (nextMissing) setDocType(nextMissing)
+    await saveDocs([...docs.filter((d) => !(d.type === r.doc.type && d.none)), r.doc])
   }
   async function removeDoc(d) {
-    const next = docs.filter((x) => x.path !== d.path)
+    const next = docs.filter((x) => x !== d)
     setDocs(next)
     await updateShop(shop.id, { kycDocs: next })
   }
@@ -141,7 +179,7 @@ export function ShopProfileEditor({ shop }) {
       if (!f.photoUrl) return setMsg('Please add a shop photo')
       if ((f.description || '').trim().length < 20) return setMsg('Please write a shop description (at least 20 letters)')
       if (!f.legalName.trim()) return setMsg("Please enter the owner's name as on ID proof")
-      if (missing.length) return setMsg('Please upload: ' + missing.map(docLabel).join(', '))
+      if (missing.length) return setMsg('Please upload or tap ❌ No for: ' + missing.map(docLabel).join(', '))
     }
     await updateShop(shop.id, { ...f, ...(submit ? { kycStatus: 'submitted' } : {}) })
     setMsg(submit ? 'Sent to Mee Bazar for verification ✓' : 'Saved ✓')
@@ -171,13 +209,14 @@ export function ShopProfileEditor({ shop }) {
 
       <b style={{ marginTop: 8 }}>Documents</b>
       <small className="muted">Photos or PDF. Only you and Mee Bazar admin can see these.</small>
-      {docs.map((d) => (
-        <div key={d.path} className="doc-row">
+      {uploadedDocs(docs).map((d) => (
+        <div key={docKey(d)} className="doc-row">
           <span>📄 {docLabel(d.type)}<small className="muted"> · {d.name}</small></span>
           <button type="button" className="icon-btn" onClick={() => removeDoc(d)} aria-label="Remove">🗑️</button>
         </div>
       ))}
-      {missing.length > 0 && <small className="error-text">Still needed: {missing.map(docLabel).join(', ')}</small>}
+      <DocYesNo category={shop.category} docs={docs} docType={docType} setDocType={setDocType} onNo={sayNo} onUndo={undoNo} />
+      {missing.length > 0 && <small className="error-text">Still needed: {missing.map(docLabel).join(', ')} (✅ Yes / ❌ No ఎంచుకోండి)</small>}
       <div className="doc-add">
         <select value={docType} onChange={(e) => setDocType(e.target.value)}>
           {DOC_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -197,6 +236,7 @@ export function ShopProfileEditor({ shop }) {
 // Admin: open a private document in a new tab (link is valid for 10 minutes).
 export function DocLink({ doc }) {
   const [busy, setBusy] = useState(false)
+  if (doc?.none) return <span className="doc-none">❌ {docLabel(doc.type)}: not available</span>
   async function open() {
     setBusy(true)
     const w = window.open('', '_blank')
@@ -228,6 +268,14 @@ export function SalesShopDocs({ shop }) {
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const missing = requiredDocs(shop.category).filter((t) => !docs.some((d) => d.type === t))
+  async function saveDocs(next) {
+    setDocs(next)
+    await updateShop(shop.id, { kycDocs: next })
+    const nextMissing = requiredDocs(shop.category).find((t) => !next.some((d) => d.type === t))
+    setDocType(nextMissing || 'other')
+  }
+  const sayNo = (t) => saveDocs([...docs.filter((d) => d.type !== t || !d.none), noDoc(t)])
+  const undoNo = (t) => saveDocs(docs.filter((d) => !(d.type === t && d.none)))
 
   async function addDoc(e) {
     const file = e.target.files?.[0]
@@ -237,21 +285,17 @@ export function SalesShopDocs({ shop }) {
     const r = await uploadKycDoc(file, docType, shop.ownerId)
     setBusy(false)
     if (r.error) return setMsg(r.error)
-    const next = [...docs, r.doc]
-    setDocs(next)
-    await updateShop(shop.id, { kycDocs: next })
-    const nextMissing = requiredDocs(shop.category).find((t) => !next.some((d) => d.type === t))
-    if (nextMissing) setDocType(nextMissing)
+    await saveDocs([...docs.filter((d) => !(d.type === r.doc.type && d.none)), r.doc])
     setMsg(docLabel(r.doc.type) + ' uploaded ✓')
   }
   async function removeDoc(d) {
-    const next = docs.filter((x) => x.path !== d.path)
+    const next = docs.filter((x) => x !== d)
     setDocs(next)
     await updateShop(shop.id, { kycDocs: next })
   }
   async function submit() {
     if (!legalName.trim()) return setMsg('Owner peru (ID lo unnattu) type cheyandi')
-    if (missing.length) return setMsg('Inka upload cheyali: ' + missing.map(docLabel).join(', '))
+    if (missing.length) return setMsg('Inka upload cheyali leda ❌ No nokkandi: ' + missing.map(docLabel).join(', '))
     await updateShop(shop.id, { legalName: legalName.trim(), kycDocs: docs, kycStatus: 'submitted' })
     setMsg('Verification ki pampamu ✓')
   }
@@ -268,8 +312,8 @@ export function SalesShopDocs({ shop }) {
           <button type="button" className="btn sm" disabled={legalName.trim() === (shop.legalName || '')} onClick={() => updateShop(shop.id, { legalName: legalName.trim() })}>Save</button>
         </span>
       </label>
-      {docs.map((d) => (
-        <div key={d.path} className="doc-row">
+      {uploadedDocs(docs).map((d) => (
+        <div key={docKey(d)} className="doc-row">
           <span>📄 {docLabel(d.type)}<small className="muted"> · {d.name}</small></span>
           <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <DocLink doc={d} />
@@ -277,7 +321,8 @@ export function SalesShopDocs({ shop }) {
           </span>
         </div>
       ))}
-      {missing.length > 0 && <small className="error-text">Inka kavali: {missing.map(docLabel).join(', ')}</small>}
+      <DocYesNo category={shop.category} docs={docs} docType={docType} setDocType={setDocType} onNo={sayNo} onUndo={undoNo} />
+      {missing.length > 0 && <small className="error-text">Inka kavali: {missing.map(docLabel).join(', ')} (✅ Yes / ❌ No)</small>}
       <label>Document type
         <select value={docType} onChange={(e) => setDocType(e.target.value)}>
           {DOC_TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}

@@ -754,3 +754,10 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .self-del-box { margin: 6px 0; }
 .self-del-box .actions { margin-top: 6px; }
 .self-del-box .btn { text-decoration: none; text-align: center; }
+
+/* Documents: "Do you have it? Yes / No" */
+.doc-yesno { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.doc-row.ask { background: #f6f4ff; border-radius: 10px; padding: 8px 10px; }
+.doc-row.ask.on { outline: 2px solid var(--brand); }
+.doc-row.none { opacity: .75; }
+.doc-none { color: #b42318; font-size: 13px; }

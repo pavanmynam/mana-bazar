@@ -43,8 +43,11 @@ export async function onboardShop(request) {
   const photoUrl = /^https:\/\//.test(String(b.photoUrl || '')) ? clean(b.photoUrl, 500) : null
   // KYC files the BDM already uploaded into their own private folder while filling the form.
   const DOC_TYPES = ['owner_id', 'shop_proof', 'fssai', 'drug_licence', 'trade_licence', 'gst', 'other']
-  const docs = (Array.isArray(b.kycDocs) ? b.kycDocs : []).slice(0, 10)
-    .filter((d) => d && DOC_TYPES.includes(d.type) && typeof d.path === 'string' && d.path.startsWith(user.id + '/') && !d.path.includes('..'))
+  const all = (Array.isArray(b.kycDocs) ? b.kycDocs : []).slice(0, 10)
+  const docs = all.filter((d) => d && !d.none && DOC_TYPES.includes(d.type) && typeof d.path === 'string' && d.path.startsWith(user.id + '/') && !d.path.includes('..'))
+  // Documents the owner doesn't have ("No"): kept as { type, none: true } so admin sees "not available".
+  const noDocs = [...new Set(all.filter((d) => d && d.none && DOC_TYPES.includes(d.type)).map((d) => d.type))]
+    .map((type) => ({ type, none: true, name: 'Not available', uploadedAt: new Date().toISOString() }))
   if (phone.length !== 10) return json({ error: 'Enter the owner\'s 10-digit mobile number' }, 400)
   if (password.length < 6) return json({ error: 'Password must be at least 6 characters (owner should type it)' }, 400)
   if (!ownerName || !shopName) return json({ error: 'Owner name and shop name are required' }, 400)
@@ -79,7 +82,7 @@ export async function onboardShop(request) {
       },
     })
     // Move the KYC files into the owner's folder (owner + admin can open them), all at once.
-    if (docs.length) {
+    if (docs.length || noDocs.length) {
       const moved = await Promise.all(docs.map(async (d) => {
         const dest = `${ownerId}/${d.path.split('/').pop()}`
         const r = await fetch(`${env.supabaseUrl}/storage/v1/object/move`, {
@@ -89,7 +92,7 @@ export async function onboardShop(request) {
         }).catch(() => null)
         return { type: d.type, path: r?.ok ? dest : d.path, name: clean(d.name, 120), uploadedAt: clean(d.uploadedAt, 40) || new Date().toISOString() }
       }))
-      const [upd] = await db(`shops?id=eq.${shop.id}`, { method: 'PATCH', body: { kyc_docs: moved, ...(b.submitKyc ? { kyc_status: 'submitted' } : {}) } })
+      const [upd] = await db(`shops?id=eq.${shop.id}`, { method: 'PATCH', body: { kyc_docs: [...moved, ...noDocs], ...(b.submitKyc ? { kyc_status: 'submitted' } : {}) } })
       if (upd) Object.assign(shop, upd)
     }
     return json({ ok: true, shopId: shop.id, shop })
