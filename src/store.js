@@ -738,6 +738,7 @@ export async function pickupWithPin(orderId, pin) {
 export async function setSelfDelivery(orderId, on) {
   const { error } = await supabase.from('orders').update({ self_delivery: !!on }).eq('id', orderId)
   report(error)
+  if (!error && on) notifyStatus(orderId) // customer: "the shop will deliver your order themselves"
   await refresh()
 }
 // Shop owner: "today I deliver myself" — till midnight (IST), or off.

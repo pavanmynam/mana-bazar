@@ -122,7 +122,7 @@ export async function pushTask(task, request) {
       if (!/^[0-9a-f-]{36}$/i.test(id)) return json({ error: 'bad order' }, 400)
       const [o] = await db(`orders?id=eq.${id}&select=id,code,status,customer_id,shop_id,delivery_partner_id,self_delivery,reject_reason,total,payment_method,address,status_push_key,rider_push_at`)
       if (!o) return json({ ok: true, sent: 0 })
-      const [shop] = await db(`shops?id=eq.${o.shop_id}&select=name,owner_id`)
+      const [shop] = await db(`shops?id=eq.${o.shop_id}&select=name,owner_id,phone,self_delivery_until`)
       const parties = [o.customer_id, o.delivery_partner_id, shop?.owner_id]
       if (!parties.includes(user.id)) {
         const [me] = await db(`profiles?id=eq.${user.id}&select=role`)
@@ -132,7 +132,10 @@ export async function pushTask(task, request) {
       if (!o.delivery_partner_id && ['accepted', 'packed'].includes(o.status) && !o.rider_push_at && !o.self_delivery) {
         await alertRiders(o.id)
       }
-      const key = o.status + (o.delivery_partner_id && ['accepted', 'packed'].includes(o.status) ? ':r' : '')
+      // :r = a rider has the order, :s = the shop delivers it itself
+      const shopDelivers = !o.delivery_partner_id && (o.self_delivery || (shop?.self_delivery_until && Date.parse(shop.self_delivery_until) > Date.now()))
+      const active = ['accepted', 'packed', 'picked_up', 'out_for_delivery'].includes(o.status)
+      const key = o.status + (o.delivery_partner_id && ['accepted', 'packed'].includes(o.status) ? ':r' : shopDelivers && active ? ':s' : '')
       if (key === o.status_push_key || o.status === 'placed') return json({ ok: true, sent: 0 })
       // Claim this step so two calls don't both alert.
       const was = o.status_push_key == null ? 'is.null' : `eq.${encodeURIComponent(o.status_push_key)}`
@@ -148,6 +151,10 @@ export async function pushTask(task, request) {
         packed: { title: '📦 Your order is packed', body: o.self_delivery ? `${shopName} will deliver it to you` : `Order #${o.code} · finding a rider` },
         'accepted:r': { title: `🛵 ${rider?.name || 'Your rider'} is going to the shop`, body: `Order #${o.code} · track live in Mee Bazar` },
         'packed:r': { title: `🛵 ${rider?.name || 'Your rider'} is going to the shop`, body: `Order #${o.code} · track live in Mee Bazar` },
+        'accepted:s': { title: `🏪 ${shopName} accepted · they will deliver it themselves`, body: `Order #${o.code}${shop?.phone ? ` · Shop 📞 ${shop.phone}` : ''}` },
+        'packed:s': { title: `🏪 ${shopName} will deliver your order themselves`, body: `Order #${o.code} is packed${shop?.phone ? ` · Shop 📞 ${shop.phone}` : ''}` },
+        'picked_up:s': { title: `🏪 ${shopName} is on the way with your order`, body: 'Keep your 4-digit delivery PIN ready' },
+        'out_for_delivery:s': { title: `🏪 ${shopName} is on the way with your order`, body: 'Keep your 4-digit delivery PIN ready' },
         picked_up: { title: '🛵 Your order is on the way!', body: 'Keep your 4-digit delivery PIN ready' },
         out_for_delivery: { title: '🛵 Your order is on the way!', body: 'Keep your 4-digit delivery PIN ready' },
         delivered: { title: '🎉 Order delivered', body: `Thank you! Rate ${shopName} in Mee Bazar` },

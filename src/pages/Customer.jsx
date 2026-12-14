@@ -822,6 +822,8 @@ function TrackOrder({ db, id, back }) {
   if (!o) return null
   const shop = db.shops.find((s) => s.id === o.shopId)
   const riderUser = o.partnerId ? db.users.find((u) => u.id === o.partnerId) : null
+  // The shop delivers this order itself (ticked on the order, or "today I deliver myself").
+  const shopDelivers = !riderUser && (o.selfDelivery || shop?.selfDeliveryUntil > now)
   return (
     <>
       <button className="back" onClick={back}>← Back</button>
@@ -836,7 +838,9 @@ function TrackOrder({ db, id, back }) {
               const msg = trip?.near ? `🛵 ${riderUser?.name || 'Rider'} is almost at your door — keep the PIN ready`
                 : trip?.atShop ? `🏪 ${riderUser?.name || 'Rider'} reached the shop — picking up your order`
                   : toShop && riderUser ? `🛵 ${riderUser.name} is going to the shop to pick up`
-                    : ['accepted', 'packed'].includes(o.status) && !o.partnerId ? `${STEP_TEXT[o.status]} · finding a delivery partner` : STEP_TEXT[o.status]
+                    : shopDelivers && ['picked_up', 'out_for_delivery'].includes(o.status) ? `🏪 ${shop?.name || 'The shop'} is on the way with your order`
+                      : shopDelivers ? `${STEP_TEXT[o.status]} · 🏪 ${shop?.name || 'The shop'} will deliver it themselves`
+                        : ['accepted', 'packed'].includes(o.status) && !o.partnerId ? `${STEP_TEXT[o.status]} · finding a delivery partner` : STEP_TEXT[o.status]
               return <><small>{msg}</small><b>{m > 0 ? `Arriving in ${m} min${m > 1 ? 's' : ''}` : 'Arriving any moment'}</b>{rider && trip && <small>{trip.km < 1 ? Math.round(trip.km * 1000) + ' m' : trip.km.toFixed(1) + ' km'} away</small>}</>
             })()}
             {rider && o.status !== 'delivered' && <span className="live-dot">LIVE</span>}
@@ -855,7 +859,11 @@ function TrackOrder({ db, id, back }) {
             <small>Tell this PIN to the rider only when you get your order. The rider can't finish the delivery without it.{/Receiver:/.test(o.note || '') ? ' Share it with the person receiving the order.' : ''}</small>
           </div>
         )}
-        {!riderUser && o.selfDelivery && ACTIVE.includes(o.status) && <div className="rider-chip">🏪 <b>{shop?.name}</b> is delivering your order themselves · <a className="btn sm" href={`tel:${shop?.phone}`}>📞 Call shop</a></div>}
+        {shopDelivers && ACTIVE.includes(o.status) && o.status !== 'placed' && (
+          <div className="rider-chip"><span className="rider-av">🏪</span><span><b>{shop?.name}</b><small style={{ display: 'block', width: 'auto' }}>The shop is delivering your order themselves</small></span>
+            {shop?.phone && <a className="btn sm primary" href={`tel:${shop.phone}`}>📞 Call shop</a>}
+          </div>
+        )}
         {riderUser && ACTIVE.includes(o.status) && (
           <div className="rider-chip"><span className="rider-av">{(riderUser.name || 'R')[0].toUpperCase()}</span><span><b>{riderUser.name}</b><small style={{ display: 'block', width: 'auto' }}>Your delivery partner · 🛵</small></span>
             {riderUser.phone && <a className="btn sm primary" href={`tel:${riderUser.phone}`}>📞 Call</a>}
