@@ -468,6 +468,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   const [receiver, setReceiver] = useState({ name: '', phone: '' })
   const [saveAddr, setSaveAddr] = useState(true)
   const [locOpen, setLocOpen] = useState(false)
+  const [farKm, setFarKm] = useState('') // the saved map location is too far from this shop
   const [upiConfirmed, setUpiConfirmed] = useState(false)
   const [placing, setPlacing] = useState(false)
   const [promo, setPromo] = useState(null) // { code, discount, description }
@@ -505,6 +506,10 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
     setPlacing(false)
     if (res.error) {
       if (/promo/i.test(res.error)) setPromo(null)
+      // Too far: nearly always an old map location on the phone (the typed address is not used
+      // for distance), so say that and open the location box instead of a dead-end message.
+      const far = /([\d.]+) km దూరం/.exec(res.error)
+      if (far) { setFarKm(far[1]); setLocOpen(true); return }
       return alert(res.error)
     }
     if (payment === 'RAZORPAY') {
@@ -540,7 +545,8 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
           <span className="loc-text"><small>Delivering to</small><b>{dloc?.label || 'Set delivery location'}</b></span>
           <button type="button" className="btn sm" onClick={() => setLocOpen(true)}>Change</button>
         </div>
-        {locOpen && <LocationSheet userId={where === 'mine' ? user.id : null} onClose={() => setLocOpen(false)} />}
+        {locOpen && <LocationSheet userId={where === 'mine' ? user.id : null} onClose={() => setLocOpen(false)} onSaved={() => setFarKm('')}
+          note={farKm ? <>⚠️ Phone lo save ayina location “{dloc?.label || 'old location'}” ee shop nundi <b>{farKm} km</b> dooram lo undi. Meeru ippudu unna chota ki delivery kavalante kinda <b>Use my current location</b> nokkandi.<br />మీ సేవ్ అయిన లొకేషన్ పాతది కావచ్చు — కింద బటన్ నొక్కి సరిచేసి, మళ్ళీ ఆర్డర్ చేయండి.</> : null} />}
         <div className="chips addr-choice">
           <button type="button" className={where === 'mine' ? 'active' : ''} onClick={() => { setWhere('mine'); setAddress(user.address || ''); if (user.lat != null) saveLocation({ lat: user.lat, lng: user.lng, label: 'My address', source: 'profile' }, null) }}>🏠 My address</button>
           <button type="button" className={where === 'other' ? 'active' : ''} onClick={() => { setWhere('other'); setAddress(''); setLocOpen(true) }}>📍 Different address</button>

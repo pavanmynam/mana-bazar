@@ -64,7 +64,8 @@ export function gpsFix() {
 }
 
 // Bottom sheet to set the delivery location.
-export function LocationSheet({ userId, onClose, required }) {
+export function LocationSheet({ userId, onClose, required, note, onSaved }) {
+  const save = (loc) => { saveLocation(loc, userId); onSaved?.(); onClose() }
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState('')
   const [q, setQ] = useState('')
@@ -81,7 +82,7 @@ export function LocationSheet({ userId, onClose, required }) {
         setPending(loc)
         setMsg(`This location is only accurate to about ${(fix.accuracy / 1000).toFixed(1)} km (computers guess from Wi-Fi). Is "${label}" right? If not, search your area below.`)
       } else {
-        saveLocation(loc, userId); onClose()
+        save(loc)
       }
     } catch (e) { setMsg(e.message) }
     setBusy('')
@@ -103,13 +104,13 @@ export function LocationSheet({ userId, onClose, required }) {
       <div className="sheet loc-sheet" onClick={(e) => e.stopPropagation()} role="dialog" aria-label="Delivery location">
         {!required && <button className="sheet-close" onClick={onClose} aria-label="Close">✕</button>}
         <h3>📍 Where should we deliver?</h3>
-        <p className="muted">We show shops near this place first.</p>
+        {note ? <div className="warn">{note}</div> : <p className="muted">We show shops near this place first.</p>}
         <button className="btn primary block" disabled={!!busy} onClick={useGps}>
           {busy === 'gps' ? 'Finding you…' : '🎯 Use my current location'}
         </button>
         {pending && (
           <div className="actions">
-            <button className="btn" onClick={() => { saveLocation(pending, userId); onClose() }}>Yes, use {pending.label}</button>
+            <button className="btn" onClick={() => save(pending)}>Yes, use {pending.label}</button>
           </div>
         )}
         <div className="or-line"><span>or search your area</span></div>
@@ -119,7 +120,7 @@ export function LocationSheet({ userId, onClose, required }) {
         </form>
         {msg && <small className="error-text">{msg}</small>}
         {results && results.map((r) => (
-          <button key={`${r.lat},${r.lng}`} className="loc-result" onClick={() => { saveLocation({ ...r, source: 'search' }, userId); onClose() }}>
+          <button key={`${r.lat},${r.lng}`} className="loc-result" onClick={() => save({ ...r, source: 'search' })}>
             <b>📍 {r.label}</b><small>{r.detail}</small>
           </button>
         ))}
