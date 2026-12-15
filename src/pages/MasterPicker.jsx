@@ -4,6 +4,8 @@ import PriceRule, { priceFromRule } from './PriceRule'
 import { PhotoStrip } from './NameSuggest'
 import SizeInput from './SizeInput'
 import { sizeFactor, scalePrice } from '../size'
+import FishSizes from './FishSizes'
+import { fishUnit, parseFishUnit, isFishItem } from '../fish'
 
 // Shop owner: "Add from Mee Bazar catalog". Shows the master list of common
 // items for the shop's category (milk, groceries, footwear, bakery…) with
@@ -27,7 +29,11 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
 
   const have = useMemo(() => new Set(existing.map((p) => norm(p.name) + '|' + norm(p.unit))), [existing])
 
-  const toRow = (m) => ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: have.has(norm(m.name) + '|' + norm(m.unit)), busy: false, on: false })
+  // Live fish: one catalog row can add several products (pair / single × size).
+  const haveFish = (x, per, size) => have.has(norm(x.name) + '|' + norm(fishUnit(per, size)))
+  const inShop = useMemo(() => new Set(existing.filter((p) => parseFishUnit(p.unit)).map((p) => norm(p.name))), [existing])
+  const toRow = (m) => isFishItem(m.category, m.type, m.unit) ? ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: false, added: inShop.has(norm(m.name)),
+    fish: { per: parseFishUnit(m.unit).per, sizes: {} }, busy: false, on: false }) : ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: have.has(norm(m.name) + '|' + norm(m.unit)), busy: false, on: false })
 
   // First the common (curated) items of the category; the big catalog only through search.
   useEffect(() => {
@@ -35,7 +41,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
     setItems(null); setType(''); setErr(''); setHits(null)
     fetchMaster(cat).then((list) => {
       if (!live) return
-      setItems(list.filter((m) => m.active).map(toRow).map((x) => ({ ...x, on: starter && !x.dup && cat === shop.category })))
+      setItems(list.filter((m) => m.active).map(toRow).map((x) => ({ ...x, on: starter && !x.dup && !x.added && cat === shop.category })))
     })
     return () => { live = false }
   }, [cat, have, starter, shop.category]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -86,6 +92,11 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
 
   // Why a ticked item can't be saved yet ('' = ready).
   const problem = (x) => {
+    if (x.fish) {
+      const prices = Object.values(x.fish.sizes)
+      if (!prices.length && haveFish(x, x.fish.per, '')) return 'size'
+      return (prices.length ? prices : [x.price]).every((p) => Number(p) > 0) ? '' : 'price'
+    }
     if (!String(x.unit || '').trim() || /^[A-Za-z]+$/.test(String(x.unit).trim())) return 'size'
     if (!(Number(x.price) > 0)) return 'price'
     if (Number(x.mrpIn) > 0 && Number(x.mrpIn) < Number(x.price)) return 'mrp'
@@ -108,7 +119,13 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
     const needText = [need.price && `${need.price} items ki price`, need.size && `${need.size} items ki size`, need.mrp && `${need.mrp} items lo MRP < price`].filter(Boolean).join(', ')
     if (!ready.length) { setErr(`❗ ${needText} type cheyandi (red lo unnayi)`); showFirst(wait[0].id); return }
     setErr(''); setSaving(true)
-    const r = await saveProductsBulk(shop.id, ready.map((x) => {
+    const r = await saveProductsBulk(shop.id, ready.flatMap((x) => {
+      if (x.fish) {
+        const sizes = Object.entries(x.fish.sizes)
+        return (sizes.length ? sizes : [['', x.price]]).map(([s, p]) => ({
+          name: x.name, unit: fishUnit(x.fish.per, s), emoji: x.emoji, type: x.type, images: x.image ? [x.image] : [], price: Number(p), mrp: Number(p),
+        }))
+      }
       const price = Number(x.price)
       return {
         name: x.name, unit: x.unit, emoji: x.emoji, type: x.type, barcode: x.barcode,
@@ -118,7 +135,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
     setSaving(false)
     if (r.error) return setErr(r.error)
     const done = new Set(ready.map((x) => x.id))
-    setItems((list) => list.map((x) => (done.has(x.id) ? { ...x, on: false, dup: true } : x)))
+    setItems((list) => list.map((x) => (done.has(x.id) ? { ...x, on: false, dup: !x.fish, added: true } : x)))
     if (wait.length) {
       setErr(`✅ ${r.count} items save ayyayi. ❗ Inka ${needText} type chesi malli Save nokkandi (red lo unnayi)`)
       showFirst(wait[0].id)
@@ -183,14 +200,26 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
                   )}
                 <div style={{ flex: 1, minWidth: 0 }} onClick={() => !x.dup && set(x.id, { on: !x.on })}>
                   <b className="pick-name">{x.name}</b>
-                  <div><small className="pick-sub">{x.unit}{x.type ? ` · ${x.type}` : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
+                  <div><small className="pick-sub">{x.unit}{x.type ? ` · ${x.type}` : ''}{x.fish && x.added ? ' · ✔ in your shop, tick to add a size' : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
                 </div>
                 {!x.image && <button type="button" className="btn sm" onClick={() => set(x.id, { findPhoto: !x.findPhoto })} aria-label="Find photo online">🔍</button>}
               </div>
               {!x.image && x.findPhoto && <PhotoStrip q={x.name} onPhoto={(u) => { set(x.id, { image: u, findPhoto: false }); offerMasterPhoto(x.id, u) }} />}
               {x.dup
                 ? <small className="muted">✔ Already in your shop</small>
-                : x.on && (
+                : x.on && x.fish ? (
+                  <FishSizes value={x.fish} price={x.price} checked={checked} have={(s) => haveFish(x, x.fish.per, s)}
+                    onPrice={(price) => set(x.id, { price, ref: null })}
+                    onSizes={(sizes) => set(x.id, { fish: { ...x.fish, sizes } })}
+                    onPer={(per) => {
+                      if (per === x.fish.per) return
+                      // 1 pair = 2 fish: only our own filled-in price is changed, never one the owner typed.
+                      const f = per === 'pair' ? 2 : 0.5
+                      const auto = String(x.price) === String(x.mrpIn)
+                      const sizes = Object.fromEntries(Object.entries(x.fish.sizes).filter(([s]) => !haveFish(x, per, s)))
+                      set(x.id, { unit: fishUnit(per), fish: { per, sizes }, mrpIn: scalePrice(x.mrpIn, f), price: auto ? scalePrice(x.price, f) : x.price })
+                    }} />
+                ) : x.on && (
                   <div className="vscan-grid size3">
                     <SizeInput value={x.unit} onChange={(unit) => {
                       // A bigger / smaller pack: scale the prices with it (2 kg = 2 × 1 kg).

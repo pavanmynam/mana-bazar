@@ -13,6 +13,7 @@ import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Scanner, { lookupBarcode } from './Scanner'
 import VideoItems from './VideoItems'
 import MasterPicker from './MasterPicker'
+import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
 import { NameSuggest, PhotoStrip } from './NameSuggest'
 import { importPhoto } from '../productInfo'
 import FastScan from './FastScan'
@@ -364,6 +365,8 @@ export const PRODUCT_TYPES = {
   stationery: ['Notebooks', 'Pens & Pencils', 'Art & Craft', 'Office', 'School Kits'],
   books: ['Textbooks', 'Competitive Exams', 'Novels', 'Children', 'Telugu Books'],
   pets: ['Dog Food', 'Cat Food', 'Bird & Fish Food', 'Treats', 'Toys & Accessories', 'Grooming', 'Pet Health'],
+  aquarium: ['Fish', 'Tanks & Equipment', 'Food & Care', 'Decoration'],
+  nursery: ['Flowering', 'Trees', 'Fruit & Kitchen', 'Indoor & Pooja', 'Pots & Garden'],
   sports: ['Cricket', 'Badminton', 'Football', 'Gym & Fitness', 'Yoga', 'Cycling', 'Sportswear'],
   toys: ['Soft Toys', 'Board Games', 'Puzzles', 'Remote Control', 'Dolls', 'Educational', 'Outdoor Play'],
   home_kitchen: ['Cookware', 'Pressure Cookers', 'Storage & Containers', 'Bottles & Tiffins', 'Cleaning', 'Home Decor', 'Bath'],
@@ -515,6 +518,21 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
               </span>
             </label>
           </div>
+          {isFishItem(shop.category, edit.type) && (() => {
+            const f = parseFishUnit(edit.unit)
+            const per = f?.per || 'pair', size = f?.size || ''
+            return (
+              <div className="fish-sizes">
+                <small>Sold as · ఎలా అమ్ముతారు? Price changes with size — save each size separately · ప్రతి సైజ్‌కి వేరే ధర</small>
+                <div className="chips">
+                  {FISH_PER.map(([id, en, te]) => <button type="button" key={id} className={f && per === id ? 'active' : ''} onClick={() => setEdit({ ...edit, unit: fishUnit(id, size) })}>{en} · {te}</button>)}
+                </div>
+                <div className="chips">
+                  {FISH_SIZES.map(([s, te]) => <button type="button" key={s} className={size === s ? 'active' : ''} onClick={() => setEdit({ ...edit, unit: fishUnit(per, size === s ? '' : s) })}>{s} · {te}</button>)}
+                </div>
+              </div>
+            )
+          })()}
           {shop.category === 'medical' && !OTC_ONLY && (
             <label className="check-row"><input type="checkbox" checked={!!edit.rxRequired} onChange={(e) => setEdit({ ...edit, rxRequired: e.target.checked })} />
               ℞ Needs a prescription (Schedule H / H1 medicine) <small className="muted">· ప్రిస్క్రిప్షన్ ఉంటేనే అమ్మాలి</small></label>

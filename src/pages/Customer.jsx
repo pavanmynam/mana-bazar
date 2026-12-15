@@ -1,3 +1,4 @@
+import { groupFishSizes, fishSizesOf } from '../fish'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
@@ -330,8 +331,8 @@ function ShopPage({ db, cart, shopId, back }) {
   if (!shop) return <><button className="back" onClick={back}>← Back</button><div className="empty">Shop not found</div></>
   const types = [...new Set(all.map((p) => p.type).filter(Boolean))]
   const query = q.trim().toLowerCase()
-  const products = all.filter((p) => (!type || p.type === type) &&
-    (!query || p.name.toLowerCase().includes(query) || (p.type || '').toLowerCase().includes(query) || (p.barcode && p.barcode === q.trim())))
+  const products = groupFishSizes(all.filter((p) => (!type || p.type === type) &&
+    (!query || p.name.toLowerCase().includes(query) || (p.type || '').toLowerCase().includes(query) || (p.barcode && p.barcode === q.trim()))))
   const qty = (pid) => (cart?.shopId === shopId ? cart.items.find((x) => x.productId === pid)?.qty || 0 : 0)
   const c = CATEGORIES.find((x) => x.id === shop.category)
   // Show products grouped under their type, like sections in Zepto/Instamart.
@@ -412,14 +413,15 @@ function ShopPage({ db, cart, shopId, back }) {
         </section>
       ))}
       <ShowMore shown={shownCount} total={products.length} sentinel={sentinel} more={more} />
-      {detail && <ProductDetail p={db.products.find((x) => x.id === detail.id) || detail} controls={addControls} onClose={() => setDetail(null)} />}
+      {detail && <ProductDetail p={db.products.find((x) => x.id === detail.id) || detail} all={all} onPick={setDetail} controls={addControls} onClose={() => setDetail(null)} />}
       <ShopReviews shopId={shopId} count={shop.ratingCount} />
       {cart?.shopId === shopId && <div style={{ height: 60 }} />}
     </>
   )
 }
 
-function ProductDetail({ p, controls, onClose }) {
+function ProductDetail({ p, all, onPick, controls, onClose }) {
+  const sizes = fishSizesOf(p, all) // same fish in other sizes
   const [i, setI] = useState(0)
   const imgs = p.images || []
   return (
@@ -438,6 +440,11 @@ function ProductDetail({ p, controls, onClose }) {
         ) : <div className="sheet-emoji">{p.emoji || '📦'}</div>}
         <h3>{p.name}</h3>
         <p className="muted">{p.unit}{p.type ? ` · ${p.type}` : ''}</p>
+        {sizes.length > 1 && (
+          <div className="chips fish-pick" aria-label="Sizes">
+            {sizes.map((x) => <button key={x.id} className={x.id === p.id ? 'active' : ''} onClick={() => onPick(x)}>{x.unit.replace(/^1 /, '')} · {money(x.price)}</button>)}
+          </div>
+        )}
         {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
         <div className="row">
           <div>

@@ -782,3 +782,10 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .pay-row > span:first-child { display: flex; flex-direction: column; }
 .pay-btns { display: flex; gap: 6px; }
 .pay-btns a.btn { text-decoration: none; }
+
+/* Live fish: pair / single and a price per size */
+.fish-sizes { display: grid; gap: 6px; margin-top: 8px; }
+.fish-sizes .chips { gap: 6px; margin: 0; }
+.fish-sizes .chips button { padding: 9px 12px; font-size: 12px; }
+.fish-sizes .chips button:disabled { opacity: .55; }
+.sheet .fish-pick { margin: 8px 0; }
