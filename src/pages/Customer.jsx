@@ -1,5 +1,5 @@
 import { groupFishSizes, fishSizesOf } from '../fish'
-import { hoursText, nextOpen } from '../hours'
+import { todayText, nextOpen } from '../hours'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
@@ -377,7 +377,7 @@ function ShopPage({ db, cart, shopId, back }) {
           <div className="meta">
             <span className="rating">★ {shop.rating}{shop.ratingCount ? ` (${shop.ratingCount})` : ''}</span>
             <span>🛵 {shop.eta}-{shop.eta + 10} min</span>
-            {shop.hours && <span>🕒 {hoursText(shop.hours)}</span>}
+            {shop.hours && <span>🕒 {todayText(shop.hours)}</span>}
             <span>📞 {shop.phone}</span>
           </div>
         </div>

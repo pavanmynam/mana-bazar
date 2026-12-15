@@ -15,7 +15,7 @@ import VideoItems from './VideoItems'
 import MasterPicker from './MasterPicker'
 import SizeInput from './SizeInput'
 import ShopHours from './ShopHours'
-import { hoursText, nextOpen } from '../hours'
+import { todayText, nextOpen } from '../hours'
 import { sizeIncomplete } from '../measure'
 import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
 import { NameSuggest, PhotoStrip } from './NameSuggest'
@@ -124,7 +124,7 @@ export default function Owner({ user }) {
           </label>
         </div>
         {shop.on && !shop.open && (
-          <div className="note">🕒 Shop timings prakaram ippudu CLOSED{nextOpen(shop.hours) ? <> · <b>{nextOpen(shop.hours)}</b> ki open avutundi</> : null} ({hoursText(shop.hours)}).
+          <div className="note">🕒 Shop timings prakaram ippudu CLOSED{nextOpen(shop.hours) ? <> · <b>{nextOpen(shop.hours)}</b> ki open avutundi</> : null} ({todayText(shop.hours)}).
             {' '}<button className="link" onClick={() => setTab('shop')}>Timings marchandi</button></div>
         )}
         {tab === 'orders' && <Orders db={db} orders={orders} shop={shop} />}

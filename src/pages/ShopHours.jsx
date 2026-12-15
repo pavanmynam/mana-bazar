@@ -1,56 +1,75 @@
 import { useState } from 'react'
 import { updateShop } from '../store'
-import { DAYS, validHours, hoursText } from '../hours'
+import { DAYS, WEEK, validHours, hoursText } from '../hours'
 
-// Shop timings: the owner (or the BDM) sets open / close time, an afternoon
-// break and weekly holidays. The shop then opens and closes by itself.
+const START = ['07:00', '21:00']
+
+// Shop timings: the owner (or the BDM) sets On / Off and open / close time for
+// each day, Monday to Sunday, and an optional break. The shop then opens and
+// closes by itself.
 export default function ShopHours({ shop }) {
-  const h = shop.hours
-  const [on, setOn] = useState(validHours(h))
-  const [f, setF] = useState({ open: h?.open || '07:00', close: h?.close || '21:00', hasBreak: !!h?.breakFrom, breakFrom: h?.breakFrom || '13:00', breakTo: h?.breakTo || '16:00', off: h?.off || [] })
+  const h = validHours(shop.hours) ? shop.hours : null
+  const [on, setOn] = useState(!!h)
+  // a day that is Off keeps its times here, so switching it On again brings them back
+  const [days, setDays] = useState(DAYS.map((_, d) => { const t = h ? h.days[d] : START; return { on: !!t, open: (t || START)[0], close: (t || START)[1] } }))
+  const [brk, setBrk] = useState({ on: !!h?.breakFrom, from: h?.breakFrom || '13:00', to: h?.breakTo || '16:00' })
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
-  const set = (patch) => { setF((x) => ({ ...x, ...patch })); setMsg('') }
-  const value = { open: f.open, close: f.close, ...(f.hasBreak ? { breakFrom: f.breakFrom, breakTo: f.breakTo } : {}), off: [...f.off].sort() }
+  const setDay = (d, patch) => { setDays((l) => l.map((x, i) => (i === d ? { ...x, ...patch } : x))); setMsg('') }
+  const value = { days: days.map((x) => (x.on ? [x.open, x.close] : null)), ...(brk.on ? { breakFrom: brk.from, breakTo: brk.to } : {}) }
+
   async function save() {
-    if (on && (!validHours(value) || (f.hasBreak && (!f.breakFrom || !f.breakTo)))) return setMsg('Anni times pettandi')
-    if (on && f.hasBreak && f.breakFrom === f.breakTo) return setMsg('Break start, end time okate unnayi')
-    if (on && f.off.length === 7) return setMsg('7 days holiday pettaru. Kaneesam oka roju open undali')
+    if (on) {
+      const bad = WEEK.find((d) => days[d].on && (!days[d].open || !days[d].close))
+      if (bad !== undefined) return setMsg(`${DAYS[bad][0]}: open, close time pettandi`)
+      if (!days.some((x) => x.on)) return setMsg('Anni rojulu Off lo unnayi. Kaneesam oka roju On cheyandi')
+      if (brk.on && (!brk.from || !brk.to || brk.from === brk.to)) return setMsg('Break start, end time sariga pettandi')
+    }
     setBusy(true)
     const err = await updateShop(shop.id, { hours: on ? value : null })
     setBusy(false)
     setMsg(err ? 'Save avvaledu, malli try cheyandi' : 'Saved ✓')
   }
+  const toggle = (checked, onChange, label) => (
+    <label className="switch-toggle sm">
+      <input type="checkbox" checked={checked} aria-label={label} onChange={(e) => onChange(e.target.checked)} />
+      <span className="slider" /><small>{checked ? 'On' : 'Off'}</small>
+    </label>
+  )
   return (
     <div className="card form">
-      <h3>🕒 Shop timings · షాప్ టైమింగ్స్</h3>
-      <label className="check-row"><input type="checkbox" checked={on} onChange={(e) => { setOn(e.target.checked); setMsg('') }} />
-        Open and close by time · టైమ్ ప్రకారం తానే ఓపెన్, క్లోజ్ అవ్వాలి</label>
+      <div className="row"><h3>🕒 Shop timings · షాప్ టైమింగ్స్</h3>{toggle(on, (v) => { setOn(v); setMsg('') }, 'Shop timings')}</div>
       {on ? (
         <>
-          <div className="hours-row">
-            <label>Open · తెరిచే టైమ్<input type="time" value={f.open} onChange={(e) => set({ open: e.target.value })} /></label>
-            <label>Close · మూసే టైమ్<input type="time" value={f.close} onChange={(e) => set({ close: e.target.value })} /></label>
-          </div>
-          <label className="check-row"><input type="checkbox" checked={f.hasBreak} onChange={(e) => set({ hasBreak: e.target.checked })} /> Afternoon break · మధ్యాహ్నం బ్రేక్</label>
-          {f.hasBreak && (
-            <div className="hours-row">
-              <label>Break from<input type="time" value={f.breakFrom} onChange={(e) => set({ breakFrom: e.target.value })} /></label>
-              <label>Break to<input type="time" value={f.breakTo} onChange={(e) => set({ breakTo: e.target.value })} /></label>
-            </div>
-          )}
-          <small>Weekly holiday (tap) · వారం సెలవు</small>
-          <div className="chips">
-            {DAYS.map(([en, te], d) => (
-              <button type="button" key={en} aria-pressed={f.off.includes(d)} className={f.off.includes(d) ? 'active' : ''}
-                onClick={() => set({ off: f.off.includes(d) ? f.off.filter((x) => x !== d) : [...f.off, d] })}>{en} · {te}</button>
+          <div className="hours-week">
+            {WEEK.map((d) => (
+              <div key={d} className={'hours-day' + (days[d].on ? '' : ' off')}>
+                <span><b>{DAYS[d][0]}</b><small>{DAYS[d][1]}</small></span>
+                {toggle(days[d].on, (v) => setDay(d, { on: v }), `${DAYS[d][0]} on or off`)}
+                {days[d].on ? (
+                  <span className="hours-times">
+                    <input type="time" aria-label={`${DAYS[d][0]} open`} value={days[d].open} onChange={(e) => setDay(d, { open: e.target.value })} />
+                    <i>–</i>
+                    <input type="time" aria-label={`${DAYS[d][0]} close`} value={days[d].close} onChange={(e) => setDay(d, { close: e.target.value })} />
+                  </span>
+                ) : <span className="hours-times muted">Closed · సెలవు</span>}
+              </div>
             ))}
           </div>
-          <div className="note" style={{ margin: '10px 0' }}>Customer ki: <b>{hoursText(value) || '—'}</b></div>
+          <button type="button" className="btn sm" onClick={() => { setDays((l) => l.map((x) => ({ ...x, open: l[1].open, close: l[1].close }))); setMsg('') }}>📋 Monday time anni rojulaki pettu</button>
+          <label className="check-row"><input type="checkbox" checked={brk.on} onChange={(e) => { setBrk({ ...brk, on: e.target.checked }); setMsg('') }} /> Afternoon break · మధ్యాహ్నం బ్రేక్</label>
+          {brk.on && (
+            <span className="hours-times">
+              <input type="time" aria-label="Break from" value={brk.from} onChange={(e) => { setBrk({ ...brk, from: e.target.value }); setMsg('') }} />
+              <i>–</i>
+              <input type="time" aria-label="Break to" value={brk.to} onChange={(e) => { setBrk({ ...brk, to: e.target.value }); setMsg('') }} />
+            </span>
+          )}
+          <div className="note hours-note">Customer ki: <b>{days.every((x) => !x.on || (x.open && x.close)) ? hoursText({ ...value, ...(brk.on && !(brk.from && brk.to) ? { breakFrom: '', breakTo: '' } : {}) }) : '—'}</b></div>
         </>
       ) : <small className="muted">Off unte, paina OPEN / CLOSED switch tho ne shop open, close avutundi.</small>}
       {msg && <div><small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small></div>}
-      <button type="button" className="btn primary" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save timings'}</button>
+      <button type="button" className="btn primary block" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save timings'}</button>
     </div>
   )
 }

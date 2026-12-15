@@ -800,5 +800,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .vscan-grid.size3 { grid-template-columns: 1fr 1fr 1fr; }
 
 /* Shop timings */
-.hours-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.hours-row input { min-width: 0; width: 100%; }
+.hours-week { display: grid; gap: 0; margin: 4px 0 10px; }
+.hours-day { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.hours-day > span:first-child { display: flex; align-items: baseline; gap: 8px; }
+.hours-day .hours-times:not(.muted) { grid-column: 1 / -1; }
+.hours-day .hours-times.muted { grid-column: 1 / -1; font-size: 12px; }
+.hours-day > span:first-child small { font-size: 11px; color: #6b7280; }
+.hours-day.off b { opacity: .55; }
+.hours-times { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.hours-times i { font-style: normal; }
+.form .hours-times input { flex: 1 1 0; min-width: 0; width: 100%; margin: 0; padding: 8px; font-size: 14px; }
+.hours-note { margin: 10px 0; }

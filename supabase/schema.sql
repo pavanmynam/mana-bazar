@@ -3183,20 +3183,24 @@ grant execute on function public.set_items_payment(uuid,text), public.shop_confi
   public.customer_paid_fee(uuid), public.admin_mark_rider_paid(uuid[],text) to authenticated;
 
 -- ---------------------------------------------------------------------
--- SHOP TIMINGS: open / close by time, afternoon break, weekly holidays.
+-- SHOP TIMINGS: on / off and open / close time for each day, and a break.
+-- { days: [sun..sat: ["07:00","21:00"] or null], breakFrom, breakTo }
 -- null = only the owner's ON/OFF switch counts. Same rules as src/hours.js.
 -- ---------------------------------------------------------------------
 alter table public.shops add column if not exists hours jsonb;
 create or replace function public.shop_hours_valid(h jsonb) returns boolean
-language sql immutable set search_path = public as $$
-  select h is null or coalesce(
-    jsonb_typeof(h) = 'object'
-    and h->>'open'  ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
-    and h->>'close' ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
-    and (h->>'breakFrom' is null or h->>'breakFrom' ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')
-    and (h->>'breakTo'   is null or h->>'breakTo'   ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')
-    and (h->'off' is null or jsonb_typeof(h->'off') = 'array'), false)
-$$;
+language plpgsql immutable set search_path = public as $$
+declare d jsonb; re text := '^([01][0-9]|2[0-3]):[0-5][0-9]$';
+begin
+  if h is null then return true; end if;
+  if jsonb_typeof(h) <> 'object' or jsonb_typeof(h->'days') is distinct from 'array' then return false; end if;
+  if jsonb_array_length(h->'days') <> 7 then return false; end if;
+  for d in select * from jsonb_array_elements(h->'days') loop
+    if jsonb_typeof(d) = 'null' then continue; end if;
+    if jsonb_typeof(d) <> 'array' or coalesce(d->>0, '') !~ re or coalesce(d->>1, '') !~ re then return false; end if;
+  end loop;
+  return coalesce(h->>'breakFrom', '00:00') ~ re and coalesce(h->>'breakTo', '00:00') ~ re;
+end $$;
 alter table public.shops drop constraint if exists shops_hours_check;
 alter table public.shops add constraint shops_hours_check check (public.shop_hours_valid(hours));
 
@@ -3206,16 +3210,18 @@ declare
   l timestamp := at at time zone 'Asia/Kolkata';
   t text := to_char(l, 'HH24:MI');
   d int := extract(dow from l)::int;
-  o text := h->>'open';
-  c text := h->>'close';
+  a jsonb := h->'days'->d;              -- today
+  b jsonb := h->'days'->((d + 6) % 7);  -- yesterday (a shift past midnight)
   bf text := h->>'breakFrom';
   bt text := h->>'breakTo';
+  ok boolean;
 begin
-  if h is null or o is null or c is null then return true; end if;
-  if o > c and t < c then d := (d + 6) % 7; end if;  -- after midnight: still yesterday's working day
-  if coalesce(h->'off', '[]'::jsonb) @> to_jsonb(d) then return false; end if;
-  if o < c and not (t >= o and t < c) then return false; end if;
-  if o > c and not (t >= o or t < c) then return false; end if;
+  if h is null or h->'days' is null then return true; end if;
+  ok := coalesce(case when a->>0 = a->>1 then true
+                      when a->>0 < a->>1 then t >= a->>0 and t < a->>1
+                      else t >= a->>0 end, false)
+     or coalesce(b->>0 > b->>1 and t < b->>1, false);
+  if not ok then return false; end if;
   if bf < bt and t >= bf and t < bt then return false; end if;
   if bf > bt and (t >= bf or t < bt) then return false; end if;
   return true;
