@@ -811,3 +811,15 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .hours-times i { font-style: normal; }
 .form .hours-times input { flex: 1 1 0; min-width: 0; width: 100%; margin: 0; padding: 8px; font-size: 14px; }
 .hours-note { margin: 10px 0; }
+
+/* 30 km rule: shops far from the delivery location */
+.far-tag { color: var(--red); font-weight: 700; }
+.far-more { margin: 14px 0; }
+.far-hint { margin: -4px 0 10px; }
+.far-notice { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.far-notice .btn { flex-shrink: 0; }
+.far-sheet { text-align: center; }
+.far-sheet .btn { margin-top: 10px; }
+.far-icon { font-size: 40px; }
+.far-km { font-size: 30px; font-weight: 800; color: var(--red); }
+.far-change { display: block; margin: 14px auto 0; }
