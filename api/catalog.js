@@ -41,8 +41,10 @@ function cached(body) {
   return res
 }
 
-// Area tiles: 0.025° (~2.8 km). An area answer covers the tile and its 8
-// neighbours (~8 km box), nearest shops first, up to AREA_MAX products.
+// Area tiles: 0.025° (~2.8 km). An area answer covers the tile and
+// everything within NEAR_KM around it (the app shows shops up to 30 km away,
+// see src/far.jsx), nearest shops first, up to AREA_MAX products.
+const NEAR_KM = 30
 export const TILE = 0.025
 const AREA_MAX_PRODUCTS = 6000, AREA_MAX_SHOPS = 300, IDS_PER_QUERY = 40
 
@@ -79,8 +81,10 @@ export async function GET(request) {
       const m = /^(-?\d{1,5})_(-?\d{1,5})$/.exec(area)
       if (!m) return json({ error: 'bad area' }, 400)
       const ty = Number(m[1]), tx = Number(m[2])
-      const lat0 = ((ty - 1) * TILE).toFixed(4), lat1 = ((ty + 2) * TILE).toFixed(4)
-      const lng0 = ((tx - 1) * TILE).toFixed(4), lng1 = ((tx + 2) * TILE).toFixed(4)
+      const dy = Math.ceil(NEAR_KM / 111 / TILE)
+      const dx = Math.ceil(NEAR_KM / (111 * Math.max(Math.cos((ty * TILE * Math.PI) / 180), 0.2)) / TILE)
+      const lat0 = ((ty - dy) * TILE).toFixed(4), lat1 = ((ty + dy + 1) * TILE).toFixed(4)
+      const lng0 = ((tx - dx) * TILE).toFixed(4), lng1 = ((tx + dx + 1) * TILE).toFixed(4)
       const [near, noCoords] = await Promise.all([
         rest(`shops?select=id,lat,lng&lat=gte.${lat0}&lat=lt.${lat1}&lng=gte.${lng0}&lng=lt.${lng1}`).then((r) => r.json()),
         rest('shops?select=id&or=(lat.is.null,lng.is.null)&limit=50').then((r) => r.json()),

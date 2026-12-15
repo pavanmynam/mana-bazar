@@ -13,6 +13,7 @@ import { sellable, OTC_ONLY } from '../platform'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
 import { useDeliveryLocation, LocationSheet, useNow, gpsFix, reverseGeocode, saveLocation } from '../location'
+import { FarProvider, FarNotice, useFar, isFar, shopKm, kmText } from '../far'
 import Scanner from './Scanner'
 import { sfx, fxPrefs, setFxPref } from '../fx'
 import { buildIndex, searchProducts, shopMatches, parseQuery } from '../search'
@@ -21,6 +22,8 @@ import { LegalLinks, deletionRequestLinks, BUSINESS } from './Legal'
 
 // "Nearby shops" shows shops within this distance of the delivery location.
 const NEARBY_KM = 5
+// "Search beyond 30 km" reads the items of this many far shops (closest first).
+const FAR_ITEM_SHOPS = 40
 
 // A shop QR poster opens the site as /?shop=<id>.
 function shopFromUrl() {
@@ -54,6 +57,10 @@ export default function Customer({ user }) {
   const cartCount = session.cart ? session.cart.items.reduce((s, x) => s + x.qty, 0) : 0
   const t = HOME_TEXT[lang] || HOME_TEXT.en
   const nav = t.nav
+  // Where the order goes: the GPS / searched location, else the one saved in the profile.
+  const loc = useDeliveryLocation()
+  const here = useMemo(() => loc || (user.lat != null ? { lat: user.lat, lng: user.lng, label: 'Saved location' } : null), [loc, user.lat, user.lng])
+  const [locOpen, setLocOpen] = useState(false)
   const go = (t) => { setTab(t); setShopId(null); setTrackId(null); window.scrollTo(0, 0) }
 
   let body
@@ -68,8 +75,10 @@ export default function Customer({ user }) {
   else body = <Profile user={user} />
 
   return (
-    <>
+    <FarProvider here={here} shops={db.shops} lang={lang} openLocation={() => setLocOpen(true)}
+      onNear={() => { setQ(''); setCat(null); go('home') }}>
       <main className="page">{body}</main>
+      {locOpen && <LocationSheet userId={user.id} onClose={() => setLocOpen(false)} />}
       {cartCount > 0 && tab !== 'cart' && (
         <button className="cart-bar" onClick={() => go('cart')}>
           <span>{cartCount} item{cartCount > 1 ? 's' : ''} · {money(cartTotals(session.cart, db.settings).itemTotal)}
@@ -81,14 +90,14 @@ export default function Customer({ user }) {
         ['home', '🏠', nav.home], ['cart', '🛒', `${nav.cart}${cartCount ? ` (${cartCount})` : ''}`], ['orders', '📦', nav.orders],
         ['account', '💳', nav.account], ['profile', '👤', nav.profile],
       ]} />
-    </>
+    </FarProvider>
   )
 }
 
 function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', setLang = () => {}, openTrack = () => {}, goTab = () => {} }) {
   const t = HOME_TEXT[lang] || HOME_TEXT.en
   const loc = useDeliveryLocation()
-  const here = loc || (user.lat != null ? { lat: user.lat, lng: user.lng, label: 'Saved location' } : null)
+  const { here, t: ft } = useFar()
   const [locOpen, setLocOpen] = useState(false)
   const [locBusy, setLocBusy] = useState(false)
   // First time after login: ask the phone for its location automatically.
@@ -128,7 +137,20 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
   }
   const dq = useDeferredValue(q)
   const query = dq.trim()
-  const openIds = useMemo(() => new Set(shops.map((s) => s.id)), [shops])
+  // Shops within 30 km are the normal app. Farther shops show only when the
+  // customer searches that shop / area by name, or taps "Search beyond 30 km".
+  // (No location yet: distances are unknown, so every shop is listed.)
+  const [farOn, setFarOn] = useState(false)
+  const [farLoading, setFarLoading] = useState(false)
+  const kmOf = useMemo(() => new Map(shops.map((s) => [s.id, shopKm(here, s)])), [shops, here])
+  const farShops = useMemo(() => shops.filter((s) => isFar(kmOf.get(s.id))).sort((a, b) => kmOf.get(a.id) - kmOf.get(b.id)), [shops, kmOf])
+  useEffect(() => { setFarOn(false) }, [cat, !query, here?.lat, here?.lng]) // eslint-disable-line react-hooks/exhaustive-deps
+  function searchFar() {
+    setFarOn(true); setFarLoading(true)
+    // Items are loaded per shop: read the closest far shops so their items can be searched.
+    ensureShopProducts(farShops.filter((s) => !cat || s.category === cat).slice(0, FAR_ITEM_SHOPS).map((s) => s.id)).finally(() => setFarLoading(false))
+  }
+  const openIds = useMemo(() => new Set(shops.filter((s) => farOn || !isFar(kmOf.get(s.id))).map((s) => s.id)), [shops, kmOf, farOn])
   const index = useMemo(() => buildIndex(db.products.filter((p) => openIds.has(p.shopId) && sellable(p)), shops, CATEGORIES), [db.products, shops, openIds])
   const barcodeHits = query ? db.products.filter((p) => p.barcode && p.barcode === query && openIds.has(p.shopId) && sellable(p)) : []
   const matchingProducts = query ? [...barcodeHits, ...searchProducts(index, query).map((r) => r.p).filter((p) => !barcodeHits.includes(p))] : []
@@ -151,12 +173,15 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
     (!cat || s.category === cat) &&
     (!query || hitShops.has(s.id) || shopMatches(s, query, CATEGORIES)))
 
-  const withDistance = list.map((s) => ({
-    ...s, km: here ? distanceKm(here.lat, here.lng, s.lat, s.lng) : null,
-  }))
+  const withDistance = list.map((s) => ({ ...s, km: kmOf.get(s.id) ?? null }))
   list = here
     ? [...withDistance].sort((a, b) => (a.km ?? 999) - (b.km ?? 999))
     : withDistance
+  // Far shops go to their own list: all matches after "Search beyond 30 km",
+  // otherwise only shops whose own name or area was searched.
+  const farList = list.filter((s) => isFar(s.km) && (farOn || (query && shopMatches(s, query, []))))
+  const farHidden = !farOn && farShops.some((s) => !cat || s.category === cat)
+  list = list.filter((s) => !isFar(s.km))
   // "Nearby shops": only shops within NEARBY_KM of the delivery location, nearest first.
   if (nearby && here && !cat && !query) list = list.filter((s) => s.km != null && s.km <= NEARBY_KM)
   // Thousands of shops: draw 30 at a time, more while scrolling.
@@ -233,18 +258,17 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       )}
 
       {query && (() => {
-        const km = new Map(list.map((s) => [s.id, s.km]))
         const shopOf = new Map(shops.map((s) => [s.id, s]))
         // Best match first; among equal matches, open shops and nearer shops first.
         const ranked = matchingProducts
           .filter((p) => !cat || shopOf.get(p.shopId)?.category === cat)
-          .map((p, i) => ({ p, i, s: shopOf.get(p.shopId), km: km.get(p.shopId) ?? null }))
-          .sort((a, b) => (Math.floor(a.i / 12) - Math.floor(b.i / 12)) || ((b.s?.open ? 1 : 0) - (a.s?.open ? 1 : 0)) || ((a.km ?? 999) - (b.km ?? 999)) || (a.p.price - b.p.price))
+          .map((p, i) => ({ p, i, s: shopOf.get(p.shopId), km: kmOf.get(p.shopId) ?? null }))
+          .sort((a, b) => (isFar(a.km) - isFar(b.km)) || (Math.floor(a.i / 12) - Math.floor(b.i / 12)) || ((b.s?.open ? 1 : 0) - (a.s?.open ? 1 : 0)) || ((a.km ?? 999) - (b.km ?? 999)) || (a.p.price - b.p.price))
         const shown = showAll ? ranked.slice(0, 120) : ranked.slice(0, 15)
         return (
           <>
             <h3 className="section-title">🛍️ {t.items} <small>· {ranked.length >= 200 ? '200+' : ranked.length}</small></h3>
-            {ranked.length === 0 && <div className="empty">{t.noItems} "{q}". {t.tryAgain}</div>}
+            {ranked.length === 0 && farList.length === 0 && <div className="empty">{t.noItems} "{q}". {t.tryAgain}</div>}
             <div className="products">
               {shown.map(({ p, s, km: d }) => (
                 <SearchHit key={p.id} p={p} s={s} km={d} cart={cart} openShop={openShop} />
@@ -260,34 +284,50 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
         <small> · {list.length}</small>
         {nearby && here && !cat && !query && <button className="chip-x" onClick={() => setNearby(false)}>{t.showAll} ✕</button>}
       </h3>
-      {list.length === 0 && <div className="empty">{nearby && here ? t.noNearby : t.noShops}</div>}
+      {list.length === 0 && !(query && farList.length > 0) && <div className="empty">{nearby && here && !cat && !query ? t.noNearby : here && !query ? ft.none : t.noShops}</div>}
       <div className="shop-list">
-        {list.slice(0, shopLimit).map((s) => {
-          const c = CATEGORIES.find((x) => x.id === s.category)
-          const hits = matchingProducts.filter((p) => p.shopId === s.id)
-          const etaWindow = etaWithDistance(s.eta, s.km)
-          return (
-            <button key={s.id} className={'shop-card' + (s.open ? '' : ' closed')} onClick={() => openShop(s.id)}>
-              <div className="shop-img" style={{ background: c?.color }}>{s.photoUrl ? <img src={s.photoUrl} alt="" loading="lazy" /> : s.icon}</div>
-              <div className="shop-info">
-                <b>{s.name}</b>
-                <small>{catLabel(c, lang)} · {s.address}</small>
-                <div className="meta">
-                  {s.open && <span className="open-dot">{t.open}</span>}
-                  <span className="rating">★ {s.rating}</span>
-                  {s.km != null && <span>📍 {s.km < 1 ? Math.round(s.km * 1000) + ' m' : s.km.toFixed(1) + ' km'}</span>}
-                  <span>🕒 by {slotLabel(etaWindow.max)}</span>
-                  {!s.open && <span className="closed-tag">Closed now{opensAt(s)}</span>}
-                </div>
-                {s.notice && <small className="offer-tag">📢 {s.notice}</small>}
-                {hits.length > 0 && <small className="hits">Has: {hits.slice(0, 3).map((p) => p.name).join(', ')}</small>}
-              </div>
-            </button>
-          )
-        })}
+        {list.slice(0, shopLimit).map((s) => <ShopCard key={s.id} s={s} t={t} lang={lang} hits={matchingProducts.filter((p) => p.shopId === s.id)} openShop={openShop} />)}
       </div>
       <ShowMore shown={Math.min(shopLimit, list.length)} total={list.length} sentinel={shopSentinel} more={moreShops} />
+
+      {farList.length > 0 && (
+        <>
+          <h3 className="section-title">🔭 {ft.title}<small> · {farList.length}</small></h3>
+          <p className="muted far-hint">{ft.hint}</p>
+          <div className="shop-list">
+            {farList.slice(0, 60).map((s) => <ShopCard key={s.id} s={s} t={t} lang={lang} hits={matchingProducts.filter((p) => p.shopId === s.id)} openShop={openShop} />)}
+          </div>
+        </>
+      )}
+      {farOn && farLoading && <div className="empty">{ft.loading}</div>}
+      {farOn && !farLoading && farList.length === 0 && <div className="empty">{ft.noFar}</div>}
+      {farHidden && !(nearby && !query && !cat) && <button className="btn ghost block far-more" onClick={searchFar}>{ft.more}</button>}
+      {farOn && <button className="btn ghost block far-more" onClick={() => setFarOn(false)}>{ft.less}</button>}
     </>
+  )
+}
+
+function ShopCard({ s, t, lang, hits, openShop }) {
+  const { t: ft } = useFar()
+  const c = CATEGORIES.find((x) => x.id === s.category)
+  const far = isFar(s.km)
+  return (
+    <button className={'shop-card' + (s.open ? '' : ' closed')} onClick={() => openShop(s.id)}>
+      <div className="shop-img" style={{ background: c?.color }}>{s.photoUrl ? <img src={s.photoUrl} alt="" loading="lazy" /> : s.icon}</div>
+      <div className="shop-info">
+        <b>{s.name}</b>
+        <small>{catLabel(c, lang)} · {s.address}</small>
+        <div className="meta">
+          {s.open && <span className="open-dot">{t.open}</span>}
+          <span className="rating">★ {s.rating}</span>
+          {s.km != null && <span className={far ? 'far-tag' : ''}>📍 {kmText(s.km)}{far ? ` · ${ft.tag}` : ''}</span>}
+          {!far && <span>🕒 by {slotLabel(etaWithDistance(s.eta, s.km).max)}</span>}
+          {!s.open && <span className="closed-tag">Closed now{opensAt(s)}</span>}
+        </div>
+        {s.notice && <small className="offer-tag">📢 {s.notice}</small>}
+        {hits.length > 0 && <small className="hits">Has: {hits.slice(0, 3).map((p) => p.name).join(', ')}</small>}
+      </div>
+    </button>
   )
 }
 
@@ -295,12 +335,13 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
 const opensAt = (s) => { const n = s.on ? nextOpen(s.hours) : ''; return n ? ` · opens ${n}` : '' }
 
 function SearchHit({ p, s, km, cart, openShop }) {
+  const { add, t: ft } = useFar()
   const n = cart?.shopId === p.shopId ? cart.items.find((x) => x.productId === p.id)?.qty || 0 : 0
   return (
     <div className={'product tap search-hit' + (p.inStock ? '' : ' oos')} onClick={() => openShop(p.shopId)}>
       {p.images[0] ? <img className="p-img" src={p.images[0]} alt="" loading="lazy" /> : <div className="p-emoji">{p.emoji || '📦'}</div>}
       <div className="p-info">
-        <span className={'hit-shop-top' + (s && !s.open ? ' closed' : '')}>🏪 {s?.name || 'Shop'}{km != null ? <em> · 📍 {km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km'}</em> : null}{s && !s.open ? <em> · Closed now</em> : null}</span>
+        <span className={'hit-shop-top' + (s && !s.open ? ' closed' : '')}>🏪 {s?.name || 'Shop'}{km != null ? <em className={isFar(km) ? 'far-tag' : ''}> · 📍 {kmText(km)}{isFar(km) ? ` · ${ft.tag}` : ''}</em> : null}{s && !s.open ? <em> · Closed now</em> : null}</span>
         <b>{p.name}</b>
         <small>{p.unit}</small>
         {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
@@ -308,10 +349,10 @@ function SearchHit({ p, s, km, cart, openShop }) {
       </div>
       {!p.inStock ? <span className="oos-tag">Out of stock</span>
         : !s?.open ? null
-          : n === 0 ? <button className="btn add" onClick={(e) => { e.stopPropagation(); addToCart(p, 1) }}>ADD</button>
+          : n === 0 ? <button className="btn add" onClick={(e) => { e.stopPropagation(); add(p, 1) }}>ADD</button>
             : (
               <div className="qty" onClick={(e) => e.stopPropagation()}>
-                <button onClick={() => addToCart(p, -1)}>−</button><b key={n}>{n}</b><button onClick={() => addToCart(p, 1)}>+</button>
+                <button onClick={() => addToCart(p, -1)}>−</button><b key={n}>{n}</b><button onClick={() => add(p, 1)}>+</button>
               </div>
             )}
     </div>
@@ -319,6 +360,7 @@ function SearchHit({ p, s, km, cart, openShop }) {
 }
 
 function ShopPage({ db, cart, shopId, back }) {
+  const { here, add } = useFar()
   const shop = db.shops.find((s) => s.id === shopId)
   const [q, setQ] = useState('')
   const [type, setType] = useState('')
@@ -357,10 +399,10 @@ function ShopPage({ db, cart, shopId, back }) {
     const n = qty(p.id)
     return !p.inStock ? <span className="oos-tag">Out of stock</span>
       : !shop.open ? null
-        : n === 0 ? <button className="btn add" onClick={(e) => { e.stopPropagation(); addToCart(p, 1) }}>ADD</button>
+        : n === 0 ? <button className="btn add" onClick={(e) => { e.stopPropagation(); add(p, 1) }}>ADD</button>
           : (
             <div className="qty" onClick={(e) => e.stopPropagation()}>
-              <button onClick={() => addToCart(p, -1)}>−</button><b key={n}>{n}</b><button onClick={() => addToCart(p, 1)}>+</button>
+              <button onClick={() => addToCart(p, -1)}>−</button><b key={n}>{n}</b><button onClick={() => add(p, 1)}>+</button>
             </div>
           )
   }
@@ -376,12 +418,13 @@ function ShopPage({ db, cart, shopId, back }) {
           <p>{c?.name} · {shop.address}</p>
           <div className="meta">
             <span className="rating">★ {shop.rating}{shop.ratingCount ? ` (${shop.ratingCount})` : ''}</span>
-            <span>🛵 {shop.eta}-{shop.eta + 10} min</span>
+            {!isFar(shopKm(here, shop)) && <span>🛵 {shop.eta}-{shop.eta + 10} min</span>}
             {shop.hours && <span>🕒 {todayText(shop.hours)}</span>}
             <span>📞 {shop.phone}</span>
           </div>
         </div>
       </div>
+      <FarNotice shop={shop} />
       {shop.notice && <div className="shop-notice">📢 {shop.notice}</div>}
       {shop.description && <p className="shop-about">{shop.description}</p>}
       {!shop.open && <div className="warn">{shop.closedMessage || "This shop is closed right now. You can browse but can't order."}{opensAt(shop) && <b> Opens {nextOpen(shop.hours)}.</b>}</div>}
@@ -479,6 +522,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   const [promo, setPromo] = useState(null) // { code, discount, description }
   const [rx, setRx] = useState(null) // uploaded prescription { path, name }
   const dloc = useDeliveryLocation()
+  const { beforeOrder } = useFar()
   const [online, setOnline] = useState(false)
   useEffect(() => { paymentsConfig().then((c) => setOnline(!!c.enabled)) }, [])
   if (!cart) return <div className="empty big">🛒<p>Your cart is empty</p><small>Add items from any shop to get started</small></div>
@@ -495,13 +539,16 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   const rxItems = cart.items.filter((it) => products.find((x) => x.id === it.productId)?.rxRequired)
   const rxMissing = rxItems.length > 0 && !rx
 
-  async function order() {
+  function order() {
     if (placing) return
     if (!address.trim()) return alert('Please enter delivery address')
     if (!shop.open) return alert(`Shop is closed now${opensAt(shop)}`)
     if (rxMissing) return alert('Please attach a prescription for the ℞ medicines first')
     if (payment === 'UPI' && !upiConfirmed) return alert("Please confirm you've completed the UPI payment first")
     if (where === 'other' && receiver.phone && !/^[6-9]\d{9}$/.test(receiver.phone.trim())) return alert("Please enter the receiver's 10-digit mobile number")
+    beforeOrder(shop, sendOrder) // farther than 30 km: ask once more, clearly
+  }
+  async function sendOrder() {
     setPlacing(true)
     if (where === 'mine' && (saveAddr || !user.address) && address.trim() !== (user.address || '')) updateUser(user.id, { address: address.trim() })
     const who = where === 'other' && (receiver.name.trim() || receiver.phone.trim())
@@ -528,6 +575,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   return (
     <>
       <h2 className="page-title">Your Cart</h2>
+      <FarNotice shop={shop} />
       <div className="card">
         <button className="link" onClick={() => openShop(shop.id)}>{shop.icon} <b>{shop.name}</b> — add more →</button>
         {cart.items.map((it) => {
@@ -1322,6 +1370,7 @@ export function catLabel(c, lang) {
 // Buy again: everything the customer got delivered before, newest first,
 // with today's price and stock from the shop. One tap adds it to the cart.
 function BuyAgain({ db, user, cart, t, openShop, goTab }) {
+  const { here } = useFar()
   const pastShops = [...new Set(db.orders.filter((x) => x.customerId === user.id && x.status === 'delivered').map((o) => o.shopId))].slice(0, 30)
   const pastKey = pastShops.join(',')
   useEffect(() => { ensureShopProducts(pastKey ? pastKey.split(',') : []) }, [pastKey])
@@ -1346,7 +1395,7 @@ function BuyAgain({ db, user, cart, t, openShop, goTab }) {
           <>
             <small className="muted">{t.buyAgainHint}</small>
             <div className="products">
-              {items.map(({ p, s }) => <SearchHit key={p.id} p={p} s={s} km={null} cart={cart} openShop={openShop} />)}
+              {items.map(({ p, s }) => <SearchHit key={p.id} p={p} s={s} km={shopKm(here, s)} cart={cart} openShop={openShop} />)}
             </div>
           </>
         )}
