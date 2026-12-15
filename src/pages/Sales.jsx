@@ -1,3 +1,4 @@
+import ShopHours from './ShopHours'
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders, salesResetOwnerPassword, uploadKycDoc } from '../store'
 import { PhotoPicker, SalesShopDocs, requiredDocs, docLabel, DocChecklist, noDoc } from './ShopProfile'
@@ -227,6 +228,7 @@ function ShopDetail({ db, shop, orders, starter, back }) {
           </div>
           {unlocked && !fresh && <div className="note">🔓 Admin unlock chesaru · {new Date(shop.bdmEditUntil).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} varaku edit cheyochu</div>}
           <ShopDetailsEdit shop={shop} />
+          <ShopHours key={shop.id} shop={shop} />
           <OwnerPassword shop={shop} />
           <SalesShopDocs shop={shop} />
           <Products db={db} shop={shop} starter={starter} />

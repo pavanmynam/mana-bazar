@@ -1,4 +1,5 @@
 import { groupFishSizes, fishSizesOf } from '../fish'
+import { hoursText, nextOpen } from '../hours'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
@@ -276,7 +277,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
                   <span className="rating">★ {s.rating}</span>
                   {s.km != null && <span>📍 {s.km < 1 ? Math.round(s.km * 1000) + ' m' : s.km.toFixed(1) + ' km'}</span>}
                   <span>🕒 by {slotLabel(etaWindow.max)}</span>
-                  {!s.open && <span className="closed-tag">Closed now</span>}
+                  {!s.open && <span className="closed-tag">Closed now{opensAt(s)}</span>}
                 </div>
                 {s.notice && <small className="offer-tag">📢 {s.notice}</small>}
                 {hits.length > 0 && <small className="hits">Has: {hits.slice(0, 3).map((p) => p.name).join(', ')}</small>}
@@ -289,6 +290,9 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
     </>
   )
 }
+
+// " · opens 4 PM" for a shop that is closed by its timings ('' when the owner switched it off).
+const opensAt = (s) => { const n = s.on ? nextOpen(s.hours) : ''; return n ? ` · opens ${n}` : '' }
 
 function SearchHit({ p, s, km, cart, openShop }) {
   const n = cart?.shopId === p.shopId ? cart.items.find((x) => x.productId === p.id)?.qty || 0 : 0
@@ -372,14 +376,15 @@ function ShopPage({ db, cart, shopId, back }) {
           <p>{c?.name} · {shop.address}</p>
           <div className="meta">
             <span className="rating">★ {shop.rating}{shop.ratingCount ? ` (${shop.ratingCount})` : ''}</span>
-            <span>🕒 {shop.eta}-{shop.eta + 10} min</span>
+            <span>🛵 {shop.eta}-{shop.eta + 10} min</span>
+            {shop.hours && <span>🕒 {hoursText(shop.hours)}</span>}
             <span>📞 {shop.phone}</span>
           </div>
         </div>
       </div>
       {shop.notice && <div className="shop-notice">📢 {shop.notice}</div>}
       {shop.description && <p className="shop-about">{shop.description}</p>}
-      {!shop.open && <div className="warn">{shop.closedMessage || "This shop is closed right now. You can browse but can't order."}</div>}
+      {!shop.open && <div className="warn">{shop.closedMessage || "This shop is closed right now. You can browse but can't order."}{opensAt(shop) && <b> Opens {nextOpen(shop.hours)}.</b>}</div>}
       <div className="search"><span>🔍</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search in ${shop.name}`} /></div>
       {types.length > 1 && (
         <div className="chips scroll">
@@ -493,7 +498,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   async function order() {
     if (placing) return
     if (!address.trim()) return alert('Please enter delivery address')
-    if (!shop.open) return alert('Shop is closed now')
+    if (!shop.open) return alert(`Shop is closed now${opensAt(shop)}`)
     if (rxMissing) return alert('Please attach a prescription for the ℞ medicines first')
     if (payment === 'UPI' && !upiConfirmed) return alert("Please confirm you've completed the UPI payment first")
     if (where === 'other' && receiver.phone && !/^[6-9]\d{9}$/.test(receiver.phone.trim())) return alert("Please enter the receiver's 10-digit mobile number")

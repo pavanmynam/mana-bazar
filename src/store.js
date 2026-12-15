@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { supabase, LOGIN_SLOT } from './supabase'
+import { hoursOpen } from './hours'
 
 // Data layer backed by Supabase (real database, shared by every phone).
 // Pages read a cached snapshot through useStore(); every write goes to
@@ -37,7 +38,7 @@ const num = (v) => (v == null ? v : Number(v))
 function mapShop(r) {
   return {
     id: r.id, ownerId: r.owner_id, name: r.name, category: r.category_id, address: r.address,
-    icon: r.icon, open: r.is_open, closedMessage: r.closed_message, status: r.status,
+    icon: r.icon, on: r.is_open, hours: r.hours || null, open: r.is_open && hoursOpen(r.hours), closedMessage: r.closed_message, status: r.status,
     kycStatus: r.kyc_status, rating: r.rating_count ? Number(r.rating_avg).toFixed(1) : 'New',
     ratingCount: r.rating_count, eta: r.eta_minutes, minOrder: num(r.min_order), phone: r.phone,
     upiId: r.upi_id, lat: r.lat, lng: r.lng, isSample: r.is_sample,
@@ -110,6 +111,18 @@ function emit() {
   listeners.forEach((l) => l())
 }
 
+// Shops with timings open and close while the app stays on the screen.
+function tickShopHours() {
+  let changed = false
+  const shops = db.shops.map((s) => {
+    const open = !!s.on && hoursOpen(s.hours)
+    if (open === s.open) return s
+    changed = true
+    return { ...s, open }
+  })
+  if (changed) { db = { ...db, shops }; emit() }
+}
+
 export function useStore() {
   return useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l) }, () => state)
 }
@@ -151,7 +164,7 @@ async function fetchAllProducts() {
 // them, through the shop_private() database function.
 export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, ' +
   'is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km, rating_avg, rating_count, ' +
-  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, bdm_edit_until, self_delivery_until'
+  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, bdm_edit_until, self_delivery_until, hours'
 // shops.onboarded_by is not readable directly (selecting it fails the whole
 // read); admin and salesmen get it through shop_onboarders().
 async function withOnboarders(rows, role) {
@@ -565,6 +578,7 @@ if (typeof window !== 'undefined') {
     checkStillLoggedIn()
   })
   setInterval(checkStillLoggedIn, 5 * 60 * 1000)
+  setInterval(tickShopHours, 30 * 1000)
   window.addEventListener('online', scheduleRefresh)
 }
 
@@ -892,7 +906,7 @@ const SHOP_FIELDS = {
   minOrder: 'min_order', lat: 'lat', lng: 'lng', description: 'description', photoUrl: 'photo_url',
   kycDocs: 'kyc_docs', legalName: 'owner_legal_name', gst: 'gst_number', fssai: 'fssai_number',
   drugLicense: 'drug_license_number', tradeLicense: 'trade_license_number', kycNote: 'kyc_note',
-  checklist: 'admin_checklist', phoneVerified: 'phone_verified', notice: 'notice', bdmEditUntil: 'bdm_edit_until', selfDeliveryUntil: 'self_delivery_until',
+  checklist: 'admin_checklist', phoneVerified: 'phone_verified', notice: 'notice', bdmEditUntil: 'bdm_edit_until', selfDeliveryUntil: 'self_delivery_until', hours: 'hours',
 }
 export async function updateShop(id, patch) {
   const row = {}
@@ -901,6 +915,7 @@ export async function updateShop(id, patch) {
   const { error } = await supabase.from('shops').update(row).eq('id', id)
   report(error)
   await refresh()
+  return error ? fail(error) : null
 }
 
 export async function saveProduct(p) {

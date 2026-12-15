@@ -798,3 +798,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .measure-note { color: #8a4b00; background: #FFF6DF; border-radius: 8px; padding: 6px 8px; }
 .vscan-grid .measure select { padding: 8px; }
 .vscan-grid.size3 { grid-template-columns: 1fr 1fr 1fr; }
+
+/* Shop timings */
+.hours-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.hours-row input { min-width: 0; width: 100%; }

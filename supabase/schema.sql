@@ -3181,3 +3181,56 @@ revoke execute on function public.set_items_payment(uuid,text), public.shop_conf
   public.customer_paid_fee(uuid), public.admin_mark_rider_paid(uuid[],text) from public, anon;
 grant execute on function public.set_items_payment(uuid,text), public.shop_confirm_items(uuid,boolean),
   public.customer_paid_fee(uuid), public.admin_mark_rider_paid(uuid[],text) to authenticated;
+
+-- ---------------------------------------------------------------------
+-- SHOP TIMINGS: open / close by time, afternoon break, weekly holidays.
+-- null = only the owner's ON/OFF switch counts. Same rules as src/hours.js.
+-- ---------------------------------------------------------------------
+alter table public.shops add column if not exists hours jsonb;
+create or replace function public.shop_hours_valid(h jsonb) returns boolean
+language sql immutable set search_path = public as $$
+  select h is null or coalesce(
+    jsonb_typeof(h) = 'object'
+    and h->>'open'  ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    and h->>'close' ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    and (h->>'breakFrom' is null or h->>'breakFrom' ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')
+    and (h->>'breakTo'   is null or h->>'breakTo'   ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$')
+    and (h->'off' is null or jsonb_typeof(h->'off') = 'array'), false)
+$$;
+alter table public.shops drop constraint if exists shops_hours_check;
+alter table public.shops add constraint shops_hours_check check (public.shop_hours_valid(hours));
+
+create or replace function public.shop_hours_open(h jsonb, at timestamptz default now()) returns boolean
+language plpgsql stable set search_path = public as $$
+declare
+  l timestamp := at at time zone 'Asia/Kolkata';
+  t text := to_char(l, 'HH24:MI');
+  d int := extract(dow from l)::int;
+  o text := h->>'open';
+  c text := h->>'close';
+  bf text := h->>'breakFrom';
+  bt text := h->>'breakTo';
+begin
+  if h is null or o is null or c is null then return true; end if;
+  if o > c and t < c then d := (d + 6) % 7; end if;  -- after midnight: still yesterday's working day
+  if coalesce(h->'off', '[]'::jsonb) @> to_jsonb(d) then return false; end if;
+  if o < c and not (t >= o and t < c) then return false; end if;
+  if o > c and not (t >= o or t < c) then return false; end if;
+  if bf < bt and t >= bf and t < bt then return false; end if;
+  if bf > bt and (t >= bf or t < bt) then return false; end if;
+  return true;
+end $$;
+
+-- No new orders outside the timings (place_order already checks the switch).
+create or replace function public.check_shop_hours() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.shop_hours_open((select hours from public.shops where id = new.shop_id)) then
+    raise exception 'ఈ షాప్ ఇప్పుడు మూసి ఉంది. షాప్ టైమింగ్స్‌లో ఆర్డర్ చేయండి. (Shop is closed right now)';
+  end if;
+  return new;
+end $$;
+drop trigger if exists t_check_shop_hours on public.orders;
+create trigger t_check_shop_hours before insert on public.orders for each row execute function public.check_shop_hours();
+
+grant select (hours) on public.shops to anon, authenticated;

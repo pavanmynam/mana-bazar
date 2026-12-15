@@ -14,6 +14,8 @@ import Scanner, { lookupBarcode } from './Scanner'
 import VideoItems from './VideoItems'
 import MasterPicker from './MasterPicker'
 import SizeInput from './SizeInput'
+import ShopHours from './ShopHours'
+import { hoursText, nextOpen } from '../hours'
 import { sizeIncomplete } from '../measure'
 import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
 import { NameSuggest, PhotoStrip } from './NameSuggest'
@@ -116,15 +118,19 @@ export default function Owner({ user }) {
             <small className="muted">{CATEGORIES.find((c) => c.id === shop.category)?.name} · {shop.address}</small>
           </div>
           <label className="switch-toggle">
-            <input type="checkbox" checked={shop.open} onChange={(e) => updateShop(shop.id, { open: e.target.checked })} />
+            <input type="checkbox" checked={shop.on} onChange={(e) => updateShop(shop.id, { open: e.target.checked })} />
             <span className="slider" />
             <b>{shop.open ? 'OPEN' : 'CLOSED'}</b>
           </label>
         </div>
+        {shop.on && !shop.open && (
+          <div className="note">🕒 Shop timings prakaram ippudu CLOSED{nextOpen(shop.hours) ? <> · <b>{nextOpen(shop.hours)}</b> ki open avutundi</> : null} ({hoursText(shop.hours)}).
+            {' '}<button className="link" onClick={() => setTab('shop')}>Timings marchandi</button></div>
+        )}
         {tab === 'orders' && <Orders db={db} orders={orders} shop={shop} />}
         {tab === 'products' && <Products db={db} shop={shop} />}
         {tab === 'dashboard' && <Dashboard db={db} orders={orders} shop={shop} />}
-        {tab === 'shop' && <><ShopSettings shop={shop} /><FxSettings /><ChangePassword /><LoginPhones /><DeleteMyAccount phone={user.phone} /><LegalLinks /></>}
+        {tab === 'shop' && <><ShopHours key={shop.id} shop={shop} /><ShopSettings shop={shop} /><FxSettings /><ChangePassword /><LoginPhones /><DeleteMyAccount phone={user.phone} /><LegalLinks /></>}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
         ['orders', '📥', `Orders${newCount ? ` (${newCount})` : ''}`], ['products', '📦', 'Products'], ['dashboard', '📊', 'Earnings'], ['shop', '⚙️', 'Shop'],
