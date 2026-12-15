@@ -1,3 +1,5 @@
+import SizeInput from './SizeInput'
+import { sizeIncomplete } from '../measure'
 import { useState } from 'react'
 import { scanShelfFrames, saveProductsBulk, uploadPhoto } from '../store'
 
@@ -128,6 +130,8 @@ export default function VideoItems({ shop, existing, onClose }) {
   async function saveAll() {
     if (!chosen.length) return setErr('Tick at least one item')
     if (missingPrice) return setErr(`Type the price for ${missingPrice} ticked item${missingPrice > 1 ? 's' : ''} (or untick them)`)
+    const noSize = chosen.find((x) => sizeIncomplete(x.unit))
+    if (noSize) return setErr(`${noSize.name}: type the size number`)
     const badMrp = chosen.find((x) => Number(x.mrp) > 0 && Number(x.mrp) < Number(x.price))
     if (badMrp) return setErr(`${badMrp.name}: MRP cannot be less than the selling price`)
     setErr(''); setStep('saving')
@@ -194,10 +198,10 @@ export default function VideoItems({ shop, existing, onClose }) {
               </div>
               {x.dup && <small className="muted">Already in your shop — tick only if it's a different item.</small>}
               <div className="vscan-grid">
-                <label>Size<input value={x.unit} onChange={(e) => set(i, { unit: e.target.value })} placeholder="1 kg" /></label>
+                <SizeInput value={x.unit} price={x.price} onChange={(unit) => set(i, { unit })} />
                 <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrp} onChange={(e) => set(i, { mrp: e.target.value })} /></label>
                 <label className="need">Price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(i, { price: e.target.value, on: true })} placeholder="Your price" /></label>
-                <label>Stock<input type="number" min="0" inputMode="numeric" value={x.stockQty} onChange={(e) => set(i, { stockQty: e.target.value })} placeholder="—" /></label>
+                <label>Quantity in shop<input type="number" min="0" inputMode="numeric" value={x.stockQty} onChange={(e) => set(i, { stockQty: e.target.value })} placeholder="—" /></label>
               </div>
               <details>
                 <summary>More details {[x.type, x.offer && '🏷️', x.barcode && '▌▌', x.description && '📝'].filter(Boolean).join(' · ')}</summary>

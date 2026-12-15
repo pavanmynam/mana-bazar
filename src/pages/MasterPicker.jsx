@@ -3,6 +3,7 @@ import { CATEGORIES, fetchMaster, searchMaster, saveProductsBulk, uploadPhoto, o
 import PriceRule, { priceFromRule } from './PriceRule'
 import { PhotoStrip } from './NameSuggest'
 import SizeInput from './SizeInput'
+import { sizeIncomplete } from '../measure'
 import { sizeFactor, scalePrice } from '../size'
 import FishSizes from './FishSizes'
 import { fishUnit, parseFishUnit, isFishItem } from '../fish'
@@ -97,7 +98,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
       if (!prices.length && haveFish(x, x.fish.per, '')) return 'size'
       return (prices.length ? prices : [x.price]).every((p) => Number(p) > 0) ? '' : 'price'
     }
-    if (!String(x.unit || '').trim() || /^[A-Za-z]+$/.test(String(x.unit).trim())) return 'size'
+    if (!String(x.unit || '').trim() || sizeIncomplete(x.unit)) return 'size'
     if (!(Number(x.price) > 0)) return 'price'
     if (Number(x.mrpIn) > 0 && Number(x.mrpIn) < Number(x.price)) return 'mrp'
     return ''
@@ -128,7 +129,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
       }
       const price = Number(x.price)
       return {
-        name: x.name, unit: x.unit, emoji: x.emoji, type: x.type, barcode: x.barcode,
+        name: x.name, unit: x.unit, emoji: x.emoji, type: x.type, barcode: x.barcode, stockQty: x.stockQty,
         images: x.image ? [x.image] : [], price, mrp: Number(x.mrpIn) >= price ? Number(x.mrpIn) : price,
       }
     }))
@@ -221,7 +222,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
                     }} />
                 ) : x.on && (
                   <div className="vscan-grid size3">
-                    <SizeInput value={x.unit} onChange={(unit) => {
+                    <SizeInput value={x.unit} price={x.price} onChange={(unit) => {
                       // A bigger / smaller pack: scale the prices with it (2 kg = 2 × 1 kg).
                       // ref = the size and prices before the first size change, so retyping
                       // the number or switching kg → g never compounds rounding.
@@ -231,6 +232,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
                     }} />
                     <label className={'need' + (checked && problem(x) === 'price' ? ' miss' : '')}>Your price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.id, { price: e.target.value, ref: null })} /></label>
                     <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrpIn} onChange={(e) => set(x.id, { mrpIn: e.target.value, ref: null })} /></label>
+                    <label>Quantity in shop<input type="number" min="0" inputMode="numeric" value={x.stockQty ?? ''} onChange={(e) => set(x.id, { stockQty: e.target.value })} placeholder="stock" /></label>
                   </div>
                 )}
             </div>

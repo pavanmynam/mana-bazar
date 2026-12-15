@@ -789,3 +789,12 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .fish-sizes .chips button { padding: 9px 12px; font-size: 12px; }
 .fish-sizes .chips button:disabled { opacity: .55; }
 .sheet .fish-pick { margin: 8px 0; }
+
+/* Size box: measurement type + number + unit, full width on every form */
+.measure { grid-column: 1 / -1; display: grid; gap: 4px; min-width: 0; }
+.measure .size-input { flex-wrap: wrap; }
+.measure .size-input input { flex: 1 1 60px; min-width: 60px; }
+.measure .size-input select { flex: 1 1 90px; min-width: 0; max-width: 100%; }
+.measure-note { color: #8a4b00; background: #FFF6DF; border-radius: 8px; padding: 6px 8px; }
+.vscan-grid .measure select { padding: 8px; }
+.vscan-grid.size3 { grid-template-columns: 1fr 1fr 1fr; }

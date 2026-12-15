@@ -1,3 +1,5 @@
+import SizeInput from './SizeInput'
+import { sizeIncomplete } from '../measure'
 import { useRef, useState } from 'react'
 import Scanner, { lookupBarcode } from './Scanner'
 import PriceRule, { priceFromRule } from './PriceRule'
@@ -50,12 +52,13 @@ export default function FastScan({ shop, existing, onClose }) {
     if (!items.length) return setErr('Scan at least one pack')
     if (items.some((x) => x.from === 'looking' || x.photoBusy)) return setErr('Wait a moment — still loading names / photos')
     // Save the packs that are ready; packs without a name / price stay in the list.
-    const okItem = (x) => x.name.trim() && Number(x.price) > 0 && !(Number(x.mrp) > 0 && Number(x.mrp) < Number(x.price))
+    const okItem = (x) => x.name.trim() && !sizeIncomplete(x.unit) && Number(x.price) > 0 && !(Number(x.mrp) > 0 && Number(x.mrp) < Number(x.price))
     const ready = items.filter(okItem)
     const wait = items.length - ready.length
     if (!ready.length) {
       if (needName) return setErr(`Type the name for ${needName} pack${needName > 1 ? 's' : ''} (or remove them)`)
       if (needPrice) return setErr(`Type the price for ${needPrice} pack${needPrice > 1 ? 's' : ''}`)
+      if (items.some((x) => sizeIncomplete(x.unit))) return setErr('Type the size number')
       return setErr('MRP cannot be less than the price')
     }
     setErr(''); setSaving(true)
@@ -73,7 +76,7 @@ export default function FastScan({ shop, existing, onClose }) {
     if (wait) {
       const left = items.filter((x) => !okItem(x))
       setItems(left)
-      setErr(`✅ ${r.count} saved. ❗ ${wait} pack${wait > 1 ? 's' : ''} ki name / price type chesi malli Save nokkandi`)
+      setErr(`✅ ${r.count} saved. ❗ ${wait} pack${wait > 1 ? 's' : ''} ki name / size / price type chesi malli Save nokkandi`)
       return
     }
     alert(`✅ ${r.count} items added to the shop`)
@@ -127,7 +130,7 @@ export default function FastScan({ shop, existing, onClose }) {
             <button type="button" className="icon-btn" aria-label="Remove" onClick={() => { seen.current.delete(x.code); setItems((l) => l.filter((y) => y.code !== x.code)) }}>🗑️</button>
           </div>
           <div className="vscan-grid">
-            <label>Size<input value={x.unit} onChange={(e) => set(x.code, { unit: e.target.value })} placeholder="100 g" /></label>
+            <SizeInput value={x.unit} price={x.price} onChange={(unit) => set(x.code, { unit })} />
             <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrp} onChange={(e) => set(x.code, { mrp: e.target.value })} /></label>
             <label className="need">Price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.code, { price: e.target.value })} /></label>
           </div>

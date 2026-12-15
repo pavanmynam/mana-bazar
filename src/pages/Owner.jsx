@@ -13,6 +13,8 @@ import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
 import Scanner, { lookupBarcode } from './Scanner'
 import VideoItems from './VideoItems'
 import MasterPicker from './MasterPicker'
+import SizeInput from './SizeInput'
+import { sizeIncomplete } from '../measure'
 import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
 import { NameSuggest, PhotoStrip } from './NameSuggest'
 import { importPhoto } from '../productInfo'
@@ -449,6 +451,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   async function save(e) {
     e.preventDefault()
     if (!edit.name || !edit.price) return alert('Name and price are required')
+    if (sizeIncomplete(edit.unit)) return alert('Type the size number · సైజ్ number పెట్టండి')
     const code = (edit.barcode || '').trim()
     if (code && products.some((p) => p.barcode === code && p.id !== edit.id)) return alert('Another product in your shop already has this barcode.')
     if (Number(edit.mrp) && Number(edit.mrp) < Number(edit.price)) return alert('MRP cannot be less than the selling price')
@@ -503,12 +506,12 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
             <label>Icon (emoji)<input value={edit.emoji} onChange={(e) => setEdit({ ...edit, emoji: e.target.value })} maxLength={4} /></label>
             <label>Selling Price ₹<input type="number" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>
             <label>MRP ₹<input type="number" value={edit.mrp} onChange={(e) => setEdit({ ...edit, mrp: e.target.value })} /></label>
-            <label>Unit / Size<input value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} placeholder="1 kg, 500 ml, 1 pc" /></label>
+            <div className="span2"><SizeInput key={edit.id || 'new'} value={edit.unit} price={edit.price} onChange={(unit) => setEdit({ ...edit, unit })} /></div>
             <label>Type
               <input list="ptypes" value={edit.type || ''} onChange={(e) => setEdit({ ...edit, type: e.target.value })} placeholder="e.g. Rice & Atta" />
               <datalist id="ptypes">{(PRODUCT_TYPES[shop.category] || []).map((t) => <option key={t} value={t} />)}</datalist>
             </label>
-            <label>Stock quantity<input type="number" min="0" value={edit.stockQty ?? ''} onChange={(e) => setEdit({ ...edit, stockQty: e.target.value })} placeholder="Leave empty if not counting" /></label>
+            <label>Quantity in shop (stock)<input type="number" min="0" value={edit.stockQty ?? ''} onChange={(e) => setEdit({ ...edit, stockQty: e.target.value })} placeholder="Leave empty if not counting" /></label>
             <label>Offer (optional)<input value={edit.offer || ''} maxLength={40} onChange={(e) => setEdit({ ...edit, offer: e.target.value })} placeholder="e.g. Buy 2 get 1 free" /></label>
             <label>Your cost price ₹ <small className="muted">(only you see this)</small><input type="number" min="0" value={edit.cost ?? ''} onChange={(e) => setEdit({ ...edit, cost: e.target.value })} /></label>
             <label>Barcode (optional)

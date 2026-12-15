@@ -1,3 +1,5 @@
+import SizeInput from './SizeInput'
+import { sizeIncomplete } from '../measure'
 import { useEffect, useMemo, useState } from 'react'
 import { CATEGORIES, fetchMaster, searchMaster, saveMaster, deleteMaster } from '../store'
 import { PhotoPicker } from './ShopProfile'
@@ -41,6 +43,7 @@ export default function AdminCatalog() {
 
   async function save(e) {
     e.preventDefault()
+    if (sizeIncomplete(edit.unit)) return alert('Type the size number')
     setBusy(true)
     const r = await saveMaster(edit)
     setBusy(false)
@@ -72,7 +75,7 @@ export default function AdminCatalog() {
           {edit.image && <button type="button" className="btn ghost sm" onClick={() => setEdit({ ...edit, image: null })}>Remove photo</button>}
           <div className="grid2">
             <label>Name<input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="e.g. Toned Milk" /></label>
-            <label>Size / Unit<input value={edit.unit} onChange={(e) => setEdit({ ...edit, unit: e.target.value })} placeholder="500 ml, 1 kg, 1 pc" /></label>
+            <SizeInput key={edit.id || 'new'} value={edit.unit} onChange={(unit) => setEdit({ ...edit, unit })} />
             <label>Type
               <input list="mtypes" value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value })} placeholder="e.g. Milk" />
               <datalist id="mtypes">{types.map((t) => <option key={t} value={t} />)}</datalist>
