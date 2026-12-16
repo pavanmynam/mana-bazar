@@ -12,7 +12,7 @@ import { currentUser, db, json } from './server.js'
 const MAX_FRAMES = 14
 const MAX_FRAME_BYTES = 450_000 // base64 characters per photo
 
-const PROMPT = `These photos are frames from one video of an Indian shop's shelves (kirana, supermarket, medical, bakery, etc.). Photo numbers start at 0, in the order given.
+const PROMPT = `These photos show an Indian shop's items or shelves — frames from one video, or separate photos (kirana, supermarket, medical, bakery, etc.). Photo numbers start at 0, in the order given.
 List every DIFFERENT product you can clearly identify. The same product seen in several frames must appear only once.
 For each product give:
 - "name": brand + product name in English as printed on the pack, e.g. "Aashirvaad Whole Wheat Atta", "Parle-G Biscuits", "Dolo 650 Tablets"
@@ -111,13 +111,13 @@ export async function scanItems(request) {
     .map((f) => String(f || '').replace(/^data:image\/\w+;base64,/, ''))
     .filter((f) => f.length > 100 && f.length <= MAX_FRAME_BYTES && /^[A-Za-z0-9+/=]+$/.test(f))
     .slice(0, MAX_FRAMES)
-  if (!frames.length) return json({ error: 'No photos from the video. Please record again.' }, 400)
+  if (!frames.length) return json({ error: 'No photos received. Please try again.' }, 400)
 
   try {
     const text = hasGemini ? await withGemini(frames) : await withClaude(frames)
     return json({ items: parseItems(text, frames.length) })
   } catch (e) {
     console.error('[scan-items]', e)
-    return json({ error: 'AI could not read the video right now. Please try again in a minute.' }, 502)
+    return json({ error: 'AI could not read the photos right now. Please try again in a minute.' }, 502)
   }
 }

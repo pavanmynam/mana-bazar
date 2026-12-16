@@ -392,7 +392,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   const [limit, sentinel, more] = useShowMore(40, fq)
   const [scan, setScan] = useState(null) // null | 'find' (open/add product) | 'field' (fill barcode in form)
   const [hint, setHint] = useState('')
-  const [video, setVideo] = useState(false)
+  const [video, setVideo] = useState(null) // null | 'video' | 'photos' (AI shelf scan)
   const [master, setMaster] = useState(starter && !db.products.some((p) => p.shopId === shop.id))
   const [fast, setFast] = useState(false)
   const [photoBusy, setPhotoBusy] = useState(false)
@@ -475,15 +475,16 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
       {scan && <Scanner title={scan === 'find' ? 'Scan product barcode' : 'Scan barcode'} onResult={onScan} onClose={() => setScan(null)} />}
       <div className="row">
         <h3 className="section-title">{products.length} Products</h3>
-        <div style={{ display: 'flex', gap: 8 }}>
-          <button className="btn sm" onClick={() => { setMaster(true); setVideo(false); setFast(false); setEdit(null) }}>📚 Catalog</button>
-          <button className="btn sm" onClick={() => { setFast(true); setMaster(false); setVideo(false); setEdit(null) }}>⚡ Fast scan</button>
-          {!noVideo && <button className="btn sm" onClick={() => { setVideo(true); setMaster(false); setFast(false); setEdit(null) }}>📹 Video</button>}
+        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
+          <button className="btn sm" onClick={() => { setMaster(true); setVideo(null); setFast(false); setEdit(null) }}>📚 Catalog</button>
+          <button className="btn sm" onClick={() => { setFast(true); setMaster(false); setVideo(null); setEdit(null) }}>⚡ Fast scan</button>
+          {!noVideo && <button className="btn sm" onClick={() => { setVideo('video'); setMaster(false); setFast(false); setEdit(null) }}>📹 Video</button>}
+          <button className="btn sm" onClick={() => { setVideo('photos'); setMaster(false); setFast(false); setEdit(null) }}>🖼️ Photos</button>
           <button className="btn sm" onClick={() => setScan('find')}>📷 Scan</button>
           <button className="btn primary sm" onClick={() => { setEdit({ ...empty }); setHint(''); setMaster(false); setMasterId(null); setFindPhoto(false) }}>+ Add Product</button>
         </div>
       </div>
-      {video && <VideoItems shop={shop} existing={products} onClose={() => setVideo(false)} />}
+      {video && <VideoItems key={video} mode={video} shop={shop} existing={products} onClose={() => setVideo(null)} />}
       {master && <MasterPicker shop={shop} existing={products} starter={starter && products.length === 0} onClose={() => setMaster(false)} />}
       {fast && <FastScan shop={shop} existing={products} onClose={() => setFast(false)} />}
       {!video && !master && !fast && products.length === 0 && !edit && (
@@ -494,7 +495,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
         </button>
       )}
       {!noVideo && !video && !master && !fast && products.length === 0 && !edit && (
-        <button className="card center" onClick={() => setVideo(true)}>
+        <button className="card center" onClick={() => setVideo('video')}>
           <div className="logo-big">📹</div>
           <b>Add all your items in 2 minutes</b>
           <small className="muted">Record a video of your shelves — AI lists the items, you only type prices.</small>
