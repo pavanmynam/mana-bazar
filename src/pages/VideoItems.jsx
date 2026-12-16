@@ -11,6 +11,7 @@ import { scanShelfFrames, saveProductsBulk, uploadPhoto } from '../store'
 // video. The owner checks, types prices, and saves them all at once.
 const MAX_FRAMES = 12
 const FRAME_PX = 1024
+const FRAME_CHARS = 340_000
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
@@ -19,7 +20,10 @@ function toJpeg(source, w, h) {
   const c = document.createElement('canvas')
   c.width = Math.round(w * scale); c.height = Math.round(h * scale)
   c.getContext('2d').drawImage(source, 0, 0, c.width, c.height)
-  return c.toDataURL('image/jpeg', 0.72)
+  // Keep every photo small: 12 of them must fit in one request (Vercel limit ~4.5 MB).
+  let out = c.toDataURL('image/jpeg', 0.72)
+  for (let q = 0.6; out.length > FRAME_CHARS && q > 0.2; q -= 0.12) out = c.toDataURL('image/jpeg', q)
+  return out
 }
 
 // Cut one product out of a video frame (box = [ymin, xmin, ymax, xmax] in 0-1000).
@@ -77,7 +81,11 @@ async function framesFromPhotos(files) {
   return out
 }
 
-export default function VideoItems({ shop, existing, onClose }) {
+// mode 'photos': the same AI scan, but from item / shelf photos (camera or gallery).
+export default function VideoItems({ shop, existing, onClose, mode = 'video' }) {
+  const photoMode = mode === 'photos'
+  const [picked, setPicked] = useState([]) // photos waiting for "Find items": jpeg data urls
+  const [adding, setAdding] = useState(false)
   const [step, setStep] = useState('pick') // pick | reading | review | saving
   const [msg, setMsg] = useState('')
   const [err, setErr] = useState('')
@@ -86,15 +94,15 @@ export default function VideoItems({ shop, existing, onClose }) {
   const have = new Set(existing.map((p) => norm(`${p.name} ${p.unit}`)))
 
   async function run(getFrames) {
-    setErr(''); setStep('reading'); setMsg('Cutting the video into photos…')
+    setErr(''); setStep('reading'); setMsg(photoMode ? 'Preparing photos…' : 'Cutting the video into photos…')
     let f
     try { f = await getFrames() } catch { f = [] }
-    if (!f.length) { setStep('pick'); return setErr('Could not read this video. Try recording again, or pick photos instead.') }
+    if (!f.length) { setStep('pick'); return setErr(photoMode ? 'Could not read these photos. Try again.' : 'Could not read this video. Try recording again, or pick photos instead.') }
     setFrames(f)
     setMsg(`AI is finding items in ${f.length} photos… (20–40 seconds)`)
     const r = await scanShelfFrames(f.map((d) => d.split(',')[1]))
     if (r.error) { setStep('pick'); return setErr(r.error) }
-    if (!r.items.length) { setStep('pick'); return setErr('No items found. Record closer to the shelf, slowly, with good light.') }
+    if (!r.items.length) { setStep('pick'); return setErr(photoMode ? 'No items found. Take the photo closer, with good light.' : 'No items found. Record closer to the shelf, slowly, with good light.') }
     setMsg('Cutting product photos…')
     const codes = new Set(existing.map((p) => p.barcode).filter(Boolean))
     const list = []
@@ -122,6 +130,19 @@ export default function VideoItems({ shop, existing, onClose }) {
   function onPhotos(e) {
     const files = e.target.files; e.target.value = ''
     if (files?.length) run(() => framesFromPhotos(files))
+  }
+  // Photos are collected first (camera gives one at a time), then scanned together.
+  async function addPhotos(e) {
+    const files = [...(e.target.files || [])]; e.target.value = ''
+    if (!files.length) return
+    setErr(''); setAdding(true)
+    const room = MAX_FRAMES - picked.length
+    const take = files.slice(0, room)
+    const got = await framesFromPhotos(take)
+    setAdding(false)
+    setPicked((list) => [...list, ...got].slice(0, MAX_FRAMES))
+    if (got.length < take.length) setErr(`${take.length - got.length} photo open avvaledu. Vere photo try cheyandi.`)
+    else if (files.length > room) setErr(`Okesari ${MAX_FRAMES} photos varake. Ivi save chesaka migathavi pettandi.`)
   }
   const set = (i, patch) => setItems((list) => list.map((x, j) => (j === i ? { ...x, ...patch } : x)))
   const chosen = items.filter((x) => x.on)
@@ -161,9 +182,34 @@ export default function VideoItems({ shop, existing, onClose }) {
 
   return (
     <div className="card form vscan">
-      <div className="row"><h3>📹 Add items from a video</h3><button className="btn ghost sm" onClick={onClose}>✕</button></div>
+      <div className="row"><h3>{photoMode ? '🖼️ Add items from photos' : '📹 Add items from a video'}</h3><button className="btn ghost sm" onClick={onClose}>✕</button></div>
 
-      {step === 'pick' && (
+      {step === 'pick' && photoMode && (
+        <>
+          <small className="note">
+            Items leda shelf photos pettandi (max {MAX_FRAMES}). Peru, MRP <b>clear ga kanipinchali</b>.
+            AI items list chestundi — meeru check chesi price type cheste chalu.
+          </small>
+          <div className="photo-src">
+            <label className="btn">📷 Camera<input type="file" accept="image/*" capture="environment" onChange={addPhotos} disabled={adding || picked.length >= MAX_FRAMES} hidden /></label>
+            <label className="btn">🖼️ Gallery<input type="file" accept="image/*" multiple onChange={addPhotos} disabled={adding || picked.length >= MAX_FRAMES} hidden /></label>
+          </div>
+          {picked.length > 0 && (
+            <div className="multi-photos">
+              {picked.map((u, i) => (
+                <div key={i} className="mp-item">
+                  <img src={u} alt={`Photo ${i + 1}`} />
+                  <button type="button" onClick={() => setPicked((list) => list.filter((_, j) => j !== i))} aria-label="Remove photo">✕</button>
+                </div>
+              ))}
+            </div>
+          )}
+          <button type="button" className="btn primary block big" disabled={adding || !picked.length} onClick={() => run(async () => picked)}>
+            {adding ? '⏳ Loading photos…' : `🤖 Find items (${picked.length}/${MAX_FRAMES} photos)`}
+          </button>
+        </>
+      )}
+      {step === 'pick' && !photoMode && (
         <>
           <small className="note">
             1. Switch on the shop lights. 2. Hold the phone close to the shelf. 3. Move <b>slowly</b> from left to right (about 30 seconds).
@@ -214,14 +260,14 @@ export default function VideoItems({ shop, existing, onClose }) {
                 </div>
                 <label>Description<textarea rows={2} maxLength={1000} value={x.description} onChange={(e) => set(i, { description: e.target.value })} /></label>
                 {x.photo && (
-                  <label className="radio"><input type="checkbox" checked={x.usePhoto} onChange={(e) => set(i, { usePhoto: e.target.checked })} /> Use the photo from the video</label>
+                  <label className="radio"><input type="checkbox" checked={x.usePhoto} onChange={(e) => set(i, { usePhoto: e.target.checked })} /> Use the photo {photoMode ? 'cut from my picture' : 'from the video'}</label>
                 )}
               </details>
             </div>
           ))}
           {err && <small className="error-text">{err}</small>}
           <div className="actions">
-            <button className="btn ghost" disabled={step === 'saving'} onClick={() => { setStep('pick'); setItems([]); setFrames([]) }}>↺ Record again</button>
+            <button className="btn ghost" disabled={step === 'saving'} onClick={() => { setStep('pick'); setItems([]); setFrames([]); setPicked([]) }}>{photoMode ? '↺ Other photos' : '↺ Record again'}</button>
             <button className="btn primary" disabled={step === 'saving'} onClick={saveAll}>{step === 'saving' ? (msg || 'Saving…') : `✅ Save ${chosen.length} items`}</button>
           </div>
         </>
