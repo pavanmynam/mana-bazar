@@ -1,3 +1,5 @@
+import { parseInch } from './pots.js'
+
 // Live fish are sold by the pair (or single) and the price depends on the size.
 // Each size is its own product, so the cart, orders and stock work as usual:
 // "Goldfish" · unit "1 pair · Small" · ₹60, "Goldfish" · "1 pair · Large" · ₹200.
@@ -15,14 +17,17 @@ export const isFishItem = (category, type, unit) => category === 'aquarium' && t
 
 const rank = (unit) => { const f = parseFishUnit(unit); return f ? (f.per === 'pair' ? 0 : 10) + 1 + FISH_SIZES.findIndex(([s]) => s === f.size) : 99 }
 const key = (s) => String(s || '').trim().toLowerCase()
-// Every size of the same fish in the same shop, small to large.
+// Every size of the same fish / pot in the same shop, small to large.
 export function fishSizesOf(p, list) {
+  if (parseInch(p.unit)) { // pots (and anything else) sold by inches: small to large
+    return list.filter((x) => x.shopId === p.shopId && key(x.name) === key(p.name) && parseInch(x.unit)).sort((a, b) => parseInch(a.unit) - parseInch(b.unit))
+  }
   if (!parseFishUnit(p.unit)) return []
   return list.filter((x) => x.shopId === p.shopId && key(x.name) === key(p.name) && parseFishUnit(x.unit)).sort((a, b) => rank(a.unit) - rank(b.unit))
 }
 // Keeps the sizes of one fish next to each other (at the place of its first size).
 export function groupFishSizes(list) {
-  if (!list.some((p) => parseFishUnit(p.unit))) return list
+  if (!list.some((p) => parseFishUnit(p.unit) || parseInch(p.unit))) return list
   const done = new Set(), out = []
   for (const p of list) {
     if (done.has(p.id)) continue

@@ -490,7 +490,7 @@ function ProductDetail({ p, all, onPick, controls, onClose }) {
         <p className="muted">{p.unit}{p.type ? ` · ${p.type}` : ''}</p>
         {sizes.length > 1 && (
           <div className="chips fish-pick" aria-label="Sizes">
-            {sizes.map((x) => <button key={x.id} className={x.id === p.id ? 'active' : ''} onClick={() => onPick(x)}>{x.unit.replace(/^1 /, '')} · {money(x.price)}</button>)}
+            {sizes.map((x) => <button key={x.id} className={x.id === p.id ? 'active' : ''} onClick={() => onPick(x)}>{x.unit.replace(/^1 (?=pair|fish)/, '')} · {money(x.price)}</button>)}
           </div>
         )}
         {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
