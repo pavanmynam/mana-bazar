@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { POT_INCHES, sortInches } from '../pots'
 
-// A pot: tick the sizes (inches) the shop sells and type a price for each one.
+// A plant or pot: tick the sizes (inches) the shop sells and type a price for each one.
 // sizes = { 8: '50', 12: '' } — empty = one price, no inches.
 // have(n): that size is already in the shop ('' = the one-price pot).
 export default function PotSizes({ sizes, price, onSizes, onPrice, have, checked }) {
@@ -22,7 +22,7 @@ export default function PotSizes({ sizes, price, onSizes, onPrice, have, checked
   }
   return (
     <div className="fish-sizes">
-      <small>Pot size (inches) — unna sizes anni nokkandi, prathi size ki vere price · ప్రతి సైజ్‌కి వేరే ధర</small>
+      <small>Size (inches) — unna sizes anni nokkandi, prathi size ki vere price · ప్రతి సైజ్‌కి వేరే ధర</small>
       <div className="chips">
         <button type="button" className={picked.length ? '' : 'active'} aria-pressed={!picked.length} onClick={() => onSizes({})}>One price · ఒకటే ధర</button>
         {chips.map((n) => {
@@ -38,8 +38,8 @@ export default function PotSizes({ sizes, price, onSizes, onPrice, have, checked
       <div className="vscan-grid two">
         {picked.length === 0 && (
           have('')
-            ? <small className="muted">✔ One price pot is already in your shop — pick inches to add more</small>
-            : <label className={'need' + (checked && !(Number(price) > 0) ? ' miss' : '')}>Price of 1 pot ₹<input type="number" min="0" step="any" inputMode="decimal" value={price} onChange={(e) => onPrice(e.target.value)} /></label>
+            ? <small className="muted">✔ The one-price item is already in your shop — pick inches to add more</small>
+            : <label className={'need' + (checked && !(Number(price) > 0) ? ' miss' : '')}>Price ₹<input type="number" min="0" step="any" inputMode="decimal" value={price} onChange={(e) => onPrice(e.target.value)} /></label>
         )}
         {picked.map((n) => (
           <label key={n} className={'need' + (checked && !(Number(sizes[n]) > 0) ? ' miss' : '')}>{n} inch ₹

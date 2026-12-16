@@ -18,7 +18,7 @@ import ShopHours from './ShopHours'
 import { todayText, nextOpen } from '../hours'
 import { sizeIncomplete } from '../measure'
 import PotSizes from './PotSizes'
-import { POT_INCHES, isPotItem, splitPotName, inchUnit, parseInch } from '../pots'
+import { POT_INCHES, isPotItem, isSizedItem, splitPotName, inchUnit, parseInch } from '../pots'
 import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
 import { NameSuggest, PhotoStrip } from './NameSuggest'
 import { importPhoto } from '../productInfo'
@@ -412,9 +412,9 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
     return r.url
   }
 
-  // Pots: several sizes (inches) are added at once, each with its own price.
-  const potHave = (name, n) => products.some((p) => p.name.trim().toLowerCase() === String(name || '').trim().toLowerCase() && (n ? parseInch(p.unit) === n : p.unit === '1 pc'))
-  const potNew = !!edit && !edit.id && isPotItem(shop.category, edit.name)
+  // Plants and pots: several sizes (inches) are added at once, each with its own price.
+  const potHave = (name, n) => products.some((p) => p.name.trim().toLowerCase() === String(name || '').trim().toLowerCase() && (n ? parseInch(p.unit) === n : isPotItem(shop.category, name) && p.unit === '1 pc'))
+  const potNew = !!edit && !edit.id && isSizedItem(shop.category, edit.name, edit.unit)
   const potSizes = potNew ? Object.entries(edit.potSizes || {}) : []
 
   async function savePots() {
@@ -424,7 +424,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
     if (code && products.some((p) => p.barcode === code)) return alert('Another product in your shop already has this barcode.')
     setPotBusy(true)
     const r = await saveProductsBulk(shop.id, potSizes.map(([n, p]) => ({
-      name: edit.name.trim(), unit: inchUnit(n), emoji: edit.emoji, type: edit.type || 'Pots & Garden', description: edit.description, offer: edit.offer,
+      name: edit.name.trim(), unit: inchUnit(n), emoji: edit.emoji, type: edit.type || (isPotItem(shop.category, edit.name) ? 'Pots & Garden' : ''), description: edit.description, offer: edit.offer,
       images: edit.images || [], price: Number(p), mrp: Number(p), barcode: code, stockQty: one ? edit.stockQty : '', cost: one ? edit.cost : '',
     })))
     setPotBusy(false)
@@ -434,7 +434,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   }
 
   async function pickSuggestion(x) {
-    const pot = isPotItem(shop.category, x.name) ? splitPotName(x.name) : null
+    const pot = isSizedItem(shop.category, x.name, x.unit) ? splitPotName(x.name) : null
     setEdit((e) => ({
       ...e, name: pot ? pot.name : x.name, ...(pot ? { potSizes: pot.inch && !potHave(pot.name, pot.inch) ? { [pot.inch]: x.mrp ?? '' } : {} } : {}), unit: x.unit || e.unit, type: e.type || x.type || '', emoji: x.emoji || e.emoji,
       mrp: e.mrp || (x.mrp ?? ''), price: e.price || (x.mrp ?? ''),
@@ -540,20 +540,20 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
             {potNew && (
               <div className="span2">
                 <PotSizes sizes={edit.potSizes || {}} price={edit.price} have={(n) => potHave(edit.name, n)}
-                  onSizes={(sizes) => setEdit((e) => ({ ...e, potSizes: sizes }))} onPrice={(price) => setEdit((e) => ({ ...e, price, unit: '1 pc' }))} />
+                  onSizes={(sizes) => setEdit((e) => ({ ...e, potSizes: sizes }))} onPrice={(price) => setEdit((e) => ({ ...e, price, ...(isPotItem(shop.category, e.name) ? { unit: '1 pc' } : {}) }))} />
               </div>
             )}
             <label>Icon (emoji)<input value={edit.emoji} onChange={(e) => setEdit({ ...edit, emoji: e.target.value })} maxLength={4} /></label>
             {!potNew && <label>Selling Price ₹<input type="number" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>}
             {!potSizes.length && <label>MRP ₹<input type="number" value={edit.mrp} onChange={(e) => setEdit({ ...edit, mrp: e.target.value })} /></label>}
-            {!potNew && <div className="span2"><SizeInput key={edit.id || 'new'} value={edit.unit} price={edit.price} onChange={(unit) => setEdit({ ...edit, unit })} /></div>}
-            {edit.id && isPotItem(shop.category, edit.name) && (
+            {(!potNew || (!potSizes.length && !isPotItem(shop.category, edit.name))) && <div className="span2"><SizeInput key={edit.id || 'new'} value={edit.unit} price={edit.price} onChange={(unit) => setEdit({ ...edit, unit })} /></div>}
+            {edit.id && isSizedItem(shop.category, edit.name, edit.unit) && (
               <div className="span2 fish-sizes">
-                <small>Pot size (inches)</small>
+                <small>Size (inches)</small>
                 <div className="chips">
                   {POT_INCHES.map((n) => <button type="button" key={n} className={parseInch(edit.unit) === n ? 'active' : ''} onClick={() => setEdit({ ...edit, unit: inchUnit(n) })}>{n} inch</button>)}
                 </div>
-                <button type="button" className="btn sm" onClick={() => { setEdit({ ...empty, name: edit.name, emoji: edit.emoji, type: edit.type, images: edit.images || [], description: edit.description || '', potSizes: {} }); setMasterId(null); setHint('Inka unna inches nokki, okko daniki price pettandi.') }}>➕ Ide pot inko inches lo add cheyandi</button>
+                <button type="button" className="btn sm" onClick={() => { setEdit({ ...empty, name: edit.name, emoji: edit.emoji, type: edit.type, images: edit.images || [], description: edit.description || '', potSizes: {} }); setMasterId(null); setHint('Inka unna inches nokki, okko daniki price pettandi.') }}>➕ Deenne inko inches lo add cheyandi</button>
               </div>
             )}
             <label>Type
