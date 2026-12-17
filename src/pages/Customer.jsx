@@ -1358,7 +1358,7 @@ const CAT_HI = {
   restaurant: 'रेस्टोरेंट', bakery: 'बेकरी', sweets: 'मिठाई', dairy: 'दूध-डेयरी', fruits: 'फल और सब्ज़ी', furniture: 'फर्नीचर',
   hardware: 'हार्डवेयर', paints: 'पेंट्स', electrical: 'इलेक्ट्रिकल', plumbing: 'प्लंबिंग', building: 'स्टील, लोहा और सीमेंट',
   medical: 'मेडिकल', diagnostics: 'डायग्नोस्टिक्स', clinic: 'क्लिनिक', stationery: 'स्टेशनरी', books: 'किताबें', laundry: 'लॉन्ड्री', salon: 'सैलून',
-  pets: 'पालतू सामान', sports: 'खेल और फिटनेस', toys: 'खिलौने और गेम्स', home_kitchen: 'घर और रसोई',
+  pets: 'पालतू सामान', sports: 'खेल और फिटनेस', toys: 'खिलौने और गेम्स', home_kitchen: 'घर और रसोई', opticals: 'चश्मे और ऑप्टिकल्स',
 }
 export function catLabel(c, lang) {
   if (!c) return ''
