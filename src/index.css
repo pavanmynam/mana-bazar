@@ -1037,3 +1037,11 @@ a.share-wa { text-decoration: none; }
   .topbar:has(.share-btn + .btn) .brand .te { display: block; margin: 1px 0 0; font-size: 12px; }
   .topbar:has(.share-btn + .btn) .cap-scroll { width: 32vw; font-size: 13px; }
 }
+
+/* Admin's own look: dark and gold */
+.topbar.role-admin { background: linear-gradient(120deg, #1F2438, #34405F); border-bottom: 3px solid #FFC93C; color: #fff; }
+.topbar.role-admin .brand b { color: #FFD45C; } .topbar.role-admin .brand small, .topbar.role-admin .hello { color: #E6E9F5; }
+.topbar.role-admin .btn.ghost { color: #fff; background: rgba(255,255,255,.12); border-color: rgba(255,255,255,.4); }
+.topbar.role-admin .mb-mark { border-radius: 14px; box-shadow: 0 0 0 1.5px rgba(255,201,60,.7); }
+.auth-hero.role-admin { background: linear-gradient(135deg, #1F2438, #3A4668); box-shadow: inset 0 0 0 1.5px rgba(255,201,60,.5); }
+.auth-hero.role-admin h1 { color: #FFD45C; }

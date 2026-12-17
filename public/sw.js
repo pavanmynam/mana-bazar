@@ -32,7 +32,7 @@ self.addEventListener('push', (e) => {
     body: d.body || 'Open Mee Bazar to accept',
     tag: d.tag || 'mb-order', renotify: true, requireInteraction: true,
     vibrate: [500, 200, 500, 200, 500, 200, 500],
-    icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
+    icon: /^\/partner/.test(d.url || '') ? '/icons/partner-192.png' : /^\/delivery/.test(d.url || '/delivery') ? '/icons/rider-192.png' : '/icons/icon-192.png', badge: '/icons/icon-192.png',
     data: { url: d.url || '/delivery' },
   }))
 })

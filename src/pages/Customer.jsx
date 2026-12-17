@@ -899,7 +899,7 @@ function TrackOrder({ db, id, back }) {
   useEffect(() => {
     if (!riding) { setRider(null); return }
     let alive = true
-    const tick = () => fetchRiderPosition(o.partnerId).then((p) => { if (alive) setRider(p) })
+    const tick = () => document.hidden || fetchRiderPosition(o.partnerId).then((p) => { if (alive) setRider(p) })
     tick()
     const t = setInterval(tick, 5000)
     return () => { alive = false; clearInterval(t) }
@@ -1328,7 +1328,7 @@ function LiveOrderCard({ db, user, t, openTrack }) {
   useEffect(() => {
     if (!onRoad) { setRider(null); return }
     let alive = true
-    const tick = () => fetchRiderPosition(o.partnerId).then((p) => { if (alive) setRider(p) })
+    const tick = () => document.hidden || fetchRiderPosition(o.partnerId).then((p) => { if (alive) setRider(p) })
     tick()
     const iv = setInterval(tick, 5000)
     return () => { alive = false; clearInterval(iv) }

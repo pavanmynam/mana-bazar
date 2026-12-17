@@ -27,7 +27,7 @@ export default function Sales({ user }) {
   useEffect(() => {
     const load = () => fetchSalesShopOrders().then(setOrders)
     load()
-    const t = setInterval(load, 60000)
+    const t = setInterval(() => { if (!document.hidden) load() }, 60000) // minimized: no work
     return () => clearInterval(t)
   }, [tab, open])
   useEffect(() => { window.scrollTo(0, 0) }, [tab, open])

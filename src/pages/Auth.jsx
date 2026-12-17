@@ -4,6 +4,7 @@ import { otpEnabled, sendOtp, verifyOtp } from '../otp'
 import { LegalLinks, BUSINESS } from './Legal'
 import { InstallBanner, installRequested } from '../install'
 import { Caption } from '../caption'
+import { ROLE_LOGO } from '../christmas'
 
 const ROLES = [
   { id: 'customer', label: 'Customer', icon: '🧑' },
@@ -131,7 +132,7 @@ export default function Auth() {
   return (
     <div className="auth">
       <div className={'auth-hero role-' + role}>
-        {role === 'customer' ? <img className="logo-img-big" src="/logo.svg" alt="" /> : <div className="logo-big">{HERO[role][0]}</div>}
+        {role === 'customer' || ROLE_LOGO[role] ? <img className="logo-img-big" src={ROLE_LOGO[role] || '/logo.svg'} alt="" /> : <div className="logo-big">{HERO[role][0]}</div>}
         <h1>{HERO[role][1]}</h1>
         <p><Caption /></p>
         {role === 'customer' && <div className="hero-cats">{CATEGORIES.map((c) => <span key={c.id} title={c.name}>{c.icon}</span>)}</div>}
