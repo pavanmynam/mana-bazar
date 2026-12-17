@@ -4,7 +4,7 @@
   "short_name": "MB Rider",
   "description": "Mee Bazar app for delivery partners: pick up and deliver orders.",
   "start_url": "/delivery?source=app",
-  "scope": "/",
+  "scope": "/delivery",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#1668D6",

@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 
-const LINK = 'https://www.meebazar.shop/login?install=1'
+const LINK = 'https://www.meebazar.shop/app?install=1'
 const TEXT = 'Mee Bazar – మన ఊరి షాపులన్నీ ఒకే యాప్‌లో. Groceries, medicines, vegetables & more, delivered home 🛒'
 
 export function ShareApp({ row }) {

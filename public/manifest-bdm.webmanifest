@@ -4,7 +4,7 @@
   "short_name": "MB BDM",
   "description": "Mee Bazar BDM: onboard shops, add items and track daily orders.",
   "start_url": "/bdm?source=app",
-  "scope": "/",
+  "scope": "/bdm",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#3B2A8C",

@@ -4,7 +4,7 @@
   "short_name": "MB Partner",
   "description": "Mee Bazar app for shop owners: orders, products and earnings.",
   "start_url": "/partner?source=app",
-  "scope": "/",
+  "scope": "/partner",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#1E8E4F",

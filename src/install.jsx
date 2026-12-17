@@ -3,14 +3,31 @@
 // /public and the script in index.html), opening straight to its own login.
 import { useEffect, useState } from 'react'
 import { ROLE_LOGO } from './christmas'
+import { isNativeApp } from './platform'
+import { roleFromPath } from './pages/Auth'
 
+let installed = false // just installed from this page
 let deferred = null // Android/Chrome install prompt, kept until the user taps Install
 const listeners = new Set()
 const notify = () => listeners.forEach((f) => f())
 
+const markInstalled = () => { try { localStorage.setItem(`mb_installed_${roleFromPath()}`, '1') } catch { /* private mode */ } }
+
+// Shows the browser's own install question. true = the person said yes.
+export async function installNow() {
+  if (!deferred) return false
+  const e = deferred
+  deferred = null
+  e.prompt()
+  const { outcome } = await e.userChoice.catch(() => ({}))
+  if (outcome === 'accepted') { installed = true; markInstalled() }
+  notify()
+  return outcome === 'accepted'
+}
+
 export function setupInstall() {
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; notify() })
-  window.addEventListener('appinstalled', () => { deferred = null; localStorage.setItem('mb_installed', '1'); notify() })
+  window.addEventListener('appinstalled', () => { deferred = null; installed = true; markInstalled(); notify() })
   if ('serviceWorker' in navigator && import.meta.env.PROD) {
     window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}))
   }
@@ -18,12 +35,14 @@ export function setupInstall() {
 
 export const isStandalone = () =>
   window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true
-const isIOS = () => !/android/i.test(navigator.userAgent) && (/iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
+export const isIOS = () => !/android/i.test(navigator.userAgent) && (/iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1))
 
 export const APP_LINKS = [
-  { role: 'customer', path: '/', icon: '🛒', name: 'Mee Bazar', te: 'కస్టమర్ యాప్', who: 'Customers' },
+  { role: 'customer', path: '/app', icon: '🛒', name: 'Mee Bazar', te: 'కస్టమర్ యాప్', who: 'Customers' },
   { role: 'owner', path: '/partner', icon: '🏪', name: 'MB Partner', te: 'షాప్ ఓనర్ యాప్', who: 'Shop owners' },
   { role: 'delivery', path: '/delivery', icon: '🛵', name: 'MB Rider', te: 'డెలివరీ పార్ట్నర్ యాప్', who: 'Riders' },
+  { role: 'sales', path: '/bdm', icon: '🧑‍💼', name: 'MB BDM', te: 'BDM యాప్', who: 'BDMs' },
+  { role: 'admin', path: '/admin', icon: '🛡️', name: 'MB Admin', te: 'అడ్మిన్ యాప్', who: 'Only people you trust' },
 ]
 // Opened from the website's "Install … app" button (link ends in ?install=1):
 // show the install card at the top and already open, even if it was closed
@@ -38,12 +57,12 @@ export const installRequested = (() => {
   } catch { return false }
 })()
 
-const ROLE_APP = { customer: 'Mee Bazar app', owner: 'Shop Partner app', delivery: 'Rider app', admin: 'Admin app', area_partner: 'Area Partner app' }
+const ROLE_APP = { customer: 'Mee Bazar app', owner: 'Shop Partner app', delivery: 'Rider app', admin: 'Admin app', area_partner: 'Area Partner app', sales: 'BDM app' }
 
-function useInstallState() {
+export function useInstallState() {
   const [, tick] = useState(0)
   useEffect(() => { const f = () => tick((n) => n + 1); listeners.add(f); return () => listeners.delete(f) }, [])
-  return { canPrompt: !!deferred }
+  return { canPrompt: !!deferred, installed }
 }
 
 // Banner shown on the login screen and at the top of each app until it is installed.
@@ -52,17 +71,10 @@ export function InstallBanner({ role = 'customer', compact = false }) {
   const key = 'mb_install_hide_' + role
   const [hidden, setHidden] = useState(() => !installRequested && Number(localStorage.getItem(key) || 0) > Date.now())
   const [help, setHelp] = useState(installRequested)
-  if (isStandalone() || hidden) return null
+  if (isStandalone() || isNativeApp() || hidden || installed) return null
 
   async function install() {
-    if (deferred) {
-      deferred.prompt()
-      const { outcome } = await deferred.userChoice.catch(() => ({}))
-      deferred = null
-      if (outcome === 'accepted') localStorage.setItem('mb_installed', '1')
-      setHelp(false)
-      return
-    }
+    if (deferred) { await installNow(); setHelp(false); return }
     setHelp(true)
   }
   function close() {
@@ -101,13 +113,13 @@ export function InstallBanner({ role = 'customer', compact = false }) {
   )
 }
 
-// Admin: the three app links to share on WhatsApp / print on posters.
+// Admin: the app links to share on WhatsApp / print on posters.
 export function AppLinksCard() {
   const base = 'https://www.meebazar.shop'
   const [copied, setCopied] = useState('')
   async function share(a) {
     const url = base + a.path
-    const text = `${a.name} – ${a.te}\nOpen this link and tap "Install" / "Add to Home Screen":\n${url}`
+    const text = `${a.name} – ${a.te}\nOpen this link and tap "Install":\n${url}`
     if (navigator.share) { navigator.share({ title: a.name, text, url }).catch(() => {}); return }
     await navigator.clipboard?.writeText(text).catch(() => {})
     setCopied(a.role); setTimeout(() => setCopied(''), 2000)

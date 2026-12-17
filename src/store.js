@@ -614,6 +614,10 @@ export function setViewAs(v) { try { if (v) localStorage.setItem(VIEW_KEY, v); e
 
 // Shop owners often share their login with shop workers: one shop login may be
 // open on at most this many phones at the same time.
+// Log out this phone only. Supabase's default logs the account out on every phone, so one
+// worker or second admin tapping Logout would throw everyone else out.
+const signOutHere = () => supabase.auth.signOut({ scope: 'local' })
+
 export const OWNER_MAX_PHONES = 3
 let holdAuth = false // true while login() checks a new login, so the app doesn't open early
 let pendingLogin = null // { userId, staffShopping } waiting for the "3 phones" answer
@@ -626,9 +630,9 @@ export async function login(phone, password, role) {
     const { data, error } = await supabase.auth.signInWithPassword({ email: loginEmail(phone, role === 'area_partner' || role === 'sales' ? 'customer' : role), password })
     if (error) return 'Wrong mobile number / password for this login type'
     const { data: prof } = await supabase.from('profiles').select('role, active').eq('id', data.user.id).maybeSingle()
-    if (prof && !prof.active) { await supabase.auth.signOut(); return 'Your account is blocked. Contact admin.' }
+    if (prof && !prof.active) { await signOutHere(); return 'Your account is blocked. Contact admin.' }
     const staffShopping = role === 'customer' && prof && (prof.role === 'sales' || prof.role === 'area_partner')
-    if (prof && prof.role !== role && !staffShopping) { await supabase.auth.signOut(); return 'This account is not a ' + role + ' account' }
+    if (prof && prof.role !== role && !staffShopping) { await signOutHere(); return 'This account is not a ' + role + ' account' }
     if (role === 'owner') {
       const { data: others, error: e2 } = await supabase.rpc('my_other_sessions')
       if (!e2 && others >= OWNER_MAX_PHONES) {
@@ -661,7 +665,7 @@ export async function continueLoginHere() {
 }
 export async function cancelPendingLogin() {
   pendingLogin = null
-  await supabase.auth.signOut()
+  await signOutHere()
   holdAuth = false
 }
 // Shop owner settings: log out every other phone using this shop login (e.g. a worker left).
@@ -682,14 +686,14 @@ async function checkStillLoggedIn() {
     const { data, error } = await supabase.rpc('my_session_alive')
     if (!error && data === false) {
       await logout()
-      alert('ఈ షాప్ లాగిన్ వేరే ఫోన్‌లో లాగిన్ అయ్యింది (ఒకేసారి 3 ఫోన్లు మాత్రమే). మళ్ళీ లాగిన్ అవ్వండి.')
+      alert('ఈ ఫోన్‌లో లాగిన్ ముగిసింది. మళ్ళీ లాగిన్ అవ్వండి. (This phone was logged out, please log in again)')
     }
   } finally { checking = false }
 }
 
 export async function logout() {
   setViewAs(null)
-  await supabase.auth.signOut()
+  await signOutHere()
   session = { userId: null, cart: null }
   db = { ...emptyDb, shops: db.shops, products: db.products, settings: db.settings }
   emit()
@@ -889,7 +893,7 @@ export async function createFirstAdmin({ username, password }) {
   if (r.error) return r.error
   const { data, error } = await supabase.rpc('claim_first_admin')
   if (error) return fail(error)
-  if (!data) { await supabase.auth.signOut(); return 'An admin account already exists — please log in instead' }
+  if (!data) { await signOutHere(); return 'An admin account already exists — please log in instead' }
   await refresh()
   return null
 }

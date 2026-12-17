@@ -4,7 +4,7 @@
   "short_name": "MB Admin",
   "description": "Mee Bazar admin panel.",
   "start_url": "/admin?source=app",
-  "scope": "/",
+  "scope": "/admin",
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#1F2438",
