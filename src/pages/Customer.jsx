@@ -231,7 +231,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       {scanning && <Scanner title="Scan product barcode or shop QR" onResult={onScan} onClose={() => setScanning(false)} />}
       {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
 
-      {!query && !cat && isChristmas() && <ChristmasBanner lang={lang} />}
+      {!query && !cat && isChristmas() && <ChristmasBanner />}
       {!query && !cat && (
         <div className="banner">
           <div>

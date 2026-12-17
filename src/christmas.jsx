@@ -5,11 +5,9 @@
 // their phone for less motion get a still picture.
 export const isChristmas = (at = Date.now()) => new Date(at + 5.5 * 3600000).getUTCMonth() === 11
 
-const TEXT = {
-  en: ['Merry Christmas!', 'From your local shops to your home'],
-  te: ['క్రిస్మస్ శుభాకాంక్షలు!', 'మీ ఊరి షాపుల నుండి మీ ఇంటికే'],
-  hi: ['क्रिसमस की शुभकामनाएँ!', 'आपकी पास की दुकानों से आपके घर तक'],
-}
+// English only, in every app language (owner's choice).
+const TITLE = 'Merry Christmas!'
+const SUB = 'From your local shops to your home'
 const STARS = [[18, 16], [52, 30], [88, 12], [128, 26], [166, 10], [204, 30], [236, 14], [330, 60], [346, 24], [20, 60], [150, 48], [258, 52]]
 const SNOW = [[12, 0, 7], [44, 3, 9], [78, 1.5, 8], [112, 5, 10], [146, 2.2, 7.5], [180, 6, 9], [214, 0.8, 8.5], [248, 4, 7], [282, 2.8, 9.5], [316, 5.6, 8], [346, 1.2, 10]]
 const LIGHTS = [[306, 102, '#FFC93C'], [315, 106, '#FF5D5D'], [297, 121, '#6BD49A'], [309, 125, '#FFC93C'], [322, 122, '#7CC7FF'], [289, 142, '#FF5D5D'], [302, 146, '#7CC7FF'], [317, 146, '#FFC93C'], [330, 142, '#6BD49A']]
@@ -83,10 +81,9 @@ function Train() {
   )
 }
 
-export function ChristmasBanner({ lang }) {
-  const [title, sub] = TEXT[lang] || TEXT.en
+export function ChristmasBanner() {
   return (
-    <div className="xm-banner" role="img" aria-label={title}>
+    <div className="xm-banner" role="img" aria-label={TITLE}>
       <svg viewBox="0 0 360 200" aria-hidden="true">
         <defs>
           <linearGradient id="xm-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#1A1250" /><stop offset=".6" stopColor="#3B2A8C" /><stop offset="1" stopColor="#7C62D6" /></linearGradient>
@@ -106,7 +103,7 @@ export function ChristmasBanner({ lang }) {
         <g className="xm-train"><Train /></g>
         {SNOW.map(([x, d, s], i) => <circle key={i} className="xm-snow" style={{ animationDelay: `-${d}s`, animationDuration: `${s}s` }} cx={x} cy="-4" r={i % 3 ? 1.6 : 2.3} fill="#fff" />)}
       </svg>
-      <div className="xm-text"><b>{title}</b><small>{sub}</small></div>
+      <div className="xm-text"><b>{TITLE}</b><small>{SUB}</small></div>
     </div>
   )
 }
