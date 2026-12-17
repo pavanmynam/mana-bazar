@@ -4,7 +4,7 @@ import { CopyUpi } from './UpiQr'
 import { shopQr, isUpiId } from '../upi'
 import { todayText, nextOpen } from '../hours'
 import emptyCartImg from '../assets/empty-cart.webp'
-import { ChristmasBanner, isChristmas } from '../christmas'
+import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
@@ -19,7 +19,6 @@ import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
 import { useDeliveryLocation, LocationSheet, useNow, gpsFix, reverseGeocode, saveLocation } from '../location'
 import { FarProvider, FarNotice, useFar, isFar, shopKm, kmText } from '../far'
-import Scanner from './Scanner'
 import { sfx, fxPrefs, setFxPref } from '../fx'
 import { buildIndex, searchProducts, shopMatches, parseQuery } from '../search'
 import { VOICE_LANGS, savedVoiceLang, saveVoiceLang, voiceSupported, listen, cleanSpoken } from '../voice'
@@ -34,11 +33,6 @@ const FAR_ITEM_SHOPS = 40
 function shopFromUrl() {
   try { return new URLSearchParams(window.location.search).get('shop') } catch { return null }
 }
-// Pull a shop id out of a scanned Mee Bazar QR (full link or bare id).
-function shopIdFromCode(code) {
-  const m = /[?&]shop=([0-9a-f-]{36})/i.exec(code)
-  return m ? m[1] : null
-}
 
 export default function Customer({ user }) {
   const { db, session } = useStore()
@@ -47,6 +41,7 @@ export default function Customer({ user }) {
   const [cat, setCat] = useState(null)
   const [q, setQ] = useState('')
   const [trackId, setTrackId] = useState(null)
+  const [nearbyAsk, setNearbyAsk] = useState(false) // "Nearby shops" tapped in Profile: Home opens on that list
   const [lang, setLangState] = useState(() => { try { return localStorage.getItem('mb_lang') || 'en' } catch { return 'en' } })
   const setLang = (l) => { setLangState(l); try { localStorage.setItem('mb_lang', l) } catch { /* ignore */ } }
 
@@ -72,12 +67,12 @@ export default function Customer({ user }) {
   if (shopId) body = <ShopPage db={db} cart={session.cart} shopId={shopId} back={() => setShopId(null)} />
   else if (trackId) body = <TrackOrder db={db} id={trackId} back={() => setTrackId(null)} />
   else if (tab === 'home') body = <Home db={db} user={user} cart={session.cart} cat={cat} setCat={setCat} q={q} setQ={setQ} openShop={setShopId}
-    lang={lang} setLang={setLang} openTrack={setTrackId} goTab={go} />
+    lang={lang} setLang={setLang} openTrack={setTrackId} nearbyAsk={nearbyAsk} nearbyDone={() => setNearbyAsk(false)} />
   else if (tab === 'cart') body = <Cart db={db} user={user} cart={session.cart} openShop={setShopId} onPlaced={(id) => { setTab('orders'); setTrackId(id) }} />
   else if (tab === 'orders') body = <MyOrders db={db} user={user} open={setTrackId} />
   else if (tab === 'account') body = <Account db={db} user={user} t={t} open={setTrackId} goTab={go} />
   else if (tab === 'buyagain') body = <BuyAgain db={db} user={user} cart={session.cart} t={t} openShop={setShopId} goTab={go} />
-  else body = <Profile user={user} />
+  else body = <Profile user={user} t={t} goTab={go} nearby={() => { setCat(null); setQ(''); setNearbyAsk(true); go('home') }} />
 
   return (
     <FarProvider here={here} shops={db.shops} lang={lang} openLocation={() => setLocOpen(true)}
@@ -99,7 +94,7 @@ export default function Customer({ user }) {
   )
 }
 
-function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', setLang = () => {}, openTrack = () => {}, goTab = () => {} }) {
+function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', setLang = () => {}, openTrack = () => {}, nearbyAsk = false, nearbyDone = () => {} }) {
   const t = HOME_TEXT[lang] || HOME_TEXT.en
   const loc = useDeliveryLocation()
   const { here, t: ft } = useFar()
@@ -130,7 +125,6 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
   }, [shops])
   const areaLat = here?.lat ?? centre?.lat, areaLng = here?.lng ?? centre?.lng
   useEffect(() => { setCustomerArea(areaLat, areaLng) }, [areaLat, areaLng])
-  const [scanning, setScanning] = useState(false)
   const [showAll, setShowAll] = useState(false)
   const [voice, setVoice] = useState(false)
   const [nearby, setNearby] = useState(false)
@@ -140,6 +134,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
     if (!here) setLocOpen(true)
     setTimeout(() => shopListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
+  useEffect(() => { if (nearbyAsk) { showNearby(); nearbyDone() } }, [nearbyAsk]) // eslint-disable-line react-hooks/exhaustive-deps
   const dq = useDeferredValue(q)
   const query = dq.trim()
   // Shops within 30 km are the normal app. Farther shops show only when the
@@ -161,18 +156,6 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
   const matchingProducts = query ? [...barcodeHits, ...searchProducts(index, query).map((r) => r.p).filter((p) => !barcodeHits.includes(p))] : []
   useEffect(() => { setShowAll(false) }, [query])
 
-  function onScan(code) {
-    setScanning(false)
-    const sid = shopIdFromCode(code)
-    if (sid) {
-      if (shops.some((s) => s.id === sid)) openShop(sid)
-      else alert('This shop is not available right now.')
-      return
-    }
-    if (/^https?:\/\//i.test(code)) return alert('This QR is not a Mee Bazar shop code.')
-    setCat(null)
-    setQ(code) // product barcode → shows every shop that sells it
-  }
   const hitShops = new Set(matchingProducts.map((p) => p.shopId))
   let list = shops.filter((s) =>
     (!cat || s.category === cat) &&
@@ -194,6 +177,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
 
   return (
     <>
+      {isChristmas() && <ChristmasSky />}
       <LiveOrderCard db={db} user={user} t={t} openTrack={openTrack} />
       <div className="gm-hero">
         <div className="gm-top">
@@ -217,7 +201,6 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} />
           {q && <button onClick={() => setQ('')}>✕</button>}
           {voiceSupported() && <button onClick={() => setVoice(true)} aria-label="Voice search" title="Voice search">🎤</button>}
-          <button onClick={() => setScanning(true)} aria-label="Scan barcode or shop QR" title="Scan barcode or shop QR">📷</button>
         </div>
       </div>
       {!here && (
@@ -227,8 +210,6 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
         </div>
       )}
       {locOpen && <LocationSheet userId={user.id} onClose={() => setLocOpen(false)} />}
-      {!query && !cat && <QuickActions t={t} goTab={goTab} nearby={showNearby} />}
-      {scanning && <Scanner title="Scan product barcode or shop QR" onResult={onScan} onClose={() => setScanning(false)} />}
       {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
 
       {!query && !cat && isChristmas() && <ChristmasBanner />}
@@ -1159,12 +1140,13 @@ function ChangePassword() {
 }
 export { ChangePassword }
 
-function Profile({ user }) {
+function Profile({ user, t, goTab, nearby }) {
   const [f, setF] = useState({ name: user.name, address: user.address || '' })
   const [saved, setSaved] = useState(false)
   return (
     <>
       <h2 className="page-title">My Profile</h2>
+      <QuickActions t={t} goTab={goTab} nearby={nearby} />
       <div className="card">
         <label>Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <label>Mobile<input value={user.phone} disabled /></label>

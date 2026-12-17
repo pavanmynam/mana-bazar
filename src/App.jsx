@@ -10,6 +10,7 @@ import Legal, { legalSlugFromPath } from './pages/Legal'
 import { InstallBanner, isStandalone } from './install'
 import { lazy, Suspense } from 'react'
 import { Logo } from './christmas'
+import { Caption } from './caption'
 
 // The website (home page with menu, shops, contact…) is only for visitors:
 // opened in a browser at meebazar.shop, not logged in, not the installed app.
@@ -27,6 +28,9 @@ function showWebsite() {
   } catch { /* private mode: show the website */ }
   return true
 }
+
+// Shown next to the name in the top bar, so staff know which login is open.
+const STAFF_LABEL = { admin: 'Admin', owner: 'Shop Partner', delivery: 'Delivery', area_partner: 'Area Partner', sales: 'BDM' }
 
 export default function App() {
   const legal = legalSlugFromPath(window.location.pathname)
@@ -70,7 +74,7 @@ function MainApp() {
         <header className="topbar role-customer">
           <div className="brand">
             <Logo />
-            <div><b>Mee Bazar <span className="te">మీ బజార్</span></b><small>మీ ఊరి షాపులు · ఇంటికే డెలివరీ</small></div>
+            <div><b>Mee Bazar <span className="te">మీ బజార్</span></b><small><Caption /></small></div>
           </div>
           <div className="topbar-right">
             <button className="btn ghost sm" onClick={() => { setViewAs(null); window.location.href = ROLE_PATHS[user.role] }}>{user.role === 'sales' ? '🧑‍💼 BDM' : '🗺️ Area'}</button>
@@ -95,8 +99,8 @@ function MainApp() {
         <div className="brand">
           <Logo />
           <div>
-            <b>Mee Bazar <span className="te">మీ బజార్</span></b>
-            <small>{user.role === 'admin' ? 'Admin Panel' : user.role === 'owner' ? 'Shop Partner' : user.role === 'delivery' ? 'Delivery Partner' : user.role === 'area_partner' ? 'Area Partner' : user.role === 'sales' ? 'Mee Bazar BDM' : 'మీ ఊరి షాపులు · ఇంటికే డెలివరీ'}</small>
+            <b>Mee Bazar <span className="te">{STAFF_LABEL[user.role] || 'మీ బజార్'}</span></b>
+            <small><Caption /></small>
           </div>
         </div>
         <div className="topbar-right">

@@ -472,14 +472,14 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 @media (prefers-reduced-motion: reduce) { .voice-mic.on { animation: none; } }
 
 /* ---------- God Mode home ---------- */
-.gm-hero { background: #120C2E; color: #fff; border-radius: 0 0 26px 26px; margin: -14px -16px 14px; padding: 14px 16px 18px; position: relative; overflow: hidden; }
-.gm-hero::after { content: ''; position: absolute; width: 220px; height: 220px; border-radius: 50%; background: #3B2A8C; opacity: .55; top: -110px; right: -70px; pointer-events: none; }
+.gm-hero { background: linear-gradient(180deg, #3340B8, #4470DE); color: #fff; border-radius: 0 0 26px 26px; margin: -14px -16px 14px; padding: 14px 16px 18px; position: relative; overflow: hidden; }
+.gm-hero::after { content: ''; position: absolute; width: 220px; height: 220px; border-radius: 50%; background: #fff; opacity: .07; top: -110px; right: -70px; pointer-events: none; }
 .gm-hero > * { position: relative; z-index: 1; }
 .gm-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.gm-hero .deliver-to { color: #CFC8F5; margin: 0; flex: 1; min-width: 0; }
+.gm-hero .deliver-to { color: #E6EBFF; margin: 0; flex: 1; min-width: 0; }
 .gm-hero .deliver-to b { color: #fff; }
 .gm-hero .loc-change { color: var(--sun); }
-.lang-toggle { display: flex; background: rgba(255,255,255,.1); border: 1px solid rgba(255,255,255,.2); border-radius: 22px; padding: 3px; flex-shrink: 0; }
+.lang-toggle { display: flex; background: rgba(18,24,92,.26); border: 1px solid rgba(255,255,255,.2); border-radius: 22px; padding: 3px; flex-shrink: 0; }
 .lang-toggle button { min-width: 44px; height: 36px; border-radius: 18px; color: #fff; font-weight: 700; text-align: center; transition: background .2s, transform .25s cubic-bezier(.34,1.56,.64,1); }
 .lang-toggle button.on { background: var(--sun); color: #120C2E; }
 .lang-toggle button:active { transform: scale(.92); }
@@ -502,9 +502,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .gm-quick span { width: 40px; height: 40px; border-radius: 13px; background: var(--brand-l); display: grid; place-items: center; font-size: 20px; }
 .cart-save { display: block; font-size: 12px; color: var(--sun); font-weight: 700; }
 @media (prefers-reduced-motion: reduce) { .pulse-dot, .open-dot::before, .gm-live { animation: none; } }
-.topbar.role-customer { background: #120C2E; box-shadow: none; }
-.gm-hero .deliver-to { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); box-shadow: none; }
-.gm-hero .deliver-to small { color: #CFC8F5; }
+.topbar.role-customer { background: #3340B8; box-shadow: none; }
+.gm-hero .deliver-to { background: rgba(18,24,92,.26); border: 1px solid rgba(255,255,255,.2); box-shadow: none; }
+.gm-hero .deliver-to small { color: #E6EBFF; }
 /* cart address + order help */
 .deliver-box { display: flex; align-items: center; gap: 10px; background: var(--brand-l); border-radius: 14px; padding: 10px 12px; margin-bottom: 10px; }
 .deliver-box .loc-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -862,28 +862,58 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .upi-qr-btns label.btn { display: inline-flex; margin: 0; cursor: pointer; }
 
 /* December look (src/christmas.jsx) */
-.xm-banner { position: relative; border-radius: 18px; overflow: hidden; margin: 12px 0; background: #3B2A8C; }
+.xm-banner { position: relative; z-index: 6; border-radius: 18px; overflow: hidden; margin: 12px 0; background: #3B2A8C; }
 .xm-banner svg { display: block; width: 100%; height: auto; }
 .xm-text { position: absolute; left: 5%; top: 39%; width: 70%; color: #fff; text-shadow: 0 1px 6px rgba(20,10,70,.65); pointer-events: none; }
 .xm-text b { display: block; font-size: clamp(18px, 5.4vw, 30px); line-height: 1.25; color: #FFE08A; }
 .xm-text small { font-size: clamp(12px, 3.3vw, 16px); }
-.xm-fly { animation: xmFly 13s linear infinite; }
+.xm-fly { transform: translate(190px, 36px); animation: xmFly 16s linear infinite; }
 .xm-bob { animation: xmBob 2.4s ease-in-out infinite alternate; }
-.xm-train { animation: xmTrain 16s linear infinite; }
+.xm-train { transform: translate(200px, 185px); animation: xmTrain 16s linear infinite; }
+.xm-name { font-family: 'Baloo 2', 'Inter', sans-serif; font-weight: 800; letter-spacing: .4px; fill: #2C1F6E; }
+.xm-flag { animation: xmFlag 1.3s ease-in-out infinite alternate; }
+@keyframes xmFlag { from { transform: skewY(-2.5deg); } to { transform: skewY(2.5deg); } }
 .xm-twinkle { animation: xmTwinkle 1.6s ease-in-out infinite alternate; }
 .xm-snow { animation: xmSnow 8s linear infinite; }
 .xm-puff { animation: xmPuff 2.1s ease-out infinite; }
-@keyframes xmFly { from { transform: translate(-130px, 48px); } to { transform: translate(410px, 26px); } }
+@keyframes xmFly { from { transform: translate(-120px, 46px); } to { transform: translate(500px, 28px); } }
 @keyframes xmBob { from { transform: translateY(-3px); } to { transform: translateY(4px); } }
-@keyframes xmTrain { from { transform: translate(-40px, 185px); } to { transform: translate(510px, 185px); } }
+@keyframes xmTrain { from { transform: translate(-40px, 185px); } to { transform: translate(505px, 185px); } }
 @keyframes xmTwinkle { from { opacity: .3; } to { opacity: 1; } }
 @keyframes xmSnow { from { transform: translate(0, 0); } to { transform: translate(14px, 212px); } }
 @keyframes xmPuff { from { transform: translate(0, 0); opacity: .85; } to { transform: translate(-16px, -16px); opacity: 0; } }
-.xm-logo { position: relative; display: inline-flex; }
-.xm-logo svg { position: absolute; width: 29px; left: -7px; top: -10px; transform: rotate(-14deg); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) {
   .xm-banner * { animation: none !important; }
-  .xm-fly { transform: translate(110px, 36px); }
-  .xm-train { transform: translate(200px, 185px); }
   .xm-snow, .xm-puff { display: none; }
 }
+
+/* Scrolling caption (src/caption.jsx) */
+.cap-scroll { display: block; overflow: hidden; white-space: nowrap; line-height: 1.7; -webkit-mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); }
+.cap-track { display: inline-flex; animation: capScroll 14s linear infinite; }
+.cap-half { display: inline-flex; flex: none; }
+.cap-half i { font-style: normal; color: var(--sun-d); margin: 0 12px; }
+.brand .cap-scroll { width: 172px; max-width: 44vw; }
+.auth-hero .cap-scroll { max-width: 320px; margin: 0 auto; font-size: 17px; font-weight: 600; }
+@keyframes capScroll { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) { .cap-track { animation: none; } }
+
+/* December: winter background behind the customer home (src/christmas.jsx) */
+/* html may have its own background; then body's would cover the winter sky. */
+body:has(.xm-sky) { background: transparent; }
+.xm-sky { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; background: linear-gradient(180deg, #F4F5FB 0%, #EAF0FC 55%, #E1E9FA 100%); }
+.xm-flakes { position: fixed; inset: 0; z-index: 5; overflow: hidden; pointer-events: none; }
+.xm-flakes svg { position: absolute; top: -24px; opacity: .6; fill: none; stroke: #9DBBEA; stroke-width: 1.5; stroke-linecap: round; animation: xmDrift 18s linear infinite; }
+.xm-pines { position: absolute; left: 0; bottom: 56px; width: 100%; height: 110px; }
+.xm-far { position: absolute; left: 0; top: 58%; width: 130px; transform: translate(60vw, 0); animation: xmFar 34s linear infinite; }
+@keyframes xmDrift { from { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(16px, 52vh, 0); } to { transform: translate3d(-6px, 106vh, 0); } }
+@keyframes xmFar { 0% { transform: translate3d(-140px, 20px, 0); } 55%, 100% { transform: translate3d(calc(100vw + 20px), -60px, 0); } }
+@media (min-width: 760px) { .xm-far { animation-duration: 48s; } }
+@media (prefers-reduced-motion: reduce) { .xm-flakes { display: none; } .xm-far { animation: none; } }
+.topbar.role-sales .cap-scroll { max-width: 36vw; }
+
+/* Top bar logo (src/christmas.jsx) */
+.mb-logo { position: relative; display: inline-flex; flex: none; }
+.mb-mark { width: 44px; height: 44px; display: block; filter: drop-shadow(0 2px 5px rgba(16,22,80,.22)); }
+.mb-hat { position: absolute; width: 31px; left: -8px; top: -10px; transform: rotate(-14deg); pointer-events: none; }
+.topbar.role-customer .brand b { font-size: 20px; }
+.page-title + .gm-quick { margin-bottom: 14px; }
