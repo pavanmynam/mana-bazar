@@ -1,4 +1,5 @@
 import { groupFishSizes, fishSizesOf } from '../fish'
+import { weightsOf, oneCardPerItem, pickKey } from '../weights'
 import { todayText, nextOpen } from '../hours'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
@@ -365,6 +366,7 @@ function ShopPage({ db, cart, shopId, back }) {
   const [q, setQ] = useState('')
   const [type, setType] = useState('')
   const [detail, setDetail] = useState(null)
+  const [picks, setPicks] = useState({}) // vegetables: the weight (kg / grams) chosen on each card
   const [limit, sentinel, more] = useShowMore(40, `${shopId}|${type}|${q}`)
   const all = useMemo(() => db.products.filter((p) => p.shopId === shopId && sellable(p)), [db.products, shopId])
   const [loadTry, setLoadTry] = useState(0)
@@ -377,8 +379,11 @@ function ShopPage({ db, cart, shopId, back }) {
   if (!shop) return <><button className="back" onClick={back}>← Back</button><div className="empty">Shop not found</div></>
   const types = [...new Set(all.map((p) => p.type).filter(Boolean))]
   const query = q.trim().toLowerCase()
-  const products = groupFishSizes(all.filter((p) => (!type || p.type === type) &&
+  const byWeight = shop.category === 'fruits'
+  const pickWeight = (p) => setPicks((m) => ({ ...m, [pickKey(p)]: p.id }))
+  const matching = groupFishSizes(all.filter((p) => (!type || p.type === type) &&
     (!query || p.name.toLowerCase().includes(query) || (p.type || '').toLowerCase().includes(query) || (p.barcode && p.barcode === q.trim()))))
+  const products = byWeight ? oneCardPerItem(matching, picks) : matching
   const qty = (pid) => (cart?.shopId === shopId ? cart.items.find((x) => x.productId === pid)?.qty || 0 : 0)
   const c = CATEGORIES.find((x) => x.id === shop.category)
   // Show products grouped under their type, like sections in Zepto/Instamart.
@@ -443,11 +448,15 @@ function ShopPage({ db, cart, shopId, back }) {
           {g && <h3 className="section-title">{g} <small className="muted">({total})</small></h3>}
           <div className="products grid-cards">
             {list.map((p) => (
-              <div key={p.id} className={'product tap' + (p.inStock ? '' : ' oos')} onClick={() => setDetail(p)}>
+              <div key={byWeight && weightsOf(p, matching).length ? pickKey(p) : p.id} className={'product tap' + (p.inStock ? '' : ' oos')} onClick={() => setDetail(p)}>
                 {p.images[0] ? <img className="p-img" src={p.images[0]} alt="" loading="lazy" /> : <div className="p-emoji">{p.emoji || '📦'}</div>}
                 <div className="p-info">
                   <b>{p.name}</b>
-                  <small>{p.unit}</small>
+                  {byWeight && weightsOf(p, matching).length > 1 ? (
+                    <select className="wt-pick" value={p.id} aria-label={`${p.name} kg / grams`} onClick={(e) => e.stopPropagation()} onChange={(e) => pickWeight(matching.find((x) => x.id === e.target.value))}>
+                      {weightsOf(p, matching).map((x) => <option key={x.id} value={x.id}>{x.unit} · {money(x.price)}{qty(x.id) ? ` · 🛒 ${qty(x.id)}` : ''}{x.inStock ? '' : ' · Out of stock'}</option>)}
+                    </select>
+                  ) : <small>{p.unit}</small>}
                   {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
                   <div>
                     <span className="price">{money(p.price)}</span>
@@ -461,15 +470,15 @@ function ShopPage({ db, cart, shopId, back }) {
         </section>
       ))}
       <ShowMore shown={shownCount} total={products.length} sentinel={sentinel} more={more} />
-      {detail && <ProductDetail p={db.products.find((x) => x.id === detail.id) || detail} all={all} onPick={setDetail} controls={addControls} onClose={() => setDetail(null)} />}
+      {detail && <ProductDetail p={db.products.find((x) => x.id === detail.id) || detail} all={all} byWeight={byWeight} onPick={(x) => { setDetail(x); if (byWeight) pickWeight(x) }} controls={addControls} onClose={() => setDetail(null)} />}
       <ShopReviews shopId={shopId} count={shop.ratingCount} />
       {cart?.shopId === shopId && <div style={{ height: 60 }} />}
     </>
   )
 }
 
-function ProductDetail({ p, all, onPick, controls, onClose }) {
-  const sizes = fishSizesOf(p, all) // same fish in other sizes
+function ProductDetail({ p, all, byWeight, onPick, controls, onClose }) {
+  const sizes = byWeight ? weightsOf(p, all) : fishSizesOf(p, all) // same item in other sizes
   const [i, setI] = useState(0)
   const imgs = p.images || []
   return (

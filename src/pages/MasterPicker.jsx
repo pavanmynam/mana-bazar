@@ -7,6 +7,8 @@ import { sizeIncomplete } from '../measure'
 import { sizeFactor, scalePrice } from '../size'
 import FishSizes from './FishSizes'
 import SizeRows from './SizeRows'
+import WeightRows from './WeightRows'
+import { isWeighed, gramsOf, weightPrice } from '../weights'
 import { isPotItem, isSizedItem, splitPotName, inchUnit } from '../pots'
 import { fishUnit, parseFishUnit, isFishItem } from '../fish'
 
@@ -43,7 +45,15 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
     const x = { ...m, name, unit: isPotItem(m.category, m.name) ? '1 pc' : m.unit, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: false, added: potsInShop.has(norm(name)), busy: false, on: false }
     return { ...x, pot: { inch, sizes: inch && !havePot(x, inch) ? { [inch]: m.mrp ?? '' } : {} } }
   }
-  const toRow = (m) => isSizedItem(m.category, m.name, m.unit) ? potRow(m) : isFishItem(m.category, m.type, m.unit) ? ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: false, added: inShop.has(norm(m.name)),
+  // Vegetables and fruits: one catalog row can add several weights (kg / grams), each with its own price.
+  const haveWt = (x, w) => have.has(norm(x.name) + '|' + norm(w))
+  const wtBase = (x) => {
+    const p = existing.find((e) => norm(e.name) === norm(x.name) && gramsOf(e.unit))
+    return p ? { unit: p.unit, price: p.price } : { unit: x.unit, price: x.mrpIn }
+  }
+  const wtRow = (m) => ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: false, added: potsInShop.has(norm(m.name)), busy: false, on: false,
+    wt: { sizes: haveWt(m, m.unit) ? {} : { [m.unit]: m.mrp ?? '' } } })
+  const toRow = (m) => isWeighed(m.category, m.unit) && !m.barcode ? wtRow(m) : isSizedItem(m.category, m.name, m.unit) ? potRow(m) : isFishItem(m.category, m.type, m.unit) ? ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: false, added: inShop.has(norm(m.name)),
     fish: { per: parseFishUnit(m.unit).per, sizes: {} }, busy: false, on: false }) : ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: have.has(norm(m.name) + '|' + norm(m.unit)), busy: false, on: false })
 
   // First the common (curated) items of the category; the big catalog only through search.
@@ -60,7 +70,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
   // The shop's products were reloaded (after a save, or coming back to the app):
   // only update "already in your shop" — never lose ticks and prices being typed.
   useEffect(() => {
-    setItems((list) => list && list.map((x) => (x.fish ? { ...x, added: inShop.has(norm(x.name)) } : x.pot ? { ...x, added: potsInShop.has(norm(x.name)) }
+    setItems((list) => list && list.map((x) => (x.fish ? { ...x, added: inShop.has(norm(x.name)) } : x.pot || x.wt ? { ...x, added: potsInShop.has(norm(x.name)) }
       : x.on ? x : { ...x, dup: have.has(norm(x.name) + '|' + norm(x.unit)) })))
   }, [have, inShop, potsInShop])
 
@@ -90,7 +100,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
     : (items || []).filter((x) => (x.curated || x.on) && (!type || x.type === type) && (!fq || norm(x.name).includes(fq)))
   const set = (id, patch) => setItems((list) => list.map((x) => (x.id === id ? { ...x, ...patch } : x)))
   const chosen = (items || []).filter((x) => x.on)
-  const tickable = shown.filter((x) => !x.dup && !(x.pot && x.added)) // in the shop already: only by hand, to add a size
+  const tickable = shown.filter((x) => !x.dup && !((x.pot || x.wt) && x.added)) // in the shop already: only by hand, to add a size
   const allShownOn = tickable.length > 0 && tickable.every((x) => x.on)
 
   function tickAll() {
@@ -115,6 +125,10 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
       const prices = Object.values(x.fish.sizes)
       if (!prices.length && haveFish(x, x.fish.per, '')) return 'size'
       return (prices.length ? prices : [x.price]).every((p) => Number(p) > 0) ? '' : 'price'
+    }
+    if (x.wt) {
+      const prices = Object.values(x.wt.sizes)
+      return !prices.length ? 'size' : prices.every((p) => Number(p) > 0) ? '' : 'price'
     }
     if (x.pot) {
       const prices = Object.values(x.pot.sizes)
@@ -150,6 +164,15 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
           name: x.name, unit: fishUnit(x.fish.per, s), emoji: x.emoji, type: x.type, images: x.image ? [x.image] : [], price: Number(p), mrp: Number(p),
         }))
       }
+      if (x.wt) {
+        const sizes = Object.entries(x.wt.sizes)
+        return sizes.map(([w, p]) => {
+          // the MRP box is for the catalog weight; an item already in the shop follows the shop's own price
+          const mrp = x.added ? p : scalePrice(x.mrpIn, sizeFactor(x.unit, w))
+          return { name: x.name, unit: w, emoji: x.emoji, type: x.type, stockQty: sizes.length === 1 ? x.stockQty : undefined, images: x.image ? [x.image] : [],
+            price: Number(p), mrp: Number(mrp) >= Number(p) ? Number(mrp) : Number(p) }
+        })
+      }
       if (x.pot) {
         const sizes = Object.entries(x.pot.sizes)
         return (sizes.length ? sizes : [['', x.price]]).map(([n, p]) => ({
@@ -167,7 +190,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
     setSaving(false)
     if (r.error) return setErr(r.error)
     const done = new Set(ready.map((x) => x.id))
-    setItems((list) => list.map((x) => (done.has(x.id) ? { ...x, on: false, dup: !x.fish && !x.pot, added: true, ...(x.fish ? { fish: { ...x.fish, sizes: {} } } : {}), ...(x.pot ? { pot: { ...x.pot, sizes: {} } } : {}) } : x)))
+    setItems((list) => list.map((x) => (done.has(x.id) ? { ...x, on: false, dup: !x.fish && !x.pot && !x.wt, added: true, ...(x.wt ? { wt: { sizes: {} } } : {}), ...(x.fish ? { fish: { ...x.fish, sizes: {} } } : {}), ...(x.pot ? { pot: { ...x.pot, sizes: {} } } : {}) } : x)))
     if (wait.length) {
       setErr(`✅ ${r.count} items save ayyayi. ❗ Inka ${needText} type chesi malli Save nokkandi (red lo unnayi)`)
       showFirst(wait[0].id)
@@ -209,7 +232,8 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
             if (!(Number(x.mrpIn) > 0)) return x
             const price = priceFromRule(x.mrpIn, pct)
             const pot = x.pot && x.pot.inch in x.pot.sizes ? { pot: { ...x.pot, sizes: { ...x.pot.sizes, [x.pot.inch]: price } } } : {}
-            return { ...x, price, ref: null, ...pot }
+            const wt = x.wt ? { wt: { sizes: Object.fromEntries(Object.keys(x.wt.sizes).map((w) => [w, weightPrice(price, x.unit, w)])) } } : {}
+            return { ...x, price, ref: null, ...pot, ...wt }
           }))} />
           <div className="search"><span>🔍</span><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search 10,000+ items: maggi, surf, tata salt…" />{q && <button onClick={() => setQ('')}>✕</button>}</div>
           <div className="pick-top">
@@ -238,8 +262,13 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div onClick={() => !x.dup && set(x.id, { on: !x.on })}>
                     <b className="pick-name">{x.name}</b>
-                    <div><small className="pick-sub">{x.pot && Object.keys(x.pot.sizes).length ? Object.keys(x.pot.sizes).map((n) => `${n} inch`).join(', ') : x.unit}{x.type ? ` · ${x.type}` : ''}{(x.fish || x.pot) && x.added ? ' · ✔ in your shop, tick to add a size' : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
+                    <div><small className="pick-sub">{x.wt ? Object.keys(x.wt.sizes).join(', ') || x.unit : x.pot && Object.keys(x.pot.sizes).length ? Object.keys(x.pot.sizes).map((n) => `${n} inch`).join(', ') : x.unit}{x.type ? ` · ${x.type}` : ''}{(x.fish || x.pot) && x.added ? ' · ✔ in your shop, tick to add a size' : x.wt && x.added ? ' · ✔ in your shop, add kg / grams' : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
                   </div>
+                  {x.wt && (
+                    <WeightRows name={x.name} sizes={x.wt.sizes} base={wtBase(x)} checked={checked && x.on} have={(w) => haveWt(x, w)}
+                      onSizes={(sizes) => set(x.id, { wt: { sizes }, on: Object.keys(sizes).length > 0 })}
+                      onOther={() => set(x.id, { wt: null, unit: '1 pc', price: '', mrpIn: '', ref: null, dup: haveWt(x, '1 pc'), on: !haveWt(x, '1 pc') })} />
+                  )}
                   {x.pot && (
                     <SizeRows name={x.name} sizes={x.pot.sizes} price={x.price} checked={checked && x.on} have={(n) => havePot(x, n)}
                       onPrice={(price) => set(x.id, { price, ref: null, on: true })}
@@ -265,17 +294,17 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
                     }} />
                 ) : x.on && !(x.pot && (Object.keys(x.pot.sizes).length || havePot(x, ''))) && (
                   <div className="vscan-grid size3">
-                    <SizeInput value={x.unit} price={x.price} onChange={(unit) => {
+                    {!x.wt && <SizeInput value={x.unit} price={x.price} onChange={(unit) => {
                       // A bigger / smaller pack: scale the prices with it (2 kg = 2 × 1 kg).
                       // ref = the size and prices before the first size change, so retyping
                       // the number or switching kg → g never compounds rounding.
                       const ref = x.ref || { unit: x.unit, price: x.price, mrp: x.mrpIn }
                       const f = sizeFactor(ref.unit, unit)
                       set(x.id, f ? { unit, ref, price: scalePrice(ref.price, f), mrpIn: scalePrice(ref.mrp, f) } : { unit, ref })
-                    }} />
-                    {!x.pot && <label className={'need' + (checked && problem(x) === 'price' ? ' miss' : '')}>Your price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.id, { price: e.target.value, ref: null })} /></label>}
-                    <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrpIn} onChange={(e) => set(x.id, { mrpIn: e.target.value, ref: null })} /></label>
-                    <label>Quantity in shop<input type="number" min="0" inputMode="numeric" value={x.stockQty ?? ''} onChange={(e) => set(x.id, { stockQty: e.target.value })} placeholder="stock" /></label>
+                    }} />}
+                    {!x.pot && !x.wt && <label className={'need' + (checked && problem(x) === 'price' ? ' miss' : '')}>Your price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.id, { price: e.target.value, ref: null })} /></label>}
+                    <label>MRP ₹{x.wt ? ` (${x.unit})` : ''}<input type="number" min="0" inputMode="decimal" value={x.mrpIn} onChange={(e) => set(x.id, { mrpIn: e.target.value, ref: null })} /></label>
+                    {!(x.wt && Object.keys(x.wt.sizes).length > 1) && <label>Quantity in shop<input type="number" min="0" inputMode="numeric" value={x.stockQty ?? ''} onChange={(e) => set(x.id, { stockQty: e.target.value })} placeholder="stock" /></label>}
                   </div>
                 )}
             </div>

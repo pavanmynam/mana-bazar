@@ -839,3 +839,11 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .pot-own { display: flex; gap: 8px; align-items: center; }
 .pot-own input { flex: 1; min-width: 0; margin: 0; }
 .pot-own .btn { white-space: nowrap; }
+
+/* Vegetables and fruits: kg / grams and the price, one row per weight */
+.wt-box { display: grid; gap: 4px; }
+.wt-box > small { color: var(--muted); }
+.form .weight-rows select { width: 96px; flex: 0 0 96px; min-width: 0; margin: 0; padding: 9px 4px 9px 8px; font-size: 14px; font-weight: 700; }
+.form .weight-rows .size-more { justify-self: start; width: 140px; color: #B71C1C; background: #fff; }
+.form .weight-rows .size-row input { flex: 1; width: 100%; min-width: 0; margin: 0; padding: 9px 6px; font-size: 15px; }
+.wt-pick { width: 100%; min-width: 0; margin: 2px 0; padding: 7px 6px; border: 1.5px solid var(--brand); border-radius: 10px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 700; }
