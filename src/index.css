@@ -954,3 +954,28 @@ body:has(.xm-sky) { background: transparent; }
 .gm-greet img { width: 54px; height: 54px; transform-origin: 50% 92%; animation: hiWave 2.2s ease-in-out infinite; filter: drop-shadow(0 4px 6px rgba(16,22,80,.3)); }
 @keyframes hiWave { 0%, 78%, 100% { transform: rotate(0); } 10%, 36%, 62% { transform: rotate(20deg) scale(1.05); } 23%, 49% { transform: rotate(-20deg) scale(1.05); } 70% { transform: rotate(-6deg); } }
 @media (prefers-reduced-motion: reduce) { .gm-greet img { animation: none; } }
+
+/* Bigger logo and name in the top bar */
+.mb-mark { width: 54px; height: 54px; }
+.mb-hat { width: 38px; left: -10px; top: -12px; }
+.brand { min-width: 0; }
+.brand b, .topbar.role-customer .brand b { font-size: 24px; line-height: 1.1; white-space: nowrap; }
+.brand .te { font-size: 15px; }
+.brand .cap-scroll { font-size: 14.5px; width: 200px; max-width: 48vw; }
+.topbar { padding-top: 12px; }
+.topbar .btn.sm { white-space: nowrap; }
+@media (max-width: 400px) {
+  .brand b, .topbar.role-customer .brand b { font-size: 22px; }
+  .brand .te { font-size: 13.5px; }
+  .topbar:not(.role-customer) .brand b { font-size: 18px; }
+  .topbar:not(.role-customer) .brand .te { font-size: 12px; }
+}
+/* BDM and Area Partner also have a second button there: smaller name, role on its own line */
+.topbar:has(.topbar-right .btn + .btn) { padding-left: 12px; padding-right: 10px; }
+.topbar:has(.topbar-right .btn + .btn) .topbar-right { gap: 6px; }
+@media (max-width: 560px) {
+  .topbar:has(.topbar-right .btn + .btn) .mb-mark { width: 48px; height: 48px; }
+  .topbar:has(.topbar-right .btn + .btn) .brand b { font-size: 18px; }
+  .topbar:has(.topbar-right .btn + .btn) .brand .te { display: block; margin: 1px 0 0; font-size: 12px; }
+  .topbar:has(.topbar-right .btn + .btn) .cap-scroll { width: 27vw; font-size: 13px; }
+}
