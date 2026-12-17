@@ -10,6 +10,8 @@ import AdminCatalog from './AdminCatalog'
 import AdminSales from './AdminSales'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { AppLinksCard } from '../install'
+import { logoutOtherPhones, otherPhonesCount } from '../store'
+import { ChangePassword } from './Customer'
 
 export default function Admin() {
   const { db } = useStore()
@@ -356,8 +358,32 @@ function Settings({ db }) {
         <button className="btn primary" disabled={!upiOk} onClick={() => { updateSettings(f); setSaved(true); setTimeout(() => setSaved(false), 1500) }}>{saved ? 'Saved ✓' : 'Save'}</button>
       </div>
       <DemoShopsSwitch db={db} />
+      <AdminPhones />
+      <ChangePassword />
       <AppLinksCard />
     </>
+  )
+}
+
+// The admin login may be open on several phones; no limit. From here the others can be logged out.
+function AdminPhones() {
+  const [n, setN] = useState(null)
+  const [msg, setMsg] = useState('')
+  useEffect(() => { otherPhonesCount().then(setN) }, [])
+  async function out() {
+    if (!confirm('Log out this admin account on every other phone?')) return
+    const r = await logoutOtherPhones()
+    setMsg(r.error || `✓ ${r.count} phone${r.count === 1 ? '' : 's'} logged out`)
+    if (!r.error) setN(0)
+  }
+  return (
+    <div className="card form">
+      <b>📱 Phones using this admin login</b>
+      <small className="muted">{n == null ? 'Checking…' : `This phone${n ? ` + ${n} more` : ' only'}.`} Logout on one phone does not log out the others.</small>
+      <small className="muted">To stop someone's access: change the password below, then log out the other phones here.</small>
+      {n > 0 && <button className="btn ghost block" onClick={out}>Log out the other phones</button>}
+      {msg && <small className={msg.startsWith('✓') ? 'muted' : 'error-text'}>{msg}</small>}
+    </div>
   )
 }
 
