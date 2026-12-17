@@ -4,6 +4,7 @@ import { CopyUpi } from './UpiQr'
 import { shopQr, isUpiId } from '../upi'
 import { todayText, nextOpen } from '../hours'
 import emptyCartImg from '../assets/empty-cart.webp'
+import hiHand from '../assets/hi-hand.webp' // Microsoft Fluent Emoji, MIT licence
 import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
@@ -197,7 +198,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
             <button className={lang === 'hi' ? 'on' : ''} onClick={() => setLang('hi')} aria-label="हिन्दी">हि</button>
           </div>
         </div>
-        <h2 className="gm-greet">{t.greet}</h2>
+        <h2 className="gm-greet">{t.greet}<img src={hiHand} width="44" height="44" alt="" /></h2>
         <div className="search">
           <span>🔍</span>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} />
@@ -1254,7 +1255,7 @@ function VoiceSheet({ onClose, onResult, pick }) {
 
 const HOME_TEXT = {
   en: {
-    deliver: 'Deliver to', setLoc: 'Set your location', greet: 'Namaste! What do you need today?',
+    deliver: 'Deliver to', setLoc: 'Set your location', greet: 'Namaste',
     search: 'Search rice, బియ్యం, चावल, medicines, shop name…', cats: 'Shop by Category', shops: 'Shops on your street', open: 'Open',
     orders: 'My orders', help: 'Help', live: 'Your order', mins: 'min',
     buyAgain: 'Buy again', nearby: 'Nearby shops', payments: 'Payments',
@@ -1268,7 +1269,7 @@ const HOME_TEXT = {
     nav: { home: 'Home', cart: 'Cart', orders: 'Orders', account: 'Account', profile: 'Profile' },
   },
   te: {
-    deliver: 'డెలివరీ', setLoc: 'మీ లొకేషన్ పెట్టండి', greet: 'నమస్తే! ఈరోజు ఏం కావాలి?',
+    deliver: 'డెలివరీ', setLoc: 'మీ లొకేషన్ పెట్టండి', greet: 'నమస్తే',
     search: 'బియ్యం, పాలు, మందులు, షాపు పేరు వెతకండి…', cats: 'విభాగాలు', shops: 'మీ దగ్గర షాపులు', open: 'తెరిచి ఉంది',
     orders: 'నా ఆర్డర్లు', help: 'సహాయం', live: 'మీ ఆర్డర్', mins: 'నిమి',
     buyAgain: 'మళ్ళీ కొనండి', nearby: 'దగ్గర షాపులు', payments: 'పేమెంట్లు',
@@ -1282,7 +1283,7 @@ const HOME_TEXT = {
     nav: { home: 'హోమ్', cart: 'కార్ట్', orders: 'ఆర్డర్లు', account: 'అకౌంట్', profile: 'ప్రొఫైల్' },
   },
   hi: {
-    deliver: 'डिलीवरी', setLoc: 'अपना लोकेशन चुनें', greet: 'नमस्ते! आज क्या चाहिए?',
+    deliver: 'डिलीवरी', setLoc: 'अपना लोकेशन चुनें', greet: 'नमस्ते',
     search: 'चावल, दूध, दवा, दुकान का नाम खोजें…', cats: 'कैटेगरी', shops: 'आपके पास की दुकानें', open: 'खुला है',
     orders: 'मेरे ऑर्डर', help: 'मदद', live: 'आपका ऑर्डर', mins: 'मिनट',
     buyAgain: 'फिर से खरीदें', nearby: 'पास की दुकानें', payments: 'पेमेंट',

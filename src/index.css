@@ -948,3 +948,9 @@ body:has(.xm-sky) { background: transparent; }
 .gm-hero .loc-change { display: inline-flex; align-items: center; gap: 3px; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; padding: 4px 6px 4px 8px; border-radius: 11px; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.3); }
 .loc-change svg { width: 11px; height: 11px; }
 .loc-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+
+/* Greeting with a 3D hand that waves hello a few times, rests, and waves again */
+.gm-greet { display: flex; align-items: center; gap: 8px; font-size: 28px; margin: 12px 0 10px; }
+.gm-greet img { width: 44px; height: 44px; transform-origin: 70% 80%; animation: hiWave 4s ease-in-out infinite; filter: drop-shadow(0 4px 6px rgba(16,22,80,.3)); }
+@keyframes hiWave { 0%, 45%, 100% { transform: rotate(0); } 7%, 21%, 35% { transform: rotate(16deg); } 14%, 28% { transform: rotate(-10deg); } }
+@media (prefers-reduced-motion: reduce) { .gm-greet img { animation: none; } }
