@@ -5,6 +5,7 @@ import { shopQr, isUpiId } from '../upi'
 import { todayText, nextOpen } from '../hours'
 import emptyCartImg from '../assets/empty-cart.webp'
 import { NamasteIcon } from '../namaste'
+import { FullCart } from '../fullCart'
 import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
@@ -586,6 +587,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   return (
     <>
       <h2 className="page-title">Your Cart</h2>
+      <FullCart kinds={cart.items.length} count={cart.items.reduce((n, x) => n + x.qty, 0)} total={money(base.itemTotal)} />
       <FarNotice shop={shop} />
       <div className="card">
         <button className="link" onClick={() => openShop(shop.id)}>{shop.icon} <b>{shop.name}</b> — add more →</button>
