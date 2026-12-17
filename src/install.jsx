@@ -2,6 +2,7 @@
 // rider and admin. Each is its own app on the phone (see the manifests in
 // /public and the script in index.html), opening straight to its own login.
 import { useEffect, useState } from 'react'
+import { ROLE_LOGO } from './christmas'
 
 let deferred = null // Android/Chrome install prompt, kept until the user taps Install
 const listeners = new Set()
@@ -71,7 +72,7 @@ export function InstallBanner({ role = 'customer', compact = false }) {
 
   return (
     <div className={'install-banner' + (compact ? ' compact' : '') + (installRequested ? ' wanted' : '')}>
-      <img src="/icons/icon-192.png" alt="" width="40" height="40" />
+      <img src={ROLE_LOGO[role] || '/icons/icon-192.png'} alt="" width="40" height="40" />
       <div className="install-text">
         <b>Install {ROLE_APP[role]}</b>
         <small>ఫోన్ హోమ్ స్క్రీన్‌లో యాప్ లా పెట్టుకోండి · Opens fast, like an app</small>

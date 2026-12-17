@@ -125,17 +125,20 @@ export function ChristmasBanner() {
 
 // The Mee Bazar mark for the top bar (the smiling basket on a white tile), drawn here so
 // it is sharp at any size. In December it wears a Santa hat.
-export function Logo() {
+// Shop owner, rider and admin have their own logos (also their phone icons, see /public/icons).
+export const ROLE_LOGO = { owner: '/icons/partner.svg', delivery: '/icons/rider.svg', admin: '/icons/admin.svg' }
+
+export function Logo({ role }) {
   return (
     <span className="mb-logo" aria-hidden="true">
-      <svg className="mb-mark" viewBox="0 0 48 48">
+      {ROLE_LOGO[role] ? <img className="mb-mark" src={ROLE_LOGO[role]} alt="" /> : <svg className="mb-mark" viewBox="0 0 48 48">
         <rect x=".75" y=".75" width="46.5" height="46.5" rx="13.5" fill="#fff" stroke="#E4E0F7" strokeWidth="1.5" />
         <path d="M15.5 22Q24 6.5 32.5 22" fill="none" stroke="#3B2A8C" strokeWidth="3" strokeLinecap="round" />
         <path d="M27 10.8c2.6-3.8 7.2-3.6 8.6-3-0.2 3.6-4 6.400-8.6 3z" fill="#35B877" />
         <path d="M8.8 21h30.400a1.6 1.6 0 0 1 1.55 2l-3.3 14.2a3.6 3.6 0 0 1-3.5 2.8h-19.9a3.6 3.6 0 0 1-3.5-2.8l-3.3-14.2a1.6 1.6 0 0 1 1.55-2z" fill="#FFBE1A" />
         <path d="M8.8 21h30.400a1.6 1.6 0 0 1 1.55 2l-0.5 2.2h-32.5l-0.5-2.2a1.6 1.6 0 0 1 1.55-2z" fill="#FFD45C" />
         <path d="M17.5 30q6.5 6 13 0" fill="none" stroke="#3B2A8C" strokeWidth="3" strokeLinecap="round" />
-      </svg>
+      </svg>}
       {isChristmas() && <svg className="mb-hat" viewBox="0 0 40 28"><path d="M5 22Q8 3 23 3q11 1 13 15l-6-4-1 8z" fill="#D8322F" /><rect x="2" y="19" width="30" height="7" rx="3.5" fill="#fff" stroke="#E4E0F7" strokeWidth=".6" /><circle cx="35.5" cy="19" r="4" fill="#fff" stroke="#E4E0F7" strokeWidth=".6" /></svg>}
     </span>
   )

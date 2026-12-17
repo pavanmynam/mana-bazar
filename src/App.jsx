@@ -98,7 +98,7 @@ function MainApp() {
     <div className="app">
       <header className={'topbar role-' + user.role}>
         <div className="brand">
-          <Logo />
+          <Logo role={user.role} />
           <div>
             <b>Mee Bazar <span className="te">{STAFF_LABEL[user.role] || 'మీ బజార్'}</span></b>
             <small><Caption /></small>

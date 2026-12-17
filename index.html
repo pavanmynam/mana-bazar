@@ -18,6 +18,9 @@
         var meta = document.createElement('meta')
         meta.name = 'apple-mobile-web-app-title'
         meta.content = { customer: 'Mee Bazar', partner: 'MB Partner', delivery: 'MB Rider', admin: 'MB Admin', area: 'MB Area', bdm: 'MB BDM' }[role]
+        var own = { partner: 'partner', delivery: 'rider', admin: 'admin' }[role]
+        if (own) document.querySelector('link[rel=apple-touch-icon]').href = '/icons/' + own + '-apple.png'
+        if (own) document.querySelector('link[rel=icon]').href = '/icons/' + own + '.svg'
         document.head.append(link, meta)
       })()
     </script>
