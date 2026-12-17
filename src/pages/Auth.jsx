@@ -16,11 +16,11 @@ const ROLES = [
 ]
 
 // Each kind of user has their own link (like Swiggy / Swiggy Partner / Swiggy Delivery):
-//   /          customers      /partner   shop owners
+//   /app       customers (/login too; / is the website)   /partner   shop owners
 //   /delivery  riders         /admin     admin (not linked anywhere)
 //   /area      Area Partners (partner admin for a district / area)
 //   /bdm       Mee Bazar BDMs (salesmen; old link /sales still works) – onboard shops in person
-export const ROLE_PATHS = { customer: '/', owner: '/partner', delivery: '/delivery', admin: '/admin', area_partner: '/area', sales: '/bdm' }
+export const ROLE_PATHS = { customer: '/app', owner: '/partner', delivery: '/delivery', admin: '/admin', area_partner: '/area', sales: '/bdm' }
 export function roleFromPath(path = window.location.pathname) {
   // Forgive stray characters pasted or typed after the link,
   // e.g. "/admin**" or "/admin." still opens the admin login.
@@ -253,7 +253,7 @@ export default function Auth() {
           <a className="partner-cta" href="/delivery">🛵 Have a bike? <b>Join as delivery rider →</b></a>
         </>
       )}
-      {role !== 'customer' && <a className="partner-cta" href="/">← Back to Mee Bazar shopping</a>}
+      {role !== 'customer' && <a className="partner-cta" href="/app">← Back to Mee Bazar shopping</a>}
       <LegalLinks />
     </div>
   )

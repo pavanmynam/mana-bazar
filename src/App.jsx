@@ -11,6 +11,7 @@ import { InstallBanner, isStandalone } from './install'
 import { lazy, Suspense } from 'react'
 import { Logo } from './christmas'
 import { ShareApp } from './share'
+import { InstallPopup } from './installPopup'
 import { Caption } from './caption'
 
 // The website (home page with menu, shops, contact…) is only for visitors:
@@ -37,7 +38,7 @@ export default function App() {
   const legal = legalSlugFromPath(window.location.pathname)
   if (legal) return <Legal slug={legal} />
   if (showWebsite()) return <Suspense fallback={null}><Website /></Suspense>
-  return <MainApp />
+  return <><MainApp /><InstallPopup /></>
 }
 
 function MainApp() {
@@ -106,7 +107,7 @@ function MainApp() {
         </div>
         <div className="topbar-right">
           <span className="hello">Hi, {user.name.split(' ')[0]}</span>
-          {staff && <button className="btn ghost sm" onClick={() => { setViewAs('customer'); window.location.href = '/' }}>🛒 Shop</button>}
+          {staff && <button className="btn ghost sm" onClick={() => { setViewAs('customer'); window.location.href = ROLE_PATHS.customer }}>🛒 Shop</button>}
           {user.role === 'customer' && <ShareApp />}
           {/* Customers log out from Profile. */}
           {user.role !== 'customer' && <button className="btn ghost sm" onClick={logout}>Logout</button>}

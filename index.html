@@ -10,6 +10,13 @@
       // Each login is its own installable app: customer (/), shop owner (/partner),
       // rider (/delivery), admin (/admin), area partner (/area) and BDM (/bdm, old /sales) get their own name and start page.
       (function () {
+        // The customer app lives at /app (not /): each app on the phone must own only its own
+        // address. When one owned the whole site, Chrome took the others as installed already.
+        if (location.hostname !== 'localhost' && /^\/(login\/?)?$/i.test(location.pathname)) {
+          var go = /^\/login/i.test(location.pathname) || /[?&]source=/.test(location.search) || navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)
+          try { for (var i = 0; !go && i < localStorage.length; i++) go = /^sb-.*-auth-token$/.test(localStorage.key(i)) } catch (e) { /* private mode */ }
+          if (go) history.replaceState(null, '', '/app' + location.search + location.hash)
+        }
         var p = location.pathname.toLowerCase()
         var role = /^\/(partner|shop|owner)/.test(p) ? 'partner' : /^\/(delivery|rider)/.test(p) ? 'delivery' : /^\/admin/.test(p) ? 'admin' : /^\/area/.test(p) ? 'area' : /^\/(bdm|sales)/.test(p) ? 'bdm' : 'customer'
         var link = document.createElement('link')

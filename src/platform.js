@@ -5,7 +5,7 @@
 //
 // VITE_PLAY_BUILD=1 is set by .github/workflows/android.yml; the Capacitor
 // check is a fallback in case a build forgets the flag.
-function isNativeApp() {
+export function isNativeApp() {
   const C = typeof window !== 'undefined' ? window.Capacitor : null
   if (!C) return false
   return C.isNativePlatform ? C.isNativePlatform() : (C.getPlatform && C.getPlatform() !== 'web')

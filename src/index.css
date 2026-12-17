@@ -1045,3 +1045,17 @@ a.share-wa { text-decoration: none; }
 .topbar.role-admin .mb-mark { border-radius: 14px; box-shadow: 0 0 0 1.5px rgba(255,201,60,.7); }
 .auth-hero.role-admin { background: linear-gradient(135deg, #1F2438, #3A4668); box-shadow: inset 0 0 0 1.5px rgba(255,201,60,.5); }
 .auth-hero.role-admin h1 { color: #FFD45C; }
+
+/* Install box on opening an app link (src/installPopup.jsx) */
+.ip-back { z-index: 950; }
+.ip-sheet { text-align: center; padding: 26px 22px 18px; }
+.ip-sheet > img { border-radius: 20px; box-shadow: 0 8px 22px rgba(20,20,70,.22); }
+.ip-sheet h3 { font-size: 22px; margin: 12px 0 6px; } .ip-sheet p { line-height: 1.55; margin: 6px 0 14px; }
+.ip-sheet .ip-go { padding: 15px; font-size: 18px; text-align: center; text-decoration: none; color: #fff; }
+.ip-sheet .btn.block { text-align: center; text-decoration: none; } .ip-sheet .ip-later { display: block; width: 100%; text-align: center; border: 0; margin: 10px 0 0; padding: 8px; color: var(--muted); }
+.ip-steps { list-style: none; margin: 8px 0 12px; padding: 0; text-align: left; display: grid; gap: 8px; }
+.ip-steps li { display: flex; align-items: center; gap: 12px; background: var(--brand-l); border-radius: 14px; padding: 10px 12px; } .ip-steps small { display: block; color: #555; }
+.ip-glyph { flex: none; width: 34px; height: 34px; color: var(--brand); } .ip-add, .ip-dots { display: grid; place-items: center; width: auto; min-width: 34px; font-weight: 800; } .ip-dots { font-size: 26px; }
+.ip-ok { font-size: 20px; font-weight: 800; color: #1E7A45; }
+.ip-wait { display: flex; align-items: center; justify-content: center; gap: 10px; } .ip-spin { width: 18px; height: 18px; border-radius: 50%; border: 3px solid var(--brand-l); border-top-color: var(--brand); animation: ipSpin .8s linear infinite; }
+@keyframes ipSpin { to { transform: rotate(360deg); } }

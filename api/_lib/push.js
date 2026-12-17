@@ -166,7 +166,7 @@ export async function pushTask(task, request) {
       let sent = 0
       // The customer hears about every step (except a cancel they did themselves).
       if (toCustomer && user.id !== o.customer_id) {
-        sent += await sendAll(await subsOf(o.customer_id), { ...toCustomer, url: '/', tag: `my-order-${o.id}` })
+        sent += await sendAll(await subsOf(o.customer_id), { ...toCustomer, url: '/app', tag: `my-order-${o.id}` })
       }
       if (o.status === 'cancelled') {
         const msg = { title: `❌ Order #${o.code} cancelled`, body: `${o.reject_reason || 'Cancelled by the customer'}`.slice(0, 120) }
