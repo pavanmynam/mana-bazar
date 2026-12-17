@@ -17,7 +17,8 @@ customerPaidItems, customerPaidFee } from '../store'
 import { sellable, OTC_ONLY } from '../platform'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
-import { useDeliveryLocation, LocationSheet, useNow, gpsFix, reverseGeocode, saveLocation } from '../location'
+import { useDeliveryLocation, currentLocation, useNow, gpsFix, reverseGeocode, saveLocation } from '../location'
+import { AddressList, DeliverySheet, MAX_ADDRESSES, addressIcon, addressTitle, saveAddress, useAddresses, useDefaultAddress } from '../addresses'
 import { FarProvider, FarNotice, useFar, isFar, shopKm, kmText } from '../far'
 import { sfx, fxPrefs, setFxPref } from '../fx'
 import { buildIndex, searchProducts, shopMatches, parseQuery } from '../search'
@@ -58,6 +59,7 @@ export default function Customer({ user }) {
   const t = HOME_TEXT[lang] || HOME_TEXT.en
   const nav = t.nav
   // Where the order goes: the GPS / searched location, else the one saved in the profile.
+  useDefaultAddress(user)
   const loc = useDeliveryLocation()
   const here = useMemo(() => loc || (user.lat != null ? { lat: user.lat, lng: user.lng, label: 'Saved location' } : null), [loc, user.lat, user.lng])
   const [locOpen, setLocOpen] = useState(false)
@@ -78,7 +80,7 @@ export default function Customer({ user }) {
     <FarProvider here={here} shops={db.shops} lang={lang} openLocation={() => setLocOpen(true)}
       onNear={() => { setQ(''); setCat(null); go('home') }}>
       <main className="page">{body}</main>
-      {locOpen && <LocationSheet userId={user.id} onClose={() => setLocOpen(false)} />}
+      {locOpen && <DeliverySheet user={user} orders={db.orders} userId={user.id} onClose={() => setLocOpen(false)} />}
       {cartCount > 0 && tab !== 'cart' && (
         <button className="cart-bar" onClick={() => go('cart')}>
           <span>{cartCount} item{cartCount > 1 ? 's' : ''} · {money(cartTotals(session.cart, db.settings).itemTotal)}
@@ -109,9 +111,10 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
     setLocBusy(true)
     gpsFix().then(async (fix) => {
       const label = (await reverseGeocode(fix.lat, fix.lng)) || 'Current location'
+      if (currentLocation()) return // a saved address was chosen meanwhile
       if (fix.accuracy <= 1500) saveLocation({ ...fix, label, source: 'gps' }, user.id)
       else setLocOpen(true) // laptop Wi-Fi guess: let the customer confirm or search
-    }).catch(() => setLocOpen(true)).finally(() => setLocBusy(false))
+    }).catch(() => { if (!currentLocation()) setLocOpen(true) }).finally(() => setLocBusy(false))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // Customers see real shops only; demo shops appear just when the admin switches them on.
   const shops = useMemo(() => db.shops.filter((s) => s.status === 'approved' && (db.settings.showDemoShops || !s.isSample)), [db.shops, db.settings.showDemoShops])
@@ -209,7 +212,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
           <button className="btn primary sm" onClick={() => setLocOpen(true)}>📍 Allow location</button>
         </div>
       )}
-      {locOpen && <LocationSheet userId={user.id} onClose={() => setLocOpen(false)} />}
+      {locOpen && <DeliverySheet user={user} orders={db.orders} userId={user.id} onClose={() => setLocOpen(false)} />}
       {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
 
       {!query && !cat && isChristmas() && <ChristmasBanner />}
@@ -505,19 +508,25 @@ function ProductDetail({ p, all, byWeight, onPick, controls, onClose }) {
 }
 
 function Cart({ db, user, cart, openShop, onPlaced }) {
-  const [address, setAddress] = useState(user.address || '')
+  const { list: saved } = useAddresses(user)
+  const dloc = useDeliveryLocation()
+  // A saved address brings its own text and receiver; anywhere else is typed here.
+  const sel = saved.find((a) => a.id === dloc?.addressId) || null
+  const [typed, setTyped] = useState(dloc?.addressText || (saved.length ? '' : user.address || ''))
+  useEffect(() => { if (dloc?.addressText) setTyped(dloc.addressText) }, [dloc?.addressText])
+  // Never leave a saved address's text on a different map point (e.g. Home's text on the live location).
+  useEffect(() => { setTyped((x) => (saved.some((a) => a.address === x.trim()) ? '' : x)) }, [saved])
+  const address = sel ? sel.address : typed
+  const [keepAs, setKeepAs] = useState('') // save the typed address as home / work / other
   const [payment, setPayment] = useState('COD')
   const [note, setNote] = useState('')
-  const [where, setWhere] = useState('mine') // 'mine' = my saved address, 'other' = deliver somewhere else
   const [receiver, setReceiver] = useState({ name: '', phone: '' })
-  const [saveAddr, setSaveAddr] = useState(true)
   const [locOpen, setLocOpen] = useState(false)
   const [farKm, setFarKm] = useState('') // the saved map location is too far from this shop
   const [upiConfirmed, setUpiConfirmed] = useState(false)
   const [placing, setPlacing] = useState(false)
   const [promo, setPromo] = useState(null) // { code, discount, description }
   const [rx, setRx] = useState(null) // uploaded prescription { path, name }
-  const dloc = useDeliveryLocation()
   const { beforeOrder } = useFar()
   const [online, setOnline] = useState(false)
   useEffect(() => { paymentsConfig().then((c) => setOnline(!!c.enabled)) }, [])
@@ -543,14 +552,14 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
     if (!shop.open) return alert(`Shop is closed now${opensAt(shop)}`)
     if (rxMissing) return alert('Please attach a prescription for the ℞ medicines first')
     if (payment === 'UPI' && !upiConfirmed) return alert("Please confirm you've completed the UPI payment first")
-    if (where === 'other' && receiver.phone && !/^[6-9]\d{9}$/.test(receiver.phone.trim())) return alert("Please enter the receiver's 10-digit mobile number")
+    if (!sel && receiver.phone && !/^[6-9]\d{9}$/.test(receiver.phone.trim())) return alert("Please enter the receiver's 10-digit mobile number")
     beforeOrder(shop, sendOrder) // farther than 30 km: ask once more, clearly
   }
   async function sendOrder() {
     setPlacing(true)
-    if (where === 'mine' && (saveAddr || !user.address) && address.trim() !== (user.address || '')) updateUser(user.id, { address: address.trim() })
-    const who = where === 'other' && (receiver.name.trim() || receiver.phone.trim())
-      ? `Receiver: ${[receiver.name.trim(), receiver.phone.trim()].filter(Boolean).join(' ')}` : ''
+    const to = sel ? { name: sel.receiverName, phone: sel.receiverPhone } : receiver
+    const who = to.name.trim() || to.phone.trim()
+      ? `Receiver: ${[to.name.trim(), to.phone.trim()].filter(Boolean).join(' ')}` : ''
     const fullNote = [note.trim(), who].filter(Boolean).join(' · ')
     const res = await placeOrder({ address: address.trim(), payment, note: fullNote, promoCode: promo?.code, lat, lng, shownFee: base.deliveryFee, prescriptionPath: rxItems.length ? rx?.path : null })
     setPlacing(false)
@@ -561,6 +570,10 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
       const far = /([\d.]+) km దూరం/.exec(res.error)
       if (far) { setFarKm(far[1]); setLocOpen(true); return }
       return alert(res.error)
+    }
+    if (!sel && keepAs && lat != null) {
+      const r = await saveAddress(user, { kind: keepAs, address: typed, lat, lng, place: dloc?.source === 'past' ? '' : dloc?.label, receiverName: receiver.name, receiverPhone: receiver.phone })
+      if (r.error) alert(`The order is placed, but the address was not saved: ${r.error}`)
     }
     if (payment === 'RAZORPAY') {
       const p = await payOnline(res.id)
@@ -593,26 +606,27 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
       <div className="card">
         <div className="deliver-box">
           <span className="loc-pin">📍</span>
-          <span className="loc-text"><small>Delivering to</small><b>{dloc?.label || 'Set delivery location'}</b></span>
+          <span className="loc-text"><small>Delivering to</small><b>{sel ? `${addressIcon(sel)} ${addressTitle(sel)}` : dloc?.label || 'Set delivery location'}</b>{sel && <small className="addr-text">{sel.address}</small>}{sel && (sel.receiverName || sel.receiverPhone) && <small>👤 {[sel.receiverName, sel.receiverPhone].filter(Boolean).join(' · ')}</small>}</span>
           <button type="button" className="btn sm" onClick={() => setLocOpen(true)}>Change</button>
         </div>
-        {locOpen && <LocationSheet userId={where === 'mine' ? user.id : null} onClose={() => setLocOpen(false)} onSaved={() => setFarKm('')}
+        {locOpen && <DeliverySheet user={user} orders={db.orders} userId={null} onClose={() => setLocOpen(false)} onSaved={() => setFarKm('')}
           note={farKm ? <>⚠️ Phone lo save ayina location “{dloc?.label || 'old location'}” ee shop nundi <b>{farKm} km</b> dooram lo undi. Meeru ippudu unna chota ki delivery kavalante kinda <b>Use my current location</b> nokkandi.<br />మీ సేవ్ అయిన లొకేషన్ పాతది కావచ్చు — కింద బటన్ నొక్కి సరిచేసి, మళ్ళీ ఆర్డర్ చేయండి.</> : null} />}
-        <div className="chips addr-choice">
-          <button type="button" className={where === 'mine' ? 'active' : ''} onClick={() => { setWhere('mine'); setAddress(user.address || ''); if (user.lat != null) saveLocation({ lat: user.lat, lng: user.lng, label: 'My address', source: 'profile' }, null) }}>🏠 My address</button>
-          <button type="button" className={where === 'other' ? 'active' : ''} onClick={() => { setWhere('other'); setAddress(''); setLocOpen(true) }}>📍 Different address</button>
-        </div>
-        <label>{where === 'other' ? 'Full address for this order' : 'Delivery Address'}
-          <textarea rows={2} value={address} onChange={(e) => setAddress(e.target.value)} placeholder="House / flat no., street, area, landmark" />
-        </label>
-        {where === 'mine' && user.address && address.trim() !== user.address && (
-          <label className="check-row"><input type="checkbox" checked={saveAddr} onChange={(e) => setSaveAddr(e.target.checked)} /> Save this as my address</label>
-        )}
-        {where === 'other' && (
-          <div className="grid2">
-            <label>Receiver name (optional)<input value={receiver.name} onChange={(e) => setReceiver({ ...receiver, name: e.target.value })} placeholder="e.g. Amma" /></label>
-            <label>Receiver mobile (optional)<input value={receiver.phone} onChange={(e) => setReceiver({ ...receiver, phone: e.target.value })} inputMode="numeric" maxLength={10} placeholder="10-digit mobile" /></label>
-          </div>
+        {!sel && (
+          <>
+            {saved.length > 0 && <small className="muted">This is not one of your saved addresses. Tap Change to pick Home, Work or Other.</small>}
+            <label>Full address for this order
+              <textarea rows={2} value={typed} onChange={(e) => setTyped(e.target.value)} placeholder="House / flat no., street, area, landmark" />
+            </label>
+            <div className="grid2">
+              <label>Receiver name (optional)<input value={receiver.name} onChange={(e) => setReceiver({ ...receiver, name: e.target.value })} placeholder="e.g. Amma" /></label>
+              <label>Receiver mobile (optional)<input value={receiver.phone} onChange={(e) => setReceiver({ ...receiver, phone: e.target.value })} inputMode="numeric" maxLength={10} placeholder="10-digit mobile" /></label>
+            </div>
+            {saved.length < MAX_ADDRESSES && lat != null && (
+              <div className="chips keep-as"><small>Save for next time as</small>
+                {[['home', '🏠 Home'], ['work', '💼 Work'], ['other', '📍 Other']].map(([k, l]) => <button key={k} type="button" className={keepAs === k ? 'active' : ''} aria-pressed={keepAs === k} onClick={() => setKeepAs(keepAs === k ? '' : k)}>{l}</button>)}
+              </div>
+            )}
+          </>
         )}
         <label>Note for shop &amp; delivery partner (optional)
           <input value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="e.g. call before coming, near temple, 2nd floor, less spicy" />
@@ -1141,7 +1155,7 @@ function ChangePassword() {
 export { ChangePassword }
 
 function Profile({ user, t, goTab, nearby }) {
-  const [f, setF] = useState({ name: user.name, address: user.address || '' })
+  const [f, setF] = useState({ name: user.name })
   const [saved, setSaved] = useState(false)
   return (
     <>
@@ -1150,10 +1164,14 @@ function Profile({ user, t, goTab, nearby }) {
       <div className="card">
         <label>Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <label>Mobile<input value={user.phone} disabled /></label>
-        <label>Delivery Address<textarea rows={3} value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} /></label>
         <button className="btn primary" onClick={() => { updateUser(user.id, f); setSaved(true); setTimeout(() => setSaved(false), 1500) }}>
           {saved ? 'Saved ✓' : 'Save'}
         </button>
+      </div>
+      <div className="card">
+        <h3 className="addr-h">📍 My addresses</h3>
+        <p className="muted">Save up to {MAX_ADDRESSES}. The default one is selected when you open the app.</p>
+        <AddressList user={user} manage />
       </div>
       <MyHelpRequests />
       <FxSettings />

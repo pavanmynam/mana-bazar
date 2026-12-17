@@ -917,3 +917,23 @@ body:has(.xm-sky) { background: transparent; }
 .mb-hat { position: absolute; width: 31px; left: -8px; top: -10px; transform: rotate(-14deg); pointer-events: none; }
 .topbar.role-customer .brand b { font-size: 20px; }
 .page-title + .gm-quick { margin-bottom: 14px; }
+
+/* Saved addresses (src/addresses.jsx) */
+.addr-list { display: grid; gap: 8px; margin: 10px 0; }
+.addr-card { display: flex; align-items: center; border: 1.5px solid var(--line); border-radius: 14px; background: #fff; flex-wrap: wrap; }
+.addr-card.on { border-color: var(--brand); background: var(--brand-l); }
+.addr-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; background: none; }
+.addr-main > span:nth-child(2) { flex: 1; min-width: 0; }
+.addr-main b { display: block; } .addr-main small { display: block; color: #555; overflow-wrap: anywhere; line-height: 1.35; }
+.addr-main em { font-style: normal; font-size: 11px; font-weight: 700; color: #1E7A45; background: #E4F6EB; border-radius: 8px; padding: 2px 7px; margin-left: 6px; }
+.addr-main i { font-style: normal; font-weight: 800; color: var(--brand); font-size: 18px; }
+.addr-ic { font-size: 22px; }
+.addr-edit, .addr-acts button { color: var(--brand); font-weight: 700; font-size: 13px; padding: 12px; background: none; }
+.addr-acts { display: flex; width: 100%; border-top: 1px solid var(--line); } .addr-acts button { flex: 1; padding: 10px 6px; text-align: center; } .addr-acts .del { color: var(--red); }
+.addr-new { border: 1.5px dashed var(--brand); border-radius: 14px; padding: 12px; font-weight: 700; color: var(--brand); background: #fff; text-align: left; } .addr-new small { color: var(--muted); font-weight: 500; margin-left: 6px; }
+.addr-past { margin-top: 4px; }
+.addr-map { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 1.5px solid var(--line); background: var(--brand-l); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; }
+.addr-map.unset { border: 1.5px dashed var(--brand); } .addr-map > span:nth-child(2) { flex: 1; min-width: 0; } .addr-map small, .addr-map b { display: block; } .addr-map em { font-style: normal; font-weight: 700; color: var(--brand); font-size: 13px; }
+.addr-h { margin: 0 0 2px; }
+.deliver-box .addr-text { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.keep-as { align-items: center; } .keep-as small { width: 100%; color: var(--muted); }

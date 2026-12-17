@@ -16,6 +16,8 @@ export function useDeliveryLocation() {
   return useSyncExternalStore((f) => { subs.add(f); return () => subs.delete(f) }, () => current)
 }
 
+export const currentLocation = () => current
+
 export function saveLocation(loc, userId) {
   current = { ...loc, at: Date.now() }
   try { localStorage.setItem(KEY, JSON.stringify(current)) } catch { /* private mode */ }
@@ -64,8 +66,10 @@ export function gpsFix() {
 }
 
 // Bottom sheet to set the delivery location.
-export function LocationSheet({ userId, onClose, required, note, onSaved }) {
-  const save = (loc) => { saveLocation(loc, userId); onSaved?.(); onClose() }
+// onPick: hand the place back instead of making it the delivery location.
+// top: the saved addresses, shown between the live location and the area search.
+export function LocationSheet({ userId, onClose, required, note, onSaved, onPick, top }) {
+  const save = (loc) => { if (onPick) onPick(loc); else saveLocation(loc, userId); onSaved?.(); onClose() }
   const [busy, setBusy] = useState('')
   const [msg, setMsg] = useState('')
   const [q, setQ] = useState('')
@@ -113,9 +117,11 @@ export function LocationSheet({ userId, onClose, required, note, onSaved }) {
             <button className="btn" onClick={() => save(pending)}>Yes, use {pending.label}</button>
           </div>
         )}
+        {top && <div className="or-line"><span>or choose an address</span></div>}
+        {top}
         <div className="or-line"><span>or search your area</span></div>
         <form className="promo-row" onSubmit={search}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Area / colony, e.g. Nagole" autoFocus={!required} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Area / colony, e.g. Nagole" autoFocus={!required && !top} />
           <button className="btn sm" disabled={!!busy}>{busy === 'search' ? '…' : 'Search'}</button>
         </form>
         {msg && <small className="error-text">{msg}</small>}
