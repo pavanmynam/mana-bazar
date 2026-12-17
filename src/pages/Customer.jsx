@@ -4,6 +4,7 @@ import { CopyUpi } from './UpiQr'
 import { shopQr, isUpiId } from '../upi'
 import { todayText, nextOpen } from '../hours'
 import emptyCartImg from '../assets/empty-cart.webp'
+import { ChristmasBanner, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
@@ -230,6 +231,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       {scanning && <Scanner title="Scan product barcode or shop QR" onResult={onScan} onClose={() => setScanning(false)} />}
       {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
 
+      {!query && !cat && isChristmas() && <ChristmasBanner lang={lang} />}
       {!query && !cat && (
         <div className="banner">
           <div>

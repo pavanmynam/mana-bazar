@@ -9,6 +9,7 @@ import Sales from './pages/Sales'
 import Legal, { legalSlugFromPath } from './pages/Legal'
 import { InstallBanner, isStandalone } from './install'
 import { lazy, Suspense } from 'react'
+import { Logo } from './christmas'
 
 // The website (home page with menu, shops, contact…) is only for visitors:
 // opened in a browser at meebazar.shop, not logged in, not the installed app.
@@ -68,7 +69,7 @@ function MainApp() {
       <div className="app">
         <header className="topbar role-customer">
           <div className="brand">
-            <img className="logo-img" src="/logo.png" alt="" width="38" height="38" />
+            <Logo />
             <div><b>Mee Bazar <span className="te">మీ బజార్</span></b><small>మీ ఊరి షాపులు · ఇంటికే డెలివరీ</small></div>
           </div>
           <div className="topbar-right">
@@ -92,7 +93,7 @@ function MainApp() {
     <div className="app">
       <header className={'topbar role-' + user.role}>
         <div className="brand">
-          <img className="logo-img" src="/logo.png" alt="" width="38" height="38" />
+          <Logo />
           <div>
             <b>Mee Bazar <span className="te">మీ బజార్</span></b>
             <small>{user.role === 'admin' ? 'Admin Panel' : user.role === 'owner' ? 'Shop Partner' : user.role === 'delivery' ? 'Delivery Partner' : user.role === 'area_partner' ? 'Area Partner' : user.role === 'sales' ? 'Mee Bazar BDM' : 'మీ ఊరి షాపులు · ఇంటికే డెలివరీ'}</small>
