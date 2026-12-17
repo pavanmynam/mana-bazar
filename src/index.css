@@ -949,10 +949,10 @@ body:has(.xm-sky) { background: transparent; }
 .loc-change svg { width: 11px; height: 11px; }
 .loc-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 
-/* Greeting with a gloved 3D hand that keeps shaking hello, with a very short rest */
-.gm-greet { display: flex; align-items: center; gap: 10px; font-size: 28px; margin: 10px 0 8px; }
-.gm-greet img { width: 54px; height: 54px; transform-origin: 50% 92%; animation: hiWave 2.2s ease-in-out infinite; filter: drop-shadow(0 4px 6px rgba(16,22,80,.3)); }
-@keyframes hiWave { 0%, 78%, 100% { transform: rotate(0); } 10%, 36%, 62% { transform: rotate(20deg) scale(1.05); } 23%, 49% { transform: rotate(-20deg) scale(1.05); } 70% { transform: rotate(-6deg); } }
+/* Greeting with 3D joined hands: they come up, bow, shake lightly, and rest a moment */
+.gm-greet { display: flex; align-items: center; gap: 6px; font-size: 28px; margin: 10px 0 8px; }
+.gm-greet img { width: 58px; height: 58px; transform-origin: 50% 100%; animation: namaste 2.8s ease-in-out infinite; filter: drop-shadow(0 4px 6px rgba(16,22,80,.3)); }
+@keyframes namaste { 0%, 100% { transform: none; } 14% { transform: translateY(-3px) scale(1.08); } 30% { transform: translateY(2px) rotate(14deg) scale(1.04, .95); } 44% { transform: translateY(-2px) scale(1.06); } 52%, 64% { transform: rotate(-7deg) scale(1.04); } 58%, 70% { transform: rotate(7deg) scale(1.04); } 80% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .gm-greet img { animation: none; } }
 
 /* Bigger logo and name in the top bar */
