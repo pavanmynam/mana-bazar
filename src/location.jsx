@@ -65,6 +65,15 @@ export function gpsFix() {
   })
 }
 
+// The location mark: a flat map pin on a round tile.
+export function LocIcon() {
+  return (
+    <span className="loc-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M12 2.5a7.2 7.2 0 0 0-7.2 7.2c0 5 5.3 9.9 6.7 11.2a.75.75 0 0 0 1 0c1.4-1.3 6.7-6.2 6.7-11.2A7.2 7.2 0 0 0 12 2.5z" fill="currentColor" /><circle cx="12" cy="9.7" r="2.7" fill="var(--pin-hole, #fff)" /></svg>
+    </span>
+  )
+}
+
 // Bottom sheet to set the delivery location.
 // onPick: hand the place back instead of making it the delivery location.
 // top: the saved addresses, shown between the live location and the area search.

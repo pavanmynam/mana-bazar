@@ -17,7 +17,7 @@ customerPaidItems, customerPaidFee } from '../store'
 import { sellable, OTC_ONLY } from '../platform'
 import { StatusBadge, Tracker, BottomNav, useShowMore, ShowMore } from './ui'
 import LiveMap from './LiveMap'
-import { useDeliveryLocation, currentLocation, useNow, gpsFix, reverseGeocode, saveLocation } from '../location'
+import { LocIcon, useDeliveryLocation, currentLocation, useNow, gpsFix, reverseGeocode, saveLocation } from '../location'
 import { AddressList, DeliverySheet, MAX_ADDRESSES, addressIcon, addressTitle, saveAddress, useAddresses, useDefaultAddress } from '../addresses'
 import { FarProvider, FarNotice, useFar, isFar, shopKm, kmText } from '../far'
 import { sfx, fxPrefs, setFxPref } from '../fx'
@@ -185,12 +185,11 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       <div className="gm-hero">
         <div className="gm-top">
           <button className="deliver-to" onClick={() => setLocOpen(true)}>
-            <span className="loc-pin">📍</span>
+            <LocIcon />
             <span className="loc-text">
-              <small>{t.deliver}</small>
+              <span className="loc-top"><small>{t.deliver}</small><span className="loc-change">{here ? 'Change' : 'Set'}<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></span></span>
               <b>{locBusy ? 'Finding your location…' : here ? here.label : t.setLoc}</b>
             </span>
-            <span className="loc-change">{here ? 'Change' : 'Set'} ▾</span>
           </button>
           <div className="lang-toggle" role="group" aria-label="Language">
             <button className={lang === 'en' ? 'on' : ''} onClick={() => setLang('en')}>EN</button>
@@ -605,7 +604,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
       </div>
       <div className="card">
         <div className="deliver-box">
-          <span className="loc-pin">📍</span>
+          <LocIcon />
           <span className="loc-text"><small>Delivering to</small><b>{sel ? `${addressIcon(sel)} ${addressTitle(sel)}` : dloc?.label || 'Set delivery location'}</b>{sel && <small className="addr-text">{sel.address}</small>}{sel && (sel.receiverName || sel.receiverPhone) && <small>👤 {[sel.receiverName, sel.receiverPhone].filter(Boolean).join(' · ')}</small>}</span>
           <button type="button" className="btn sm" onClick={() => setLocOpen(true)}>Change</button>
         </div>
