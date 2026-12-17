@@ -3,6 +3,7 @@ import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, c
 import { otpEnabled, sendOtp, verifyOtp } from '../otp'
 import { LegalLinks, BUSINESS } from './Legal'
 import { InstallBanner, installRequested } from '../install'
+import { Caption } from '../caption'
 
 const ROLES = [
   { id: 'customer', label: 'Customer', icon: '🧑' },
@@ -42,12 +43,12 @@ export function tidyRolePath() {
   }
 }
 const HERO = {
-  customer: ['🛍️', 'Mee Bazar', 'మీ ఊరి అన్ని షాపులు – ఒకే యాప్ లో'],
-  owner: ['🏪', 'Mee Bazar Partner', 'మీ షాపును ఉచితంగా ఆన్‌లైన్ లో పెట్టండి'],
-  delivery: ['🛵', 'Mee Bazar Delivery', 'డెలివరీ చేసి సంపాదించండి'],
-  admin: ['🛡️', 'Mee Bazar Admin', 'Staff only'],
-  area_partner: ['🗺️', 'Mee Bazar Area Partner', 'మీ ఏరియా షాపులు, ఆర్డర్లు – ఒకే చోట'],
-  sales: ['🧑‍💼', 'Mee Bazar BDM', 'షాపులను ఆన్‌లైన్ లో పెట్టండి'],
+  customer: ['🛍️', 'Mee Bazar'],
+  owner: ['🏪', 'Mee Bazar Partner'],
+  delivery: ['🛵', 'Mee Bazar Delivery'],
+  admin: ['🛡️', 'Mee Bazar Admin'],
+  area_partner: ['🗺️', 'Mee Bazar Area Partner'],
+  sales: ['🧑‍💼', 'Mee Bazar BDM'],
 }
 
 export default function Auth() {
@@ -132,7 +133,7 @@ export default function Auth() {
       <div className={'auth-hero role-' + role}>
         {role === 'customer' ? <img className="logo-img-big" src="/logo.svg" alt="" /> : <div className="logo-big">{HERO[role][0]}</div>}
         <h1>{HERO[role][1]}</h1>
-        <p>{HERO[role][2]}</p>
+        <p><Caption /></p>
         {role === 'customer' && <div className="hero-cats">{CATEGORIES.map((c) => <span key={c.id} title={c.name}>{c.icon}</span>)}</div>}
       </div>
 
