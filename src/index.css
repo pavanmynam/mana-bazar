@@ -949,8 +949,8 @@ body:has(.xm-sky) { background: transparent; }
 .loc-change svg { width: 11px; height: 11px; }
 .loc-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 
-/* Greeting with a 3D hand that waves hello a few times, rests, and waves again */
-.gm-greet { display: flex; align-items: center; gap: 8px; font-size: 28px; margin: 12px 0 10px; }
-.gm-greet img { width: 44px; height: 44px; transform-origin: 70% 80%; animation: hiWave 4s ease-in-out infinite; filter: drop-shadow(0 4px 6px rgba(16,22,80,.3)); }
-@keyframes hiWave { 0%, 45%, 100% { transform: rotate(0); } 7%, 21%, 35% { transform: rotate(16deg); } 14%, 28% { transform: rotate(-10deg); } }
+/* Greeting with a gloved 3D hand that keeps shaking hello, with a very short rest */
+.gm-greet { display: flex; align-items: center; gap: 10px; font-size: 28px; margin: 10px 0 8px; }
+.gm-greet img { width: 54px; height: 54px; transform-origin: 50% 92%; animation: hiWave 2.2s ease-in-out infinite; filter: drop-shadow(0 4px 6px rgba(16,22,80,.3)); }
+@keyframes hiWave { 0%, 78%, 100% { transform: rotate(0); } 10%, 36%, 62% { transform: rotate(20deg) scale(1.05); } 23%, 49% { transform: rotate(-20deg) scale(1.05); } 70% { transform: rotate(-6deg); } }
 @media (prefers-reduced-motion: reduce) { .gm-greet img { animation: none; } }
