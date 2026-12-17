@@ -3,6 +3,8 @@ import { weightsOf, oneCardPerItem, pickKey } from '../weights'
 import { CopyUpi } from './UpiQr'
 import { shopQr, isUpiId } from '../upi'
 import { todayText, nextOpen } from '../hours'
+import emptyCartImg from '../assets/empty-cart.webp'
+import { ChristmasBanner, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
@@ -229,6 +231,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       {scanning && <Scanner title="Scan product barcode or shop QR" onResult={onScan} onClose={() => setScanning(false)} />}
       {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
 
+      {!query && !cat && isChristmas() && <ChristmasBanner />}
       {!query && !cat && (
         <div className="banner">
           <div>
@@ -537,7 +540,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   const { beforeOrder } = useFar()
   const [online, setOnline] = useState(false)
   useEffect(() => { paymentsConfig().then((c) => setOnline(!!c.enabled)) }, [])
-  if (!cart) return <div className="empty big">🛒<p>Your cart is empty</p><small>Add items from any shop to get started</small></div>
+  if (!cart) return <div className="empty empty-cart"><img src={emptyCartImg} width={756} height={756} alt="Oops! Nothing. Your cart is empty" /><small>Add items from any shop to get started</small></div>
 
   const shop = db.shops.find((s) => s.id === cart.shopId)
   if (!shop) return <div className="empty big">🛒<p>This shop is no longer available</p><button className="btn" onClick={() => addToCart({ shopId: null }, 0)}>Clear cart</button></div>

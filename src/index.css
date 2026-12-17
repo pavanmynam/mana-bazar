@@ -99,6 +99,8 @@ small { font-size: 12px; }
 .rating { background: var(--green); color: #fff; padding: 1px 6px; border-radius: 6px; font-weight: 700; }
 .closed-tag { color: var(--red); font-weight: 700; }
 .closed-tag.shut { font-size: 12px; line-height: 1.35; }
+.empty.empty-cart { padding: 14px 0 30px; }
+.empty-cart img { display: block; width: 100%; max-width: 420px; height: auto; margin: 0 auto 14px; border-radius: 22px; }
 .hits { color: var(--brand) !important; }
 .shop-head { display: flex; gap: 14px; align-items: center; padding: 16px; border-radius: 16px; margin-bottom: 12px; }
 .shop-head p { margin: 2px 0; font-size: 13px; color: #555; }
@@ -858,3 +860,30 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .upi-qr-new .actions { width: 100%; }
 .upi-qr-btns { display: flex; flex-wrap: wrap; gap: 6px; }
 .upi-qr-btns label.btn { display: inline-flex; margin: 0; cursor: pointer; }
+
+/* December look (src/christmas.jsx) */
+.xm-banner { position: relative; border-radius: 18px; overflow: hidden; margin: 12px 0; background: #3B2A8C; }
+.xm-banner svg { display: block; width: 100%; height: auto; }
+.xm-text { position: absolute; left: 5%; top: 39%; width: 70%; color: #fff; text-shadow: 0 1px 6px rgba(20,10,70,.65); pointer-events: none; }
+.xm-text b { display: block; font-size: clamp(18px, 5.4vw, 30px); line-height: 1.25; color: #FFE08A; }
+.xm-text small { font-size: clamp(12px, 3.3vw, 16px); }
+.xm-fly { animation: xmFly 13s linear infinite; }
+.xm-bob { animation: xmBob 2.4s ease-in-out infinite alternate; }
+.xm-train { animation: xmTrain 16s linear infinite; }
+.xm-twinkle { animation: xmTwinkle 1.6s ease-in-out infinite alternate; }
+.xm-snow { animation: xmSnow 8s linear infinite; }
+.xm-puff { animation: xmPuff 2.1s ease-out infinite; }
+@keyframes xmFly { from { transform: translate(-130px, 48px); } to { transform: translate(410px, 26px); } }
+@keyframes xmBob { from { transform: translateY(-3px); } to { transform: translateY(4px); } }
+@keyframes xmTrain { from { transform: translate(-40px, 185px); } to { transform: translate(510px, 185px); } }
+@keyframes xmTwinkle { from { opacity: .3; } to { opacity: 1; } }
+@keyframes xmSnow { from { transform: translate(0, 0); } to { transform: translate(14px, 212px); } }
+@keyframes xmPuff { from { transform: translate(0, 0); opacity: .85; } to { transform: translate(-16px, -16px); opacity: 0; } }
+.xm-logo { position: relative; display: inline-flex; }
+.xm-logo svg { position: absolute; width: 29px; left: -7px; top: -10px; transform: rotate(-14deg); pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .xm-banner * { animation: none !important; }
+  .xm-fly { transform: translate(110px, 36px); }
+  .xm-train { transform: translate(200px, 185px); }
+  .xm-snow, .xm-puff { display: none; }
+}
