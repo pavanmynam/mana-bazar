@@ -204,7 +204,9 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
           <span>🔍</span>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} />
           {q && <button onClick={() => setQ('')}>✕</button>}
-          {voiceSupported() && <button onClick={() => setVoice(true)} aria-label="Voice search" title="Voice search">🎤</button>}
+          {voiceSupported() && <button className="mic-btn" onClick={() => setVoice(true)} aria-label="Voice search" title="Voice search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.6" y="2.6" width="6.8" height="11.6" rx="3.4" fill="currentColor" /><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0M12 17.8v3.4M8.8 21.2h6.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          </button>}
         </div>
       </div>
       {!here && (

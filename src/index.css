@@ -1001,3 +1001,8 @@ body:has(.xm-sky) { background: transparent; }
 .full-cart.full svg { animation: fcHop 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
 @keyframes fcHop { 0%, 60%, 100% { transform: none; } 70% { transform: rotate(-3deg); } 80% { transform: rotate(3deg); } 90% { transform: rotate(-2deg); } }
 @media (prefers-reduced-motion: reduce) { .fc-good, .full-cart.full svg { animation: none; } }
+
+/* Voice search button: white mic on a coral round button */
+.search .mic-btn { flex: none; width: 40px; height: 40px; padding: 0; margin-right: -4px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, #FF8A4C, #F0456B); box-shadow: 0 3px 9px rgba(240,69,107,.38); transition: transform .15s; }
+.search .mic-btn:active { transform: scale(.9); }
+.mic-btn svg { width: 21px; height: 21px; display: block; }
