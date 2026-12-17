@@ -232,7 +232,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       {!query && !cat && (
         <div className="banner">
           <div>
-            <h3>Free delivery above {money(db.settings.freeDeliveryAbove)}</h3>
+            <h3>Free delivery above {money(db.settings.freeDeliveryAbove)} within {db.settings.deliveryBaseKm} km</h3>
             <p>Groceries, medicines, bakery & more from your local shops</p>
           </div>
           <span>🛵</span>
@@ -539,7 +539,9 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
 
   const shop = db.shops.find((s) => s.id === cart.shopId)
   if (!shop) return <div className="empty big">🛒<p>This shop is no longer available</p><button className="btn" onClick={() => addToCart({ shopId: null }, 0)}>Clear cart</button></div>
-  const base = cartTotals(cart, db.settings)
+  const lat = dloc?.lat ?? user.lat, lng = dloc?.lng ?? user.lng
+  const km = distanceKm(shop.lat, shop.lng, lat, lng)
+  const base = cartTotals(cart, db.settings, km)
   // Drop the preview if the cart no longer meets the code's rules; the server re-checks anyway.
   const discount = promo ? Math.min(promo.discount, base.itemTotal) : 0
   const t = { ...base, discount, total: base.total - discount }
@@ -564,7 +566,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
     const who = where === 'other' && (receiver.name.trim() || receiver.phone.trim())
       ? `Receiver: ${[receiver.name.trim(), receiver.phone.trim()].filter(Boolean).join(' ')}` : ''
     const fullNote = [note.trim(), who].filter(Boolean).join(' · ')
-    const res = await placeOrder({ address: address.trim(), payment, note: fullNote, promoCode: promo?.code, lat: dloc?.lat ?? user.lat, lng: dloc?.lng ?? user.lng, prescriptionPath: rxItems.length ? rx?.path : null })
+    const res = await placeOrder({ address: address.trim(), payment, note: fullNote, promoCode: promo?.code, lat, lng, shownFee: base.deliveryFee, prescriptionPath: rxItems.length ? rx?.path : null })
     setPlacing(false)
     if (res.error) {
       if (/promo/i.test(res.error)) setPromo(null)
@@ -638,15 +640,17 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
           ))}
         </div>
         {payment === 'UPI' && (
-          <UpiCheckout shop={shop} amount={t.total} fee={t.deliveryFee} companyUpi={db.settings.companyUpiId} setConfirmed={setUpiConfirmed} />
+          <UpiCheckout key={`${t.total}|${t.deliveryFee}`} shop={shop} amount={t.total} fee={t.deliveryFee} companyUpi={db.settings.companyUpiId} setConfirmed={setUpiConfirmed} />
         )}
       </div>
       <PromoBox shopId={shop.id} itemTotal={base.itemTotal} promo={promo} setPromo={setPromo} />
       <div className="card bill">
         <div><span>Item total</span><span>{money(t.itemTotal)}</span></div>
-        <div><span>Delivery fee</span><span>{t.deliveryFee ? money(t.deliveryFee) : <i className="free">FREE</i>}</span></div>
+        <div><span>Delivery fee{t.extraKm > 0 && ` (${km.toFixed(1)} km)`}</span><span>{t.deliveryFee ? money(t.deliveryFee) : <i className="free">FREE</i>}</span></div>
         {t.discount > 0 && <div className="discount"><span>Promo {promo.code}</span><span>− {money(t.discount)}</span></div>}
-        {t.deliveryFee > 0 && <small>Add {money(db.settings.freeDeliveryAbove - t.itemTotal)} more for free delivery</small>}
+        {t.extraKm > 0
+          ? <small>{money(db.settings.deliveryFee)} up to {db.settings.deliveryBaseKm} km + {money(db.settings.deliveryPerKm)} per extra km. Free delivery above {money(db.settings.freeDeliveryAbove)} is only within {db.settings.deliveryBaseKm} km.</small>
+          : t.deliveryFee > 0 && <small>Add {money(db.settings.freeDeliveryAbove - t.itemTotal)} more for free delivery</small>}
         <div className="total"><span>To Pay</span><span>{money(t.total)}</span></div>
         {t.deliveryFee > 0 && db.settings.companyUpiId && payment !== 'RAZORPAY' && (
           <small className="muted">Items {money(t.total - t.deliveryFee)} → {shop.name} · Delivery fee {money(t.deliveryFee)} → Mee Bazar{payment === 'COD' ? ' (pay the rider: cash, or scan Mee Bazar QR on their phone)' : ''}</small>

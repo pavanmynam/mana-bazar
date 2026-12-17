@@ -283,7 +283,8 @@ export const TOOLS = [
   },
   {
     ...obj('update_settings', 'Change platform settings.', {
-      delivery_fee: num('Delivery fee ₹'), free_delivery_above: num('Free delivery above ₹'), commission_percent: num('Commission %'),
+      delivery_fee: num('Delivery fee ₹ for the first delivery_base_km'), delivery_base_km: num('Km covered by the delivery fee; free delivery works only inside this'),
+      delivery_per_km: num('Customer ₹ per extra km'), free_delivery_above: num('Free delivery above ₹'), commission_percent: num('Commission %'),
       partner_pay_per_order: num('Rider pay per order ₹'), support_phone: str('Support phone'),
     }),
     write: true,
