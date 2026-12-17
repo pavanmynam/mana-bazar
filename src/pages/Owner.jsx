@@ -372,6 +372,7 @@ export const PRODUCT_TYPES = {
   mobile: ['Smartphones', 'Chargers & Cables', 'Earphones', 'Covers & Guards', 'Power Banks'],
   clothing: ['Men', 'Women', 'Kids', 'Ethnic', 'Innerwear'],
   footwear: ['Men', 'Women', 'Kids', 'Sports', 'Slippers'],
+  opticals: ['Frames', 'Sunglasses', 'Reading Glasses', 'Computer Glasses', 'Lenses', 'Accessories'],
   stationery: ['Notebooks', 'Pens & Pencils', 'Art & Craft', 'Office', 'School Kits'],
   books: ['Textbooks', 'Competitive Exams', 'Novels', 'Children', 'Telugu Books'],
   pets: ['Dog Food', 'Cat Food', 'Bird & Fish Food', 'Treats', 'Toys & Accessories', 'Grooming', 'Pet Health'],

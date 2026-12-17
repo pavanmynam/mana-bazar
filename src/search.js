@@ -121,6 +121,10 @@ Object.assign(ALIASES, {
   khilona: 'toy game doll puzzle', khilone: 'toy game doll puzzle', gudiya: 'doll', bommalu: 'toy game doll puzzle', bomma: 'toy doll',
   'బొమ్మలు': 'toy', 'బొమ్మ': 'toy doll', 'ఆట': 'game', 'ఆటలు': 'game', 'లూడో': 'ludo', 'క్యారమ్': 'carrom', 'చెస్': 'chess',
   'खिलौना': 'toy', 'खिलौने': 'toy', 'गुड़िया': 'doll', 'लूडो': 'ludo', 'कैरम': 'carrom', 'शतरंज': 'chess',
+  // opticals
+  specs: 'opticals spectacle', spects: 'opticals spectacle', spectacles: 'opticals spectacle', kallajodu: 'opticals spectacle', kallajollu: 'opticals spectacle', kalladdalu: 'opticals spectacle', chashma: 'opticals spectacle', goggles: 'sunglasses goggles', 'cooling glass': 'sunglasses', 'cooling glasses': 'sunglasses',
+  'కళ్ళజోడు': 'opticals spectacle', 'కళ్లజోడు': 'opticals spectacle', 'కళ్ళద్దాలు': 'opticals spectacle', 'కళ్లద్దాలు': 'opticals spectacle', 'కూలింగ్ గ్లాస్': 'sunglasses', 'చలువ కళ్ళద్దాలు': 'sunglasses',
+  'चश्मा': 'opticals spectacle', 'चश्मे': 'opticals spectacle', 'धूप का चश्मा': 'sunglasses',
   // home & kitchen
   kitchen: 'kitchen', cooker: 'pressure cooker', 'pressure cooker': 'pressure cooker', tawa: 'tawa', kadai: 'kadai', kadhai: 'kadai', pan: 'pan', bottle: 'bottle', tiffin: 'tiffin box', bucket: 'bucket', mop: 'mop', broom: 'broom',
   bartan: 'utensils', bartan_set: 'utensils', balti: 'bucket', jhadu: 'broom', pochha: 'mop',
