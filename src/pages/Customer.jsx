@@ -7,6 +7,7 @@ import emptyCartImg from '../assets/empty-cart.webp'
 import { NamasteIcon } from '../namaste'
 import { FullCart } from '../fullCart'
 import { ShareApp } from '../share'
+import { Quiet } from '../guard'
 import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
@@ -183,7 +184,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
 
   return (
     <>
-      {isChristmas() && <ChristmasSky />}
+      {isChristmas() && <Quiet><ChristmasSky /></Quiet>}
       <LiveOrderCard db={db} user={user} t={t} openTrack={openTrack} />
       <div className="gm-hero">
         <div className="gm-top">
@@ -200,7 +201,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
             <button className={lang === 'hi' ? 'on' : ''} onClick={() => setLang('hi')} aria-label="हिन्दी">हि</button>
           </div>
         </div>
-        <h2 className="gm-greet">{t.greet}<NamasteIcon /></h2>
+        <h2 className="gm-greet">{t.greet}<Quiet><NamasteIcon /></Quiet></h2>
         <div className="search">
           <span>🔍</span>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} />
@@ -219,7 +220,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       {locOpen && <DeliverySheet user={user} orders={db.orders} userId={user.id} onClose={() => setLocOpen(false)} />}
       {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
 
-      {!query && !cat && isChristmas() && <ChristmasBanner />}
+      {!query && !cat && isChristmas() && <Quiet><ChristmasBanner /></Quiet>}
       {!query && !cat && (
         <div className="banner">
           <div>

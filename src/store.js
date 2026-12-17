@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
-import { supabase, LOGIN_SLOT } from './supabase'
+import { supabase, LOGIN_SLOT, fetchWithLimit } from './supabase'
+import { logProblem } from './guard'
 import { hoursOpen } from './hours'
 
 // Data layer backed by Supabase (real database, shared by every phone).
@@ -203,7 +204,7 @@ function rememberRole(role) {
 }
 
 async function getCatalog(q = '') {
-  const r = await fetch(`${apiBase()}/api/catalog${q}`)
+  const r = await fetchWithLimit(`${apiBase()}/api/catalog${q}`, {}, 12000)
   if (!r.ok) throw new Error('catalog ' + r.status)
   return r.json()
 }
@@ -327,6 +328,13 @@ function withRecentPatches(table, rows, snapshotAt) {
 // A refresh that is already running may have started BEFORE the change the
 // caller just made (e.g. a new shop right after sign-up). So a caller that
 // arrives mid-refresh waits for it and then gets one more, fresh read.
+// With almost no internet the reads are tried several times over: after 30 seconds show the
+// login (or "try again" when logged in) and let them finish behind it.
+setTimeout(() => {
+  if (ready) return
+  logProblem('load', 'Still opening after 30 s')
+  loadFailed = !!session.userId; ready = true; emit()
+}, 30000)
 let again = null
 let patchCount = 0 // realtime patches applied; a refresh that overlaps one re-reads
 export async function refresh() {
@@ -378,7 +386,8 @@ export async function refresh() {
       publicData,
       signedIn ? supabase.from('orders').select('*').order('created_at', { ascending: false }) : { data: [] },
       signedIn ? supabase.from('profiles').select('*') : { data: [] },
-      supabase.rpc('admin_exists'),
+      // A POST, so it has no time limit of its own: never let it hold up the whole app.
+      Promise.race([supabase.rpc('admin_exists'), new Promise((r) => setTimeout(() => r({ error: { message: 'slow' } }), 25000))]),
       signedIn ? supabase.from('delivery_partners').select('*') : { data: [] },
     ])
     for (const r of [cats, cfg, shops, products || {}, orders, profiles]) if (r.error) console.error(r.error)
@@ -447,7 +456,12 @@ export async function refresh() {
     emit()
     if (!products && productMode === 'some' && role !== 'delivery') reloadLoadedProducts() // in the background
   })()
-  try { await loading } finally { loading = null }
+  try { await loading } catch (e) {
+    // Never stay on "Loading…": show the login, or the "try again" screen when logged in.
+    console.error(e)
+    logProblem('load', e?.message || e)
+    if (!ready) { loadFailed = !!session.userId; ready = true; emit() }
+  } finally { loading = null }
   // A live change landed while we were reading: our snapshot may have undone it.
   if (patchCount !== patchesAtStart) scheduleRefresh()
 }
