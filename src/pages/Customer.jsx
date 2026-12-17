@@ -402,10 +402,12 @@ function ShopPage({ db, cart, shopId, back }) {
   }
   const shownCount = Math.min(limit, products.length)
 
+  // A closed shop has no ADD button: say why, or it looks like the cart is broken.
+  const closedTag = shop.open ? null : <span className="closed-tag shut">🕒 Shop closed{opensAt(shop)}</span>
   const addControls = (p) => {
     const n = qty(p.id)
     return !p.inStock ? <span className="oos-tag">Out of stock</span>
-      : !shop.open ? null
+      : !shop.open ? closedTag
         : n === 0 ? <button className="btn add" onClick={(e) => { e.stopPropagation(); add(p, 1) }}>ADD</button>
           : (
             <div className="qty" onClick={(e) => e.stopPropagation()}>
