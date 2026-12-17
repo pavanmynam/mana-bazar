@@ -38,7 +38,8 @@ export async function onboardShop(request) {
   const shopName = clean(b.shopName, 80)
   const category = clean(b.category, 40)
   const address = clean(b.address, 300)
-  const upi = clean(b.upi, 80) || null
+  const upi = /^[\w.-]{2,}@[a-zA-Z][a-zA-Z0-9]+$/.test(clean(b.upi, 80)) ? clean(b.upi, 80) : null
+  const upiQr = upi && /^(upi:\/\/pay|000201)/i.test(String(b.upiQr || '').trim()) && String(b.upiQr).length <= 1000 ? String(b.upiQr).trim() : null
   const lat = Number(b.lat), lng = Number(b.lng)
   const photoUrl = /^https:\/\//.test(String(b.photoUrl || '')) ? clean(b.photoUrl, 500) : null
   // KYC files the BDM already uploaded into their own private folder while filling the form.
@@ -75,7 +76,7 @@ export async function onboardShop(request) {
     const [shop] = await db('shops', {
       method: 'POST',
       body: {
-        owner_id: ownerId, name: shopName, category_id: cat.id, icon: cat.icon || '🏪', address, phone, upi_id: upi,
+        owner_id: ownerId, name: shopName, category_id: cat.id, icon: cat.icon || '🏪', address, phone, upi_id: upi, upi_qr: upiQr,
         lat: Number.isFinite(lat) && Math.abs(lat) <= 90 ? lat : null,
         lng: Number.isFinite(lng) && Math.abs(lng) <= 180 ? lng : null,
         onboarded_by: user.id, photo_url: photoUrl, owner_legal_name: ownerName,

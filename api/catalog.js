@@ -23,7 +23,7 @@ const PAGE = 1000 // Supabase returns at most 1000 rows per request
 const CACHE = 'public, s-maxage=60, stale-while-revalidate=600'
 // Public shop columns only (same list as SHOP_PUBLIC_COLUMNS in src/store.js):
 // KYC details stay private to the owner and admin.
-const SHOP_COLS = 'id,owner_id,name,category_id,address,icon,banner_url,lat,lng,phone,upi_id,is_open,closed_message,' +
+const SHOP_COLS = 'id,owner_id,name,category_id,address,icon,banner_url,lat,lng,phone,upi_id,upi_qr,is_open,closed_message,' +
   'status,kyc_status,eta_minutes,min_order,delivery_radius_km,rating_avg,rating_count,prices_confirmed_at,is_sample,' +
   'created_at,description,photo_url,phone_verified,notice,hours'
 

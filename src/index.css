@@ -847,3 +847,13 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); }
 .form .weight-rows .size-more { justify-self: start; width: 140px; color: #B71C1C; background: #fff; }
 .form .weight-rows .size-row input { flex: 1; width: 100%; min-width: 0; margin: 0; padding: 9px 6px; font-size: 15px; }
 .wt-pick { width: 100%; min-width: 0; margin: 2px 0; padding: 7px 6px; border: 1.5px solid var(--brand); border-radius: 10px; background: #fff; color: var(--ink); font-size: 13px; font-weight: 700; }
+
+/* Shop payment QR: scan / upload / type */
+.upi-qr { display: grid; gap: 8px; }
+.upi-qr img { border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+.upi-qr-now { display: flex; gap: 10px; align-items: center; }
+.upi-qr-now > span { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.upi-qr-new { display: grid; gap: 4px; justify-items: center; text-align: center; padding: 10px; border: 2px solid var(--brand); border-radius: 12px; overflow-wrap: anywhere; }
+.upi-qr-new .actions { width: 100%; }
+.upi-qr-btns { display: flex; flex-wrap: wrap; gap: 6px; }
+.upi-qr-btns label.btn { display: inline-flex; margin: 0; cursor: pointer; }

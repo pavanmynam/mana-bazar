@@ -41,7 +41,7 @@ function mapShop(r) {
     icon: r.icon, on: r.is_open, hours: r.hours || null, open: r.is_open && hoursOpen(r.hours), closedMessage: r.closed_message, status: r.status,
     kycStatus: r.kyc_status, rating: r.rating_count ? Number(r.rating_avg).toFixed(1) : 'New',
     ratingCount: r.rating_count, eta: r.eta_minutes, minOrder: num(r.min_order), phone: r.phone,
-    upiId: r.upi_id, lat: r.lat, lng: r.lng, isSample: r.is_sample,
+    upiId: r.upi_id, upiQr: r.upi_qr || '', lat: r.lat, lng: r.lng, isSample: r.is_sample,
     description: r.description || '', photoUrl: r.photo_url || '', kycDocs: r.kyc_docs || [],
     checklist: r.admin_checklist || {}, phoneVerified: !!r.phone_verified,
     legalName: r.owner_legal_name || '', gst: r.gst_number || '', fssai: r.fssai_number || '',
@@ -162,7 +162,7 @@ async function fetchAllProducts() {
 // Shops are read with these columns only. The owner's legal name, licence
 // numbers and KYC documents are private: only the shop's owner and admin get
 // them, through the shop_private() database function.
-export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, ' +
+export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, upi_qr, ' +
   'is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km, rating_avg, rating_count, ' +
   'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, bdm_edit_until, self_delivery_until, hours'
 // shops.onboarded_by is not readable directly (selecting it fails the whole
@@ -902,7 +902,7 @@ export async function updateUser(id, patch) {
 // ---------- shops & products ----------
 const SHOP_FIELDS = {
   name: 'name', address: 'address', phone: 'phone', icon: 'icon', category: 'category_id', open: 'is_open',
-  eta: 'eta_minutes', upiId: 'upi_id', status: 'status', kycStatus: 'kyc_status', closedMessage: 'closed_message',
+  eta: 'eta_minutes', upiId: 'upi_id', upiQr: 'upi_qr', status: 'status', kycStatus: 'kyc_status', closedMessage: 'closed_message',
   minOrder: 'min_order', lat: 'lat', lng: 'lng', description: 'description', photoUrl: 'photo_url',
   kycDocs: 'kyc_docs', legalName: 'owner_legal_name', gst: 'gst_number', fssai: 'fssai_number',
   drugLicense: 'drug_license_number', tradeLicense: 'trade_license_number', kycNote: 'kyc_note',
@@ -1675,13 +1675,8 @@ export function orderWhatsAppLink(order, shop) {
 // Builds a standard upi://pay deep link (opens directly in GPay/PhonePe on
 // a phone) and a QR image of that same link (for scanning on a laptop,
 // or when the buyer is on a different device than their UPI app).
-export function upiPayLink({ upiId, payeeName, amount, orderId }) {
-  if (!upiId) return null
-  const params = new URLSearchParams({
-    pa: upiId, pn: payeeName, am: String(amount), cu: 'INR', tn: `Mee Bazar order ${orderId}`,
-  })
-  return `upi://pay?${params.toString()}`
-}
+// (the link itself is built in upi.js)
+export { upiPayLink } from './upi.js'
 // Link a customer opens by scanning a shop's QR poster.
 // Inside the Android app the page runs on https://localhost, so QR links always
 // point at the public website (which also opens the app's shop page).

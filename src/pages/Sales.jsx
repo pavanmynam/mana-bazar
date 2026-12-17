@@ -1,3 +1,4 @@
+import UpiQr from './UpiQr'
 import ShopHours from './ShopHours'
 import { useEffect, useMemo, useState } from 'react'
 import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders, salesResetOwnerPassword, uploadKycDoc } from '../store'
@@ -93,7 +94,7 @@ function Home({ db, mine, orders, target, openShop, newShop }) {
 }
 
 function NewShop({ onDone }) {
-  const [f, setF] = useState({ ownerName: '', phone: '', password: '', shopName: '', category: CATEGORIES[0]?.id || 'grocery', address: '', upi: '', lat: null, lng: null, photoUrl: '', kycDocs: [] })
+  const [f, setF] = useState({ ownerName: '', phone: '', password: '', shopName: '', category: CATEGORIES[0]?.id || 'grocery', address: '', upi: '', upiQr: null, lat: null, lng: null, photoUrl: '', kycDocs: [] })
   const [docBusy, setDocBusy] = useState(null) // document type being uploaded
   const needDocs = requiredDocs(f.category).filter((t) => !f.kycDocs.some((d) => d.type === t && !d.none))
   // Documents upload right away (BDM's private folder) so "Create" stays fast.
@@ -162,7 +163,7 @@ function NewShop({ onDone }) {
         {gps === 'getting' ? '📍 Getting location…' : gps === 'ok' ? '✅ Shop location saved (tap to update)' : '📍 Shop location (shop lopala nunchoni press cheyandi)'}
       </button>
       {gps && gps !== 'ok' && gps !== 'getting' && <small className="error-text">{gps}</small>}
-      <label>Owner UPI ID <small className="muted">(optional · PhonePe / GPay)</small><input value={f.upi} onChange={set('upi')} placeholder="name@ybl" autoCapitalize="none" /></label>
+      <UpiQr shopName={f.shopName} upiId={f.upi} upiQr={f.upiQr || ''} onSave={(v) => setF((x) => ({ ...x, upi: v.upiId, upiQr: v.upiQr }))} />
       <b>🪪 Documents <small className="muted">(Aadhaar / PAN, shop proof తప్పనిసరి · మిగతావి ఉంటే Yes, లేకపోతే No)</small></b>
       <DocChecklist category={f.category} docs={f.kycDocs} busyType={docBusy} onUpload={addDoc} onNo={sayNo} onUndo={undoNo} onRemove={removeDoc} />
       {needDocs.length > 0 && <small className="muted">Inka: {needDocs.map(docLabel).join(', ')} (ippude leda tarvata shop lo pettochu)</small>}
@@ -178,7 +179,6 @@ function ShopDetail({ db, shop, orders, starter, back }) {
   const unlocked = shop.bdmEditUntil && shop.bdmEditUntil > Date.now()
   const canEdit = fresh || unlocked
   const n = db.products.filter((p) => p.shopId === shop.id).length
-  const [upi, setUpi] = useState(shop.upiId || '')
   const [lic, setLic] = useState('')
   const [licSaved, setLicSaved] = useState(false)
   const rd = shopReadiness(shop, n, { licence: false })
@@ -203,12 +203,7 @@ function ShopDetail({ db, shop, orders, starter, back }) {
       {canEdit ? (
         <>
           <div className="card form">
-            <label>Owner UPI ID
-              <span style={{ display: 'flex', gap: 6 }}>
-                <input value={upi} onChange={(e) => setUpi(e.target.value)} placeholder="name@ybl" autoCapitalize="none" style={{ flex: 1 }} />
-                <button type="button" className="btn sm" disabled={upi.trim() === (shop.upiId || '')} onClick={() => updateShop(shop.id, { upiId: upi.trim() })}>Save</button>
-              </span>
-            </label>
+            <UpiQr shopName={shop.name} upiId={shop.upiId || ''} upiQr={shop.upiQr} onSave={(v) => updateShop(shop.id, v)} />
             <b>Shop photo</b>
             <PhotoPicker big url={shop.photoUrl} onChange={(u) => updateShop(shop.id, { photoUrl: u })} label="Take shop photo" />
             <button type="button" className={'btn block' + (shop.lat ? '' : ' primary')} onClick={() => navigator.geolocation?.getCurrentPosition(

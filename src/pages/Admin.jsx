@@ -1,3 +1,4 @@
+import UpiQr from './UpiQr'
 import { Fragment, useState, useEffect } from 'react'
 import { useStore, CATEGORIES, updateShop, updateUser, updateSettings, setOrderStatus, money, timeAgo, STATUS_LABEL, adminSetPassword, setPartnerApproved, setBdmEdit, fetchAllTickets, replyTicket, ticketCode, askAgent, fetchPayouts, setPayoutAccount, setRouteEnabled, settleAllPayouts, setShowDemoShops, markFeesReceived, FEE_STATUS_LABEL, riderPayState, adminMarkRiderPaid, upiPayLink } from '../store'
 import { DocLink, docLabel, requiredDocs, licenceFor, PrivatePhoto, riderMissing } from './ShopProfile'
@@ -120,6 +121,7 @@ function ShopReview({ s, owner, items, salesman, onClose }) {
         {[...rd.checks, ...rd.soft].map((c) => <span key={c.key} className={c.ok || rd.soft.includes(c) ? '' : 'error-text'}>{c.ok ? '✅' : rd.soft.includes(c) ? '➖' : '❌'} {c.label}</span>)}
       </div>
       {s.lat != null && <small><a href={`https://www.google.com/maps?q=${s.lat},${s.lng}`} target="_blank" rel="noreferrer">📍 Open location on Google Maps</a></small>}
+      <UpiQr shopName={s.name} upiId={s.upiId || ''} upiQr={s.upiQr} onSave={(v) => updateShop(s.id, v)} />
       <h4>Approval checklist</h4>
       {CHECKS.map(([k, label]) => (
         <label key={k} className="check-row">

@@ -3240,3 +3240,13 @@ drop trigger if exists t_check_shop_hours on public.orders;
 create trigger t_check_shop_hours before insert on public.orders for each row execute function public.check_shop_hours();
 
 grant select (hours) on public.shops to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- SHOP PAYMENT QR: the text inside the shop's own UPI QR sticker (scanned or
+-- uploaded by the owner, BDM or admin). Run BEFORE the app version that reads it.
+-- ---------------------------------------------------------------------
+alter table public.shops add column if not exists upi_qr text;
+alter table public.shops drop constraint if exists shops_upi_qr_ok;
+alter table public.shops add constraint shops_upi_qr_ok check (upi_qr is null or (length(upi_qr) <= 1000 and upi_qr ~* '^(upi://pay|000201)'));
+grant select (upi_qr), update (upi_qr), insert (upi_qr) on public.shops to authenticated;
+grant select (upi_qr) on public.shops to anon;
