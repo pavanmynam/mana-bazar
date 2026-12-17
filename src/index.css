@@ -1021,3 +1021,19 @@ body:has(.xm-sky) { background: transparent; }
   .gm-greet { font-size: 25px; }
 }
 @media (max-width: 345px) { .gm-hero .loc-text b { font-size: 14px; } .loc-top { gap: 5px; } }
+
+/* Share the app (src/share.jsx) */
+.share-btn { display: inline-flex; align-items: center; gap: 5px; padding: 7px 11px 7px 9px; border-radius: 18px; font-size: 13px; font-weight: 700; color: #fff; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.34); white-space: nowrap; }
+.share-btn svg { width: 16px; height: 16px; } .share-btn:active { transform: scale(.94); }
+.share-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: #fff; border-radius: 16px; padding: 12px 14px; margin-bottom: 14px; box-shadow: 0 4px 14px rgba(18,12,46,.05); }
+.share-row > span:first-child { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; background: var(--brand-l); color: var(--brand); flex: none; }
+.share-row svg { width: 20px; height: 20px; } .share-row b, .share-row small { display: block; } .share-row small { color: var(--muted); }
+.share-sheet .btn { text-align: center; margin-top: 10px; } .share-wa { background: #128C4B; color: #fff; }
+@media (max-width: 400px) { .topbar:has(.topbar-right .btn) .share-btn { padding: 8px; font-size: 0; gap: 0; } }
+a.share-wa { text-decoration: none; }
+@media (max-width: 560px) {
+  .topbar:has(.share-btn + .btn) .mb-mark { width: 48px; height: 48px; }
+  .topbar:has(.share-btn + .btn) .brand b { font-size: 18px; }
+  .topbar:has(.share-btn + .btn) .brand .te { display: block; margin: 1px 0 0; font-size: 12px; }
+  .topbar:has(.share-btn + .btn) .cap-scroll { width: 32vw; font-size: 13px; }
+}

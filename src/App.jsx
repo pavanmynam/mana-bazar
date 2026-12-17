@@ -10,6 +10,7 @@ import Legal, { legalSlugFromPath } from './pages/Legal'
 import { InstallBanner, isStandalone } from './install'
 import { lazy, Suspense } from 'react'
 import { Logo } from './christmas'
+import { ShareApp } from './share'
 import { Caption } from './caption'
 
 // The website (home page with menu, shops, contact…) is only for visitors:
@@ -77,6 +78,7 @@ function MainApp() {
             <div><b>Mee Bazar <span className="te">మీ బజార్</span></b><small><Caption /></small></div>
           </div>
           <div className="topbar-right">
+            <ShareApp />
             <button className="btn ghost sm" onClick={() => { setViewAs(null); window.location.href = ROLE_PATHS[user.role] }}>{user.role === 'sales' ? '🧑‍💼 BDM' : '🗺️ Area'}</button>
           </div>
         </header>
@@ -105,6 +107,7 @@ function MainApp() {
         <div className="topbar-right">
           <span className="hello">Hi, {user.name.split(' ')[0]}</span>
           {staff && <button className="btn ghost sm" onClick={() => { setViewAs('customer'); window.location.href = '/' }}>🛒 Shop</button>}
+          {user.role === 'customer' && <ShareApp />}
           {/* Customers log out from Profile. */}
           {user.role !== 'customer' && <button className="btn ghost sm" onClick={logout}>Logout</button>}
         </div>

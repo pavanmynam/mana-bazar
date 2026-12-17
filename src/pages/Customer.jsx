@@ -6,6 +6,7 @@ import { todayText, nextOpen } from '../hours'
 import emptyCartImg from '../assets/empty-cart.webp'
 import { NamasteIcon } from '../namaste'
 import { FullCart } from '../fullCart'
+import { ShareApp } from '../share'
 import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
@@ -1165,6 +1166,7 @@ function Profile({ user, t, goTab, nearby }) {
     <>
       <h2 className="page-title">My Profile</h2>
       <QuickActions t={t} goTab={goTab} nearby={nearby} />
+      <ShareApp row />
       <div className="card">
         <label>Name<input value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <label>Mobile<input value={user.phone} disabled /></label>
