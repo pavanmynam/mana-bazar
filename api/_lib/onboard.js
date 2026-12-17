@@ -24,13 +24,6 @@ export async function onboardShop(request) {
   if (!env.serviceKey) return json({ error: 'Server is not set up (SUPABASE_SERVICE_ROLE_KEY missing in Vercel).' }, 503)
   const user = await currentUser(request)
   if (!user) return json({ error: 'Please login again' }, 401)
-  const [me] = await db(`profiles?id=eq.${user.id}&select=role,active`)
-  if (!me || me.active === false || !['sales', 'admin'].includes(me.role)) return json({ error: 'Only Mee Bazar BDMs can do this' }, 403)
-  if (me.role === 'sales') {
-    const [st] = await db(`sales_staff?id=eq.${user.id}&select=active`)
-    if (!st?.active) return json({ error: 'Your BDM access is paused. Please contact Mee Bazar admin.' }, 403)
-  }
-
   const b = await request.json().catch(() => ({}))
   const phone = String(b.phone || '').replace(/\D/g, '').slice(-10)
   const password = String(b.password || '')
@@ -53,7 +46,14 @@ export async function onboardShop(request) {
   if (password.length < 6) return json({ error: 'Password must be at least 6 characters (owner should type it)' }, 400)
   if (!ownerName || !shopName) return json({ error: 'Owner name and shop name are required' }, 400)
   if (!address) return json({ error: 'Shop address is required' }, 400)
-  const [cat] = await db(`categories?id=eq.${encodeURIComponent(category)}&select=id,icon`)
+  // All checks together (each database trip costs time; the BDM is waiting in the shop).
+  const [[me], [st], [cat]] = await Promise.all([
+    db(`profiles?id=eq.${user.id}&select=role,active`),
+    db(`sales_staff?id=eq.${user.id}&select=active`),
+    db(`categories?id=eq.${encodeURIComponent(category)}&select=id,icon`),
+  ])
+  if (!me || me.active === false || !['sales', 'admin'].includes(me.role)) return json({ error: 'Only Mee Bazar BDMs can do this' }, 403)
+  if (me.role === 'sales' && !st?.active) return json({ error: 'Your BDM access is paused. Please contact Mee Bazar admin.' }, 403)
   if (!cat) return json({ error: 'Choose the shop category' }, 400)
 
   // 1. Owner login (same email form as loginEmail() in src/store.js)

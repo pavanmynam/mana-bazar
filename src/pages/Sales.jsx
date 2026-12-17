@@ -1,6 +1,6 @@
 import UpiQr from './UpiQr'
 import ShopHours from './ShopHours'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useStore, CATEGORIES, onboardShop, fetchMySales, reloadData, updateShop, fetchSalesShopOrders, salesResetOwnerPassword, uploadKycDoc } from '../store'
 import { PhotoPicker, SalesShopDocs, requiredDocs, docLabel, DocChecklist, noDoc } from './ShopProfile'
 import { shopReadiness } from '../shopReady'
@@ -21,6 +21,7 @@ export default function Sales({ user }) {
   const [tab, setTab] = useState('home')
   const [me, setMe] = useState(null)
   const [open, setOpen] = useState(null) // { id, starter }
+  const lastShop = useRef(null)
   const [orders, setOrders] = useState({}) // shopId -> { today, todayDelivered, total, delivered }
   useEffect(() => { fetchMySales().then(setMe) }, [])
   useEffect(() => {
@@ -37,7 +38,11 @@ export default function Sales({ user }) {
   if (me.error) return <main className="page"><div className="error">{me.error}</div></main>
   if (!me.staff?.active) return <main className="page"><div className="empty">Your BDM access is paused. Please contact Mee Bazar admin.</div></main>
 
-  const shop = open && mine.find((s) => s.id === open.id)
+  // A background reload can miss the shop for a moment. Keep showing it, so the
+  // item ticks and prices being typed are never thrown away.
+  const found = open && mine.find((s) => s.id === open.id)
+  if (found) lastShop.current = found
+  const shop = found || (open && lastShop.current?.id === open.id ? lastShop.current : null)
   let body
   if (open && !shop) body = <div className="card center"><div className="logo-big">✅</div><h3>Shop created!</h3><p className="muted">Opening…</p></div>
   else if (shop) body = <ShopDetail db={db} shop={shop} orders={orders[shop.id]} starter={open.starter} back={() => setOpen(null)} />

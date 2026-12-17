@@ -427,7 +427,6 @@ function ShopPage({ db, cart, shopId, back }) {
             <span className="rating">★ {shop.rating}{shop.ratingCount ? ` (${shop.ratingCount})` : ''}</span>
             {!isFar(shopKm(here, shop)) && <span>🛵 {shop.eta}-{shop.eta + 10} min</span>}
             {shop.hours && <span>🕒 {todayText(shop.hours)}</span>}
-            <span>📞 {shop.phone}</span>
           </div>
         </div>
       </div>

@@ -170,7 +170,11 @@ export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, ic
 async function withOnboarders(rows, role) {
   if (!session.userId || !rows?.length || (role !== 'sales' && role !== 'admin')) return rows
   const { data, error } = await supabase.rpc('shop_onboarders', { shop_ids: rows.map((r) => r.id) })
-  if (error) { console.warn(error); return rows }
+  if (error) { // network blip: keep what we knew, or the BDM's shops would vanish from their screen
+    console.warn(error)
+    const known = new Map(db.shops.map((s) => [s.id, s.onboardedBy]))
+    return rows.map((r) => (known.get(r.id) ? { ...r, onboarded_by: known.get(r.id) } : r))
+  }
   const by = new Map((data || []).map((r) => [r.id, r.onboarded_by]))
   return rows.map((r) => (by.has(r.id) ? { ...r, onboarded_by: by.get(r.id) } : r))
 }
@@ -918,6 +922,16 @@ export async function updateShop(id, patch) {
   return error ? fail(error) : null
 }
 
+// Saved rows go on the screen at once; the full reload runs in the background
+// (waiting for it made every Save take several seconds on a slow network).
+function showSaved(rows) {
+  const byId = new Map(db.products.map((p) => [p.id, p]))
+  for (const r of rows) byId.set(r.id, mapProduct(r))
+  db = { ...db, products: [...byId.values()] }
+  patchCount++ // a reload that started before this save re-reads
+  emit()
+}
+
 export async function saveProduct(p) {
   const row = {}
   if ('name' in p) row.name = p.name
@@ -933,13 +947,12 @@ export async function saveProduct(p) {
   if ('rxRequired' in p) row.rx_required = !!p.rxRequired
   if ('stockQty' in p) row.stock_qty = p.stockQty === '' || p.stockQty == null ? null : Math.max(0, parseInt(p.stockQty, 10) || 0)
   if ('images' in p) { row.images = (p.images || []).slice(0, 3); row.image_url = row.images[0] || null }
-  let error, id = p.id
+  let error, data, id = p.id
   if (p.id) {
     row.updated_at = new Date().toISOString()
-    ;({ error } = await supabase.from('products').update(row).eq('id', p.id))
+    ;({ data, error } = await supabase.from('products').update(row).eq('id', p.id).select('*').maybeSingle())
   } else {
-    let data
-    ;({ data, error } = await supabase.from('products').insert({ ...row, shop_id: p.shopId }).select('id').single())
+    ;({ data, error } = await supabase.from('products').insert({ ...row, shop_id: p.shopId }).select('*').single())
     id = data?.id
   }
   if (!error && id && 'cost' in p) {
@@ -950,7 +963,7 @@ export async function saveProduct(p) {
     if (r.error) console.error(r.error)
   }
   report(error)
-  await refresh()
+  if (!error && data) { showSaved([data]); refresh() } else await refresh()
   return error ? { error: fail(error) } : { ok: true, id }
 }
 
@@ -966,14 +979,14 @@ export async function saveProductsBulk(shopId, list) {
     images: (p.images || []).slice(0, 3), image_url: (p.images || [])[0] || null,
   }))
   let error = null
-  const ids = []
+  const saved = []
   for (let i = 0; i < rows.length && !error; i += 200) {
     let data
-    ;({ data, error } = await supabase.from('products').insert(rows.slice(i, i + 200)).select('id'))
-    ids.push(...(data || []).map((r) => r.id))
+    ;({ data, error } = await supabase.from('products').insert(rows.slice(i, i + 200)).select('*'))
+    saved.push(...(data || []))
   }
   if (!error) {
-    const costs = ids.map((id, i) => ({ id, cost: Number(list[i]?.cost) })).filter((c) => c.cost > 0)
+    const costs = saved.map(({ id }, i) => ({ id, cost: Number(list[i]?.cost) })).filter((c) => c.cost > 0)
       .map((c) => ({ product_id: c.id, cost_price: c.cost, updated_at: new Date().toISOString() }))
     if (costs.length) {
       const r = await supabase.from('product_costs').upsert(costs)
@@ -981,7 +994,8 @@ export async function saveProductsBulk(shopId, list) {
     }
   }
   report(error)
-  await refresh()
+  if (saved.length) showSaved(saved)
+  refresh()
   return error ? { error: fail(error) } : { ok: true, count: rows.length }
 }
 

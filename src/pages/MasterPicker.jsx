@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { CATEGORIES, fetchMaster, searchMaster, saveProductsBulk, uploadPhoto, offerMasterPhoto } from '../store'
 import PriceRule, { priceFromRule } from './PriceRule'
 import { PhotoStrip } from './NameSuggest'
@@ -20,11 +20,33 @@ import { fishUnit, parseFishUnit, isFishItem } from '../fish'
 // list for every other shop.
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
+// Ticks and typed prices are also kept on the phone (per shop, 1 day), so a
+// reload — or Android closing the app while the camera is open — loses nothing.
+const DRAFT_MS = 24 * 60 * 60 * 1000
+const draftKey = (shopId) => `mb_picker_${shopId}`
+function readDraft(shopId) {
+  try {
+    const d = JSON.parse(localStorage.getItem(draftKey(shopId)))
+    return d && Date.now() - d.at < DRAFT_MS && Array.isArray(d.rows) && d.rows.length ? d.rows : null
+  } catch { return null }
+}
+function writeDraft(shopId, rows) {
+  try {
+    if (rows.length) localStorage.setItem(draftKey(shopId), JSON.stringify({ at: Date.now(), rows }))
+    else localStorage.removeItem(draftKey(shopId))
+  } catch { /* private mode / full */ }
+}
+
 // starter: tick every item of the category at the start (salesman "starter pack"):
 // the owner only unticks what the shop doesn't sell.
-export default function MasterPicker({ shop, existing, onClose, starter = false }) {
+export default function MasterPicker({ shop, existing, onClose, starter: starterNow = false }) {
+  // Fixed when the list opens: the first save must not reload the list and drop the other ticks.
+  const [starter] = useState(starterNow)
+  const [draft] = useState(() => readDraft(shop.id))
   const [cat, setCat] = useState(shop.category)
-  const [items, setItems] = useState(null) // null = loading
+  const [items, setItems] = useState(null) // rows of every category opened so far; null = nothing loaded yet
+  const [loaded, setLoaded] = useState(() => new Set()) // categories already downloaded
+  const inCat = loaded.has(cat)
   const [type, setType] = useState('')
   const [q, setQ] = useState('')
   const [err, setErr] = useState('')
@@ -57,15 +79,33 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
     fish: { per: parseFishUnit(m.unit).per, sizes: {} }, busy: false, on: false }) : ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: have.has(norm(m.name) + '|' + norm(m.unit)), busy: false, on: false })
 
   // First the common (curated) items of the category; the big catalog only through search.
+  // Opening another category adds its rows: ticks in the earlier ones always stay.
   useEffect(() => {
     let live = true
-    setItems(null); setType(''); setErr(''); setHits(null)
+    setType(''); setHits(null)
+    if (loaded.has(cat)) return undefined
     fetchMaster(cat).then((list) => {
       if (!live) return
-      setItems(list.filter((m) => m.active).map(toRow).map((x) => ({ ...x, on: starter && !x.dup && !x.added && cat === shop.category })))
+      setItems((old) => {
+        // First load: bring back what was ticked before a reload (not what was saved meanwhile).
+        const before = old || (draft || []).map((x) => ({ ...x, busy: false, dup: !x.fish && !x.pot && !x.wt && have.has(norm(x.name) + '|' + norm(x.unit)) })).map((x) => (x.dup ? { ...x, on: false } : x))
+        const ids = new Set(before.map((x) => x.id))
+        const fresh = list.filter((m) => m.active && !ids.has(m.id)).map(toRow)
+          .map((x) => ({ ...x, on: starter && !draft && !x.dup && !x.added && cat === shop.category }))
+        return [...before, ...fresh]
+      })
+      setLoaded((l) => new Set(l).add(cat))
     })
     return () => { live = false }
-  }, [cat, starter, shop.category]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cat]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const firstDraft = useRef(true)
+  useEffect(() => {
+    if (!items) return undefined
+    if (firstDraft.current) { firstDraft.current = false; return undefined }
+    const t = setTimeout(() => writeDraft(shop.id, items.filter((x) => x.on)), 400)
+    return () => clearTimeout(t)
+  }, [items, shop.id])
 
   // The shop's products were reloaded (after a save, or coming back to the app):
   // only update "already in your shop" — never lose ticks and prices being typed.
@@ -93,11 +133,11 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
     return () => { live = false; clearTimeout(t) }
   }, [fq, cat, !items]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const types = useMemo(() => [...new Set((items || []).filter((x) => x.curated).map((x) => x.type).filter(Boolean))], [items])
+  const types = useMemo(() => [...new Set((items || []).filter((x) => x.curated && x.category === cat).map((x) => x.type).filter(Boolean))], [items, cat])
   const byId = useMemo(() => new Map((items || []).map((x) => [x.id, x])), [items])
   const shown = hits && fq.length >= 2
     ? hits.map((id) => byId.get(id)).filter((x) => x && (!type || x.type === type))
-    : (items || []).filter((x) => (x.curated || x.on) && (!type || x.type === type) && (!fq || norm(x.name).includes(fq)))
+    : (items || []).filter((x) => ((x.curated && x.category === cat) || (x.on && (x.category === cat || !x.curated))) && (!type || x.type === type) && (!fq || norm(x.name).includes(fq)))
   const set = (id, patch) => setItems((list) => list.map((x) => (x.id === id ? { ...x, ...patch } : x)))
   const chosen = (items || []).filter((x) => x.on)
   const tickable = shown.filter((x) => !x.dup && !((x.pot || x.wt) && x.added)) // in the shop already: only by hand, to add a size
@@ -142,7 +182,10 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
   }
   const [checked, setChecked] = useState(false) // after the first Save: mark rows that still need something
   function showFirst(id) {
-    setTimeout(() => document.getElementById('mp-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+    const row = byId.get(id)
+    setQ(''); setType('')
+    if (row?.curated && row.category !== cat) setCat(row.category) // ticked in another category: go there
+    setTimeout(() => document.getElementById('mp-' + id)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 150)
   }
 
   // Saves every ticked item that is ready. Items without a price / size stay
@@ -197,6 +240,13 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
       return
     }
     alert(`✅ ${r.count} items added to the shop`)
+    close()
+  }
+
+  // Saved or cancelled: forget the kept ticks. (✕ keeps them for the next time.)
+  function close() {
+    setItems([]) // also stops a pending draft write from bringing them back
+    writeDraft(shop.id, [])
     onClose()
   }
 
@@ -210,17 +260,17 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
           : <>Tick the items you sell. Names, sizes and photos are ready — just check the <b>price</b> (we filled the usual MRP) and save.</>}
       </small>
       <label>Category
-        <select value={cat} onChange={(e) => setCat(e.target.value)}>
+        <select value={cat} onChange={(e) => { setErr(''); setCat(e.target.value) }}>
           {CATEGORIES.map((c) => (
             <option key={c.id} value={c.id}>{c.icon} {c.name}{c.id === shop.category ? ' (your shop)' : ''}</option>
           ))}
         </select>
       </label>
 
-      {items === null && <div className="center"><p>Loading {catName?.name || ''} items…</p></div>}
-      {items && items.length === 0 && <div className="empty">No catalog items for this category yet. Use + Add Product or 📹 Video.</div>}
+      {!inCat && <div className="center"><p>Loading {catName?.name || ''} items…</p></div>}
+      {inCat && !items.some((x) => x.on || x.category === cat) && <div className="empty">No catalog items for this category yet. Use + Add Product or 📹 Video.</div>}
 
-      {items && items.length > 0 && (
+      {inCat && items.some((x) => x.on || x.category === cat) && (
         <>
           {types.length > 1 && (
             <div className="chips scroll">
@@ -250,7 +300,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
           {shown.map((x) => (
             <div key={x.id} id={'mp-' + x.id} className={'vscan-item pick-item' + (x.on ? ' on' : '') + (checked && x.on && problem(x) ? ' need' : '')}>
               <div className={'vscan-head' + (x.image ? '' : ' with-find')}>
-                <input type="checkbox" checked={x.on} disabled={x.dup} onChange={(e) => set(x.id, { on: e.target.checked })} aria-label={`Add ${x.name}`} />
+                <input type="checkbox" checked={x.on || x.dup} disabled={x.dup} onChange={(e) => set(x.id, { on: e.target.checked })} aria-label={`Add ${x.name}`} />
                 {x.image
                   ? <img src={x.image} alt="" className="vscan-thumb" loading="lazy" />
                   : (
@@ -314,7 +364,7 @@ export default function MasterPicker({ shop, existing, onClose, starter = false 
           <small className="muted">Packed-product data: Open Food Facts, Open Beauty Facts, Open Products Facts (ODbL).</small>
           {err && <small className="error-text">{err}</small>}
           <div className="actions">
-            <button className="btn ghost" disabled={saving} onClick={onClose}>Cancel</button>
+            <button className="btn ghost" disabled={saving} onClick={close}>Cancel</button>
             <button className="btn primary" disabled={saving || !chosen.length} onClick={saveAll}>{saving ? 'Saving…' : `✅ Add ${chosen.length} items`}</button>
           </div>
         </>

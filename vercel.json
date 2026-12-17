@@ -16,6 +16,7 @@
       "destination": "/index.html"
     }
   ],
+  "regions": ["hnd1"],
   "installCommand": "npm install",
   "functions": {
     "api/agent.js": {
