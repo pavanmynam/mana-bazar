@@ -17,6 +17,7 @@ import SizeInput from './SizeInput'
 import ShopHours from './ShopHours'
 import { todayText, nextOpen } from '../hours'
 import { sizeIncomplete } from '../measure'
+import UpiQr from './UpiQr'
 import PotSizes from './PotSizes'
 import { POT_INCHES, isPotItem, isSizedItem, splitPotName, inchUnit, parseInch } from '../pots'
 import WeightRows from './WeightRows'
@@ -792,7 +793,7 @@ function Dashboard({ db, orders, shop }) {
 function ShopSettings({ shop }) {
   const [f, setF] = useState({
     name: shop.name, address: shop.address, phone: shop.phone, eta: shop.eta, icon: shop.icon, category: shop.category,
-    upiId: shop.upiId || '', notice: shop.notice || '',
+    notice: shop.notice || '',
   })
   const [saved, setSaved] = useState(false)
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
@@ -815,17 +816,15 @@ function ShopSettings({ shop }) {
         Note for customers (shown on top of your shop)
         <input value={f.notice} onChange={set('notice')} maxLength={120} placeholder="e.g. 🎉 Sankranti offer: 10% off on all sweets · Closed on Sunday" />
       </label>
-      <label>
-        Your UPI ID (for customer UPI payments)
-        <input value={f.upiId} onChange={set('upiId')} placeholder="e.g. shopname@okaxis / 9876543210@ybl" />
-      </label>
-      <small className="muted">
-        Set this to the UPI ID linked to your own GPay/PhonePe. Customers paying by UPI will see your QR —
-        money goes straight to your account, Mee Bazar never touches it.
-      </small>
       <button className="btn primary" onClick={() => { updateShop(shop.id, { ...f, eta: Number(f.eta) }); setSaved(true); setTimeout(() => setSaved(false), 1500) }}>
         {saved ? 'Saved ✓' : 'Save Changes'}
       </button>
+    </div>
+    <div className="card form">
+      <UpiQr shopName={shop.name} upiId={shop.upiId || ''} upiQr={shop.upiQr} onSave={(v) => updateShop(shop.id, v)} />
+      <small className="muted">
+        Customers paying by UPI will see this QR — money goes straight to your account, Mee Bazar never touches it.
+      </small>
       <ShopQr shop={shop} />
     </div>
     <ShopProfileEditor shop={shop} />

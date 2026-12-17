@@ -1,3 +1,4 @@
+import { shopQr, isUpiId } from '../upi'
 import { useEffect, useRef, useState } from 'react'
 import {
   useStore, reloadData, setRiderOnline, sendRiderLocation, acceptDelivery, setOrderStatus, deliverWithPin, riderDropOrder,
@@ -398,7 +399,8 @@ function FinishDelivery({ o, companyUpi, shop }) {
   const cod = o.payment === 'COD'
   const feeDue = cod && ['due', 'upi_claimed'].includes(o.feeStatus) && o.deliveryFee > 0
   const itemsAmount = feeDue ? o.total - o.deliveryFee : o.total
-  const shopUpi = cod ? shop?.upiId : null
+  const shopUpi = cod && isUpiId(shop?.upiId) ? shop.upiId : null
+  const ownQr = shopQr(shopUpi, shop?.upiQr)
   const itemsChoice = cod ? (shopUpi ? items : 'cash') : null
   const feeChoice = feeDue ? (companyUpi ? fee : 'cash') : null
   const cash = (itemsChoice === 'cash' ? itemsAmount : 0) + (feeChoice === 'cash' ? o.deliveryFee : 0)
@@ -430,7 +432,8 @@ function FinishDelivery({ o, companyUpi, shop }) {
           {shopLink ? (
             <>
               <small className="muted">Customer scans the shop's QR in any UPI app. Money goes straight to the shop.</small>
-              <img src={upiQrImage(shopLink)} alt="Shop UPI QR" width={150} height={150} />
+              <img src={upiQrImage(ownQr ? ownQr.raw : shopLink)} alt="Shop UPI QR" width={150} height={150} />
+              {ownQr && <small>Scan chesaka <b>{money(itemsAmount)}</b> type cheyamani cheppandi</small>}
               <div className="chips">
                 <button type="button" className={items === 'upi' ? 'active' : ''} onClick={() => setItems('upi')}>✅ Paid to shop by UPI</button>
                 <button type="button" className={items === 'cash' ? 'active' : ''} onClick={() => setItems('cash')}>💵 Took cash</button>

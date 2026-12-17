@@ -1,5 +1,7 @@
 import { groupFishSizes, fishSizesOf } from '../fish'
 import { weightsOf, oneCardPerItem, pickKey } from '../weights'
+import { CopyUpi } from './UpiQr'
+import { shopQr, isUpiId } from '../upi'
 import { todayText, nextOpen } from '../hours'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
@@ -748,13 +750,13 @@ function UpiCheckout({ shop, amount, fee = 0, companyUpi, setConfirmed }) {
   const split = fee > 0 && !!companyUpi
   const [paid, setPaid] = useState({ shop: false, fee: false })
   useEffect(() => { setConfirmed(paid.shop && (!split || paid.fee)) }, [paid, split]) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!shop.upiId) {
+  if (!isUpiId(shop.upiId)) {
     return <div className="warn">This shop hasn't set up UPI yet — please choose Cash on Delivery.</div>
   }
   const shopAmount = split ? amount - fee : amount
   return (
     <>
-      <UpiPayBox step={split ? '1' : null} title={`Pay ${shop.name}`} upiId={shop.upiId} payee={shop.name} amount={shopAmount}
+      <UpiPayBox step={split ? '1' : null} title={`Pay ${shop.name}`} upiId={shop.upiId} qr={shop.upiQr} payee={shop.name} amount={shopAmount}
         hint={`Items money goes straight to ${shop.name} — Mee Bazar never holds it. The shop confirms it before packing.`}
         checked={paid.shop} onCheck={(v) => setPaid((p) => ({ ...p, shop: v }))} />
       {split && (
@@ -766,18 +768,21 @@ function UpiCheckout({ shop, amount, fee = 0, companyUpi, setConfirmed }) {
   )
 }
 
-function UpiPayBox({ step, title, upiId, payee, amount, hint, checked, onCheck }) {
-  const link = upiPayLink({ upiId, payeeName: payee, amount, orderId: payee })
+function UpiPayBox({ step, title, upiId, qr, payee, amount, hint, checked, onCheck }) {
+  const link = upiPayLink({ upiId, payeeName: payee, amount, orderId: payee, qr })
+  const own = shopQr(upiId, qr) // the shop's own sticker QR: the customer types the amount
   return (
     <div className="card" style={{ marginTop: 10 }}>
       <b>{step ? `Step ${step} · ` : ''}{title} · {money(amount)}</b>
       <p className="muted" style={{ marginTop: 4 }}>Scan with any UPI app, or tap to open one directly. {hint}</p>
       <div style={{ display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-        <img src={upiQrImage(link)} alt={`UPI QR code for ${payee}`} width={140} height={140} style={{ borderRadius: 8, border: '1px solid #eee' }} />
+        <img src={upiQrImage(own ? own.raw : link)} alt={`UPI QR code for ${payee}`} width={140} height={140} style={{ borderRadius: 8, border: '1px solid #eee' }} />
         <div style={{ flex: 1, minWidth: 160 }}>
           <a className="btn primary sm" href={link} style={{ display: 'inline-block', marginBottom: 8 }}>Open UPI app</a>
           <div><small className="muted">UPI ID: {upiId}</small></div>
           <div><small className="muted">Amount: {money(amount)}</small></div>
+          {own && <div><small>QR scan chesaka <b>{money(amount)}</b> type cheyandi</small></div>}
+          <CopyUpi upiId={upiId} />
         </div>
       </div>
       <label className="radio" style={{ marginTop: 10 }}>
@@ -985,9 +990,9 @@ function PayPending({ o, shop, companyUpi }) {
   if (o.payment !== 'COD' || !['picked_up', 'out_for_delivery', 'delivered'].includes(o.status)) return null
   const feeOpen = o.deliveryFee > 0 && o.feeStatus === 'due' && !!companyUpi
   const itemsAmount = o.deliveryFee > 0 && !['none', 'to_shop'].includes(o.feeStatus) ? o.total - o.deliveryFee : o.total
-  const itemsOpen = !o.itemsPay && !!shop?.upiId
+  const itemsOpen = !o.itemsPay && isUpiId(shop?.upiId)
   if (!itemsOpen && !feeOpen) return null
-  const shopLink = itemsOpen ? upiPayLink({ upiId: shop.upiId, payeeName: shop.name, amount: itemsAmount, orderId: o.code }) : null
+  const shopLink = itemsOpen ? upiPayLink({ upiId: shop.upiId, payeeName: shop.name, amount: itemsAmount, orderId: o.code, qr: shop.upiQr }) : null
   const feeLink = feeOpen ? upiPayLink({ upiId: companyUpi, payeeName: 'Mee Bazar', amount: o.deliveryFee, orderId: o.code }) : null
   async function paid(kind) {
     setBusy(kind)
@@ -1017,6 +1022,7 @@ function PayPending({ o, shop, companyUpi }) {
         </div>
       )}
       <small className="muted">"Pay" opens GPay / PhonePe / Paytm. After paying, tap ✅ Paid.</small>
+      {itemsOpen && <span><small className="muted">"Pay" open kakapothe, shop UPI ID copy chesi pay cheyandi: </small><CopyUpi upiId={shop.upiId} /></span>}
     </div>
   )
 }
