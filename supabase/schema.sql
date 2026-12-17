@@ -3250,3 +3250,110 @@ alter table public.shops drop constraint if exists shops_upi_qr_ok;
 alter table public.shops add constraint shops_upi_qr_ok check (upi_qr is null or (length(upi_qr) <= 1000 and upi_qr ~* '^(upi://pay|000201)'));
 grant select (upi_qr), update (upi_qr), insert (upi_qr) on public.shops to authenticated;
 grant select (upi_qr) on public.shops to anon;
+
+-- ---------------------------------------------------------------------
+-- DELIVERY FEE BY DISTANCE: settings.delivery_fee covers the first
+-- delivery_base_km; each km after that adds delivery_per_km. Free delivery
+-- (free_delivery_above) only inside delivery_base_km. Same straight-line km
+-- as rider pay. cartTotals in src/store.js shows the same number.
+-- Run BEFORE the app version that sends p_shown_fee.
+-- ---------------------------------------------------------------------
+alter table public.settings add column if not exists delivery_base_km numeric(5,2) not null default 2;
+alter table public.settings add column if not exists delivery_per_km numeric(10,2) not null default 8;
+
+create or replace function public.delivery_fee_for(p_shop uuid, p_item_total numeric, p_lat double precision, p_lng double precision)
+returns numeric language plpgsql stable security definer set search_path = public as $$
+declare s public.shops; cfg public.settings; extra numeric;
+begin
+  select * into s from public.shops where id = p_shop;
+  select * into cfg from public.settings where id = 1;
+  -- unknown location counts as inside the base distance (as rider pay does)
+  extra := greatest(coalesce(public.km_between(s.lat, s.lng, p_lat, p_lng), 0) - cfg.delivery_base_km, 0);
+  if extra = 0 and p_item_total >= cfg.free_delivery_above then return 0; end if;
+  return case when extra = 0 then cfg.delivery_fee else round(cfg.delivery_fee + extra * cfg.delivery_per_km) end;
+end $$;
+revoke execute on function public.delivery_fee_for(uuid, numeric, double precision, double precision) from public, anon, authenticated;
+
+drop function if exists public.place_order(uuid, jsonb, text, double precision, double precision, text, text, text, boolean, text);
+create or replace function public.place_order(
+  p_shop_id uuid,
+  p_items jsonb,              -- [{"product_id": "...", "qty": 2}, ...]
+  p_address text,
+  p_lat double precision,
+  p_lng double precision,
+  p_payment_method text,
+  p_note text default null,
+  p_promo_code text default null,
+  p_allow_substitutes boolean default true,
+  p_prescription_path text default null,
+  p_shown_fee numeric default null   -- delivery fee the customer saw in the cart
+) returns public.orders
+language plpgsql security definer set search_path = public as $$
+declare
+  shop public.shops;
+  cfg public.settings;
+  promo public.promo_codes;
+  line jsonb;
+  prod public.products;
+  lines jsonb := '[]'::jsonb;
+  item_total numeric := 0;
+  fee numeric := 0;
+  disc numeric := 0;
+  result public.orders;
+begin
+  if auth.uid() is null then raise exception 'Please log in first'; end if;
+  select * into shop from public.shops where id = p_shop_id;
+  if shop.id is null or shop.status <> 'approved' then raise exception 'Shop not available'; end if;
+  if not shop.is_open then raise exception 'Shop is closed right now'; end if;
+  if p_payment_method not in ('cod','upi','razorpay') then raise exception 'Invalid payment method'; end if;
+
+  for line in select * from jsonb_array_elements(p_items) loop
+    select * into prod from public.products
+      where id = (line->>'product_id')::uuid and shop_id = p_shop_id;
+    if prod.id is null then raise exception 'Item not found'; end if;
+    if not prod.in_stock then raise exception '% is out of stock', prod.name; end if;
+    if coalesce((line->>'qty')::int, 0) < 1 then raise exception 'Invalid quantity'; end if;
+    lines := lines || jsonb_build_array(jsonb_build_object(
+      'product_id', prod.id, 'name', prod.name, 'price', prod.price,
+      'qty', (line->>'qty')::int, 'unit', prod.unit, 'emoji', prod.emoji, 'rx', prod.rx_required));
+    item_total := item_total + prod.price * (line->>'qty')::int;
+  end loop;
+  if jsonb_array_length(lines) = 0 then raise exception 'Cart is empty'; end if;
+  if item_total < shop.min_order then raise exception 'Minimum order is ₹%', shop.min_order; end if;
+
+  select * into cfg from public.settings where id = 1;
+  if p_shown_fee is null then
+    -- Old app versions show only the flat fee, so they are charged what they show.
+    fee := case when item_total >= cfg.free_delivery_above then 0 else cfg.delivery_fee end;
+  else
+    fee := public.delivery_fee_for(p_shop_id, item_total, p_lat, p_lng);
+    if fee <> p_shown_fee then
+      raise exception 'Delivery fee for this address is ₹%. Please check the new total and order again.', fee;
+    end if;
+  end if;
+
+  if p_promo_code is not null and length(trim(p_promo_code)) > 0 then
+    select * into promo from public.promo_codes
+      where code = upper(trim(p_promo_code)) and active
+        and (expires_at is null or expires_at > now())
+        and (shop_id is null or shop_id = p_shop_id);
+    if promo.code is null then raise exception 'Invalid or expired promo code'; end if;
+    if item_total < promo.min_order then raise exception 'Promo needs minimum ₹%', promo.min_order; end if;
+    disc := case when promo.discount_type = 'flat' then promo.value
+                 else round(item_total * promo.value / 100, 2) end;
+    if promo.max_discount is not null then disc := least(disc, promo.max_discount); end if;
+    disc := least(disc, item_total);
+  end if;
+
+  insert into public.orders (customer_id, shop_id, items, item_total, delivery_fee, discount,
+                             promo_code, total, payment_method, address, lat, lng, note, allow_substitutes,
+                             prescription_path)
+  values (auth.uid(), p_shop_id, lines, item_total, fee, disc,
+          promo.code, item_total + fee - disc, p_payment_method, p_address, p_lat, p_lng, p_note, p_allow_substitutes,
+          nullif(trim(p_prescription_path), ''))
+  returning * into result;
+  return result;
+end $$;
+revoke execute on function public.place_order(uuid, jsonb, text, double precision, double precision, text, text, text, boolean, text, numeric) from public, anon;
+grant execute on function public.place_order(uuid, jsonb, text, double precision, double precision, text, text, text, boolean, text, numeric) to authenticated;
+notify pgrst, 'reload schema';

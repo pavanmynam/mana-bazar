@@ -93,7 +93,7 @@ function mapProfile(r, shops) { // shops: Map ownerId -> shop id
 }
 
 // ---------- cached snapshot ----------
-const emptyDb = { users: [], partners: [], shops: [], products: [], orders: [], settings: { deliveryFee: 20, freeDeliveryAbove: 499, commission: 5, riderPayPerKm: 8, riderPayMin: 25, riderBaseKm: 2 } }
+const emptyDb = { users: [], partners: [], shops: [], products: [], orders: [], settings: { deliveryFee: 20, freeDeliveryAbove: 499, deliveryBaseKm: 2, deliveryPerKm: 8, commission: 5, riderPayPerKm: 8, riderPayMin: 25, riderBaseKm: 2 } }
 let db = emptyDb
 let session = { userId: null, cart: loadCart() }
 let ready = false
@@ -426,6 +426,9 @@ export async function refresh() {
       partners: partners.error ? db.partners : (partners.data || []).map(mapPartner),
       settings: cfg.error ? db.settings : cfg.data
         ? { deliveryFee: num(cfg.data.delivery_fee), freeDeliveryAbove: num(cfg.data.free_delivery_above), commission: num(cfg.data.commission_percent),
+            // The delivery fee covers the first deliveryBaseKm; each km after that adds deliveryPerKm.
+            deliveryBaseKm: cfg.data.delivery_base_km == null ? 2 : num(cfg.data.delivery_base_km),
+            deliveryPerKm: cfg.data.delivery_per_km == null ? 8 : num(cfg.data.delivery_per_km),
             // Demo shops stay hidden from customers unless the admin turns them on.
             showDemoShops: cfg.data.show_demo_shops === true,
             // Mee Bazar's own UPI ID: customers pay the delivery fee here.
@@ -1238,6 +1241,7 @@ export async function setShowDemoShops(on) {
 export async function updateSettings(patch) {
   const { error } = await supabase.from('settings').update({
     delivery_fee: patch.deliveryFee, free_delivery_above: patch.freeDeliveryAbove, commission_percent: patch.commission,
+    delivery_base_km: patch.deliveryBaseKm, delivery_per_km: patch.deliveryPerKm,
   }).eq('id', 1)
   report(error)
   // Saved on its own so the other settings still save on an older database.
@@ -1268,10 +1272,14 @@ export function addToCart(product, delta) {
   session = { ...session, cart: clean.length ? { ...cart, items: clean } : null }
   emit()
 }
-export function cartTotals(cart, settings) {
+// km = shop -> customer (null when unknown). Same rule as delivery_fee_for in
+// supabase/schema.sql: the server refuses the order if the two fees differ.
+export function cartTotals(cart, settings, km = null) {
   const itemTotal = cart ? cart.items.reduce((s, x) => s + x.price * x.qty, 0) : 0
-  const deliveryFee = !cart || itemTotal >= settings.freeDeliveryAbove ? 0 : settings.deliveryFee
-  return { itemTotal, deliveryFee, total: itemTotal + deliveryFee }
+  const extraKm = Math.max(Math.round((km || 0) * 100) / 100 - settings.deliveryBaseKm, 0)
+  const deliveryFee = !cart || (!extraKm && itemTotal >= settings.freeDeliveryAbove) ? 0
+    : extraKm ? Math.round(settings.deliveryFee + extraKm * settings.deliveryPerKm) : settings.deliveryFee
+  return { itemTotal, deliveryFee, extraKm, total: itemTotal + deliveryFee }
 }
 
 // ---------- online payments (Razorpay) ----------
@@ -1448,7 +1456,7 @@ export async function adminSetPassword(userId, newPassword) {
 // ---------- orders ----------
 // The server re-calculates prices, delivery fee and discount, so nobody
 // can change the amount from the browser. Returns { id } or { error }.
-export async function placeOrder({ address, payment, note, promoCode, lat, lng, prescriptionPath }) {
+export async function placeOrder({ address, payment, note, promoCode, lat, lng, prescriptionPath, shownFee }) {
   const cart = session.cart
   if (!cart) return { error: 'Cart is empty' }
   const { data, error } = await supabase.rpc('place_order', {
@@ -1460,9 +1468,13 @@ export async function placeOrder({ address, payment, note, promoCode, lat, lng, 
     p_payment_method: String(payment).toLowerCase(),
     p_note: note || null,
     p_promo_code: promoCode || null,
+    p_shown_fee: shownFee,
     ...(prescriptionPath ? { p_prescription_path: prescriptionPath } : {}),
   })
-  if (error) return { error: fail(error) }
+  if (error) {
+    if (/^Delivery fee for/.test(error.message || '')) refresh() // rates changed: show the new fee in the cart
+    return { error: fail(error) }
+  }
   pushApi('push-shop', { orderId: data.id }).catch(() => {}) // alert the shop owner's phone
   session = { ...session, cart: null }
   emit()
