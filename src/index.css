@@ -949,11 +949,18 @@ body:has(.xm-sky) { background: transparent; }
 .loc-change svg { width: 11px; height: 11px; }
 .loc-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 
-/* Greeting with 3D joined hands: they come up, bow, shake lightly, and rest a moment */
-.gm-greet { display: flex; align-items: center; gap: 6px; font-size: 28px; margin: 10px 0 8px; }
-.gm-greet img { width: 58px; height: 58px; transform-origin: 50% 100%; animation: namaste 2.8s ease-in-out infinite; filter: drop-shadow(0 4px 6px rgba(16,22,80,.3)); }
-@keyframes namaste { 0%, 100% { transform: none; } 14% { transform: translateY(-3px) scale(1.08); } 30% { transform: translateY(2px) rotate(14deg) scale(1.04, .95); } 44% { transform: translateY(-2px) scale(1.06); } 52%, 64% { transform: rotate(-7deg) scale(1.04); } 58%, 70% { transform: rotate(7deg) scale(1.04); } 80% { transform: none; } }
-@media (prefers-reduced-motion: reduce) { .gm-greet img { animation: none; } }
+/* Greeting with the Mee Bazar shopkeeper: he bows over joined hands, sways a little, blinks */
+.gm-greet { display: flex; align-items: center; gap: 8px; font-size: 28px; line-height: 1; margin: 2px 0 0; }
+.namaste-ic { width: 82px; height: 85px; display: block; }
+.nm-body { transform-origin: 50% 100%; animation: nmSway 3.6s ease-in-out infinite; }
+.nm-head { transform-origin: 60px 84px; animation: nmBow 3.6s ease-in-out infinite; }
+.nm-hands { animation: nmHands 3.6s ease-in-out infinite; }
+.nm-eyes { transform-origin: 60px 54px; animation: nmBlink 3.6s linear infinite; }
+@keyframes nmSway { 0%, 100% { transform: rotate(-2.5deg); } 50% { transform: rotate(2.5deg); } }
+@keyframes nmBow { 0%, 22%, 62%, 100% { transform: none; } 34%, 48% { transform: translateY(5px) rotate(5deg); } 72% { transform: rotate(-4deg); } 84% { transform: rotate(4deg); } }
+@keyframes nmHands { 0%, 22%, 62%, 100% { transform: none; } 34%, 48% { transform: translateY(-3px); } }
+@keyframes nmBlink { 0%, 30%, 52%, 100% { transform: none; } 35%, 47% { transform: scaleY(.12); } }
+@media (prefers-reduced-motion: reduce) { .nm-body, .nm-head, .nm-hands, .nm-eyes { animation: none; } }
 
 /* Bigger logo and name in the top bar */
 .mb-mark { width: 54px; height: 54px; }
@@ -979,3 +986,18 @@ body:has(.xm-sky) { background: transparent; }
   .topbar:has(.topbar-right .btn + .btn) .brand .te { display: block; margin: 1px 0 0; font-size: 12px; }
   .topbar:has(.topbar-right .btn + .btn) .cap-scroll { width: 27vw; font-size: 13px; }
 }
+
+/* Logout in the customer's Profile */
+.btn.logout-btn { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 14px; padding: 13px; background: #fff; border: 1.5px solid #F2C6C6; color: var(--red); font-weight: 700; }
+.logout-btn svg { width: 19px; height: 19px; }
+
+/* Basket at the top of the cart (src/fullCart.jsx) */
+.full-cart { display: flex; align-items: center; gap: 14px; background: linear-gradient(110deg, #EAF0FF, #FFF6DC); border-radius: 18px; padding: 10px 16px 8px; margin-bottom: 12px; }
+.full-cart svg { width: 128px; height: 107px; flex: none; overflow: visible; }
+.full-cart b { display: block; font-size: 17px; line-height: 1.25; color: var(--ink); }
+.full-cart span { color: #4A4A5C; font-size: 14px; font-weight: 600; }
+.fc-good { animation: fcDrop .5s cubic-bezier(.3,1.5,.6,1) both; }
+@keyframes fcDrop { from { transform: translateY(-34px); opacity: 0; } to { transform: none; opacity: 1; } }
+.full-cart.full svg { animation: fcHop 2.6s ease-in-out infinite; transform-origin: 50% 100%; }
+@keyframes fcHop { 0%, 60%, 100% { transform: none; } 70% { transform: rotate(-3deg); } 80% { transform: rotate(3deg); } 90% { transform: rotate(-2deg); } }
+@media (prefers-reduced-motion: reduce) { .fc-good, .full-cart.full svg { animation: none; } }

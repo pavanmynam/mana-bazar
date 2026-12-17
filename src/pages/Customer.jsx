@@ -4,12 +4,13 @@ import { CopyUpi } from './UpiQr'
 import { shopQr, isUpiId } from '../upi'
 import { todayText, nextOpen } from '../hours'
 import emptyCartImg from '../assets/empty-cart.webp'
-import namasteHands from '../assets/namaste.webp' // made from Microsoft Fluent Emoji (MIT licence)
+import { NamasteIcon } from '../namaste'
+import { FullCart } from '../fullCart'
 import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
-  useStore, CATEGORIES, addToCart, cartTotals, placeOrder, setOrderStatus, updateUser,
+  useStore, logout, CATEGORIES, addToCart, cartTotals, placeOrder, setOrderStatus, updateUser,
   availablePromos, checkPromo, paymentsConfig, payOnline, fetchShopReviews, fetchOrderReview, submitReview, changeMyPassword,
   money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
   fetchRiderPosition, fetchDeliveryPin, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
@@ -198,7 +199,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
             <button className={lang === 'hi' ? 'on' : ''} onClick={() => setLang('hi')} aria-label="हिन्दी">हि</button>
           </div>
         </div>
-        <h2 className="gm-greet">{t.greet}<img src={namasteHands} width="54" height="54" alt="" /></h2>
+        <h2 className="gm-greet">{t.greet}<NamasteIcon /></h2>
         <div className="search">
           <span>🔍</span>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} />
@@ -586,6 +587,7 @@ function Cart({ db, user, cart, openShop, onPlaced }) {
   return (
     <>
       <h2 className="page-title">Your Cart</h2>
+      <FullCart kinds={cart.items.length} count={cart.items.reduce((n, x) => n + x.qty, 0)} total={money(base.itemTotal)} />
       <FarNotice shop={shop} />
       <div className="card">
         <button className="link" onClick={() => openShop(shop.id)}>{shop.icon} <b>{shop.name}</b> — add more →</button>
@@ -1176,6 +1178,9 @@ function Profile({ user, t, goTab, nearby }) {
       <MyHelpRequests />
       <FxSettings />
       <ChangePassword />
+      <button className="btn block logout-btn" onClick={() => { if (confirm('Log out of Mee Bazar on this phone?')) logout() }}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8M10 12h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>Logout
+      </button>
       <DeleteMyAccount phone={user.phone} />
       <LegalLinks />
     </>
