@@ -19,6 +19,8 @@ import { todayText, nextOpen } from '../hours'
 import { sizeIncomplete } from '../measure'
 import PotSizes from './PotSizes'
 import { POT_INCHES, isPotItem, isSizedItem, splitPotName, inchUnit, parseInch } from '../pots'
+import WeightRows from './WeightRows'
+import { gramsOf, isWeighed, weightPrice } from '../weights'
 import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
 import { NameSuggest, PhotoStrip } from './NameSuggest'
 import { importPhoto } from '../productInfo'
@@ -418,6 +420,43 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   const potNew = !!edit && !edit.id && isSizedItem(shop.category, edit.name, edit.unit)
   const potSizes = potNew ? Object.entries(edit.potSizes || {}) : []
 
+  // Vegetables and fruits: several weights (kg / grams) at once, each with its own price.
+  // wtSizes = null: this item is sold by piece / bunch, so the usual price and size boxes show.
+  const sameName = (p, name) => p.name.trim().toLowerCase() === String(name || '').trim().toLowerCase()
+  const wtNew = !!edit && !edit.id && shop.category === 'fruits' && edit.wtSizes !== null
+  const wtSizes = wtNew ? edit.wtSizes || { '1 kg': edit.price } : {}
+  const wtList = Object.entries(wtSizes)
+  const wtHave = (name, w) => products.some((p) => sameName(p, name) && gramsOf(p.unit) === gramsOf(w))
+  const wtBase = (name) => products.find((p) => sameName(p, name) && gramsOf(p.unit))
+  const manySizes = potSizes.length > 1 || wtList.length > 1
+
+  async function saveWeights() {
+    if (!edit.name.trim()) return alert('Name is required')
+    if (!wtList.length) return alert('Kg / Grams select cheyandi · కేజీ / గ్రాములు ఎంచుకోండి')
+    if (wtList.some(([, p]) => !(Number(p) > 0))) return alert('Prathi kg / grams ki price type cheyandi · ప్రతి బరువుకి ధర పెట్టండి')
+    const dup = wtList.find(([w]) => wtHave(edit.name, w))
+    if (dup) return alert(`${edit.name.trim()} ${dup[0]} already mee shop lo undi`)
+    const one = wtList.length === 1 // barcode, stock, cost and MRP belong to one weight only
+    const code = one ? (edit.barcode || '').trim() : ''
+    if (code && products.some((p) => p.barcode === code)) return alert('Another product in your shop already has this barcode.')
+    if (one && Number(edit.mrp) && Number(edit.mrp) < Number(wtList[0][1])) return alert('MRP cannot be less than the selling price')
+    setPotBusy(true)
+    const r = await saveProductsBulk(shop.id, wtList.map(([w, p]) => ({
+      name: edit.name.trim(), unit: w, emoji: edit.emoji, type: edit.type, description: edit.description, offer: edit.offer,
+      images: edit.images || [], price: Number(p), mrp: one && Number(edit.mrp) ? Number(edit.mrp) : Number(p), barcode: code, stockQty: one ? edit.stockQty : '', cost: one ? edit.cost : '',
+    })))
+    setPotBusy(false)
+    if (r.error) return alert(r.error)
+    if (masterId && (edit.images || [])[0]) offerMasterPhoto(masterId, edit.images[0])
+    setEdit(null); setHint(''); setMasterId(null); setFindPhoto(false)
+  }
+  // "Add more weights" of an item already in the shop: 250 g, 500 g and 1 kg are filled in.
+  function moreWeights() {
+    const sizes = Object.fromEntries(['250 g', '500 g', '1 kg'].filter((w) => !wtHave(edit.name, w) && gramsOf(w) !== gramsOf(edit.unit)).map((w) => [w, weightPrice(edit.price, edit.unit, w)]))
+    setEdit({ ...empty, at: edit.id, name: edit.name, emoji: edit.emoji, type: edit.type, images: edit.images || [], description: edit.description || '', wtSizes: sizes })
+    setMasterId(null); setHint('Kg / grams, price check chesi Save nokkandi. Avasaram lenidi ✕ nokkandi.')
+  }
+
   async function savePots() {
     if (potSizes.some(([, p]) => !(Number(p) > 0))) return alert('Prathi inches size ki price type cheyandi')
     const one = potSizes.length === 1 // barcode, stock and cost belong to one size only
@@ -441,6 +480,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
       mrp: e.mrp || (x.mrp ?? ''), price: e.price || (x.mrp ?? ''),
       images: x.image ? [x.image, ...(e.images || []).filter((u) => u !== x.image)].slice(0, 3) : (e.images || []),
       barcode: e.barcode || x.barcode || '',
+      ...(shop.category === 'fruits' && !e.id ? { wtSizes: isWeighed('fruits', x.unit) && !x.barcode ? (wtHave(x.name, x.unit) ? {} : { [x.unit]: String(e.wtSizes?.[x.unit] || (x.mrp ?? '')) }) : null } : {}),
     }))
     setMasterId(x.masterId || null)
     setFindPhoto(!x.image && !x.webImage)
@@ -461,7 +501,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
       setHint(`Found: ${found.name} — update price or stock and Save.`)
       return
     }
-    setEdit({ ...empty, barcode: code })
+    setEdit({ ...empty, barcode: code, wtSizes: null })
     setMasterId(null); setFindPhoto(false)
     setHint('New barcode — looking up product name…')
     const m = await lookupMasterBarcode(code)
@@ -483,6 +523,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   async function save(e) {
     e.preventDefault()
     if (potBusy) return
+    if (wtNew) return saveWeights()
     if (potSizes.length) return savePots()
     if (!edit.name || !edit.price) return alert('Name and price are required')
     if (sizeIncomplete(edit.unit)) return alert('Type the size number · సైజ్ number పెట్టండి')
@@ -529,10 +570,24 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
               onSizes={(sizes) => setEdit((e) => ({ ...e, potSizes: sizes }))} onPrice={(price) => setEdit((e) => ({ ...e, price, ...(isPotItem(shop.category, e.name) ? { unit: '1 pc' } : {}) }))} />
           </div>
         )}
+        {wtNew && (
+          <div className="span2 wt-box">
+            <small>Kg / Grams — prathi daniki vere price · ప్రతి బరువుకి ధర</small>
+            <WeightRows key={edit.at || 'new'} name={edit.name || 'Item'} sizes={wtSizes} base={wtBase(edit.name)} have={(w) => wtHave(edit.name, w)}
+              onSizes={(sizes) => setEdit((e) => ({ ...e, wtSizes: sizes }))}
+              onOther={() => setEdit((e) => ({ ...e, wtSizes: null, unit: '1 pc', price: '', mrp: '' }))} />
+          </div>
+        )}
+        {!!edit && !edit.id && shop.category === 'fruits' && !wtNew && (
+          <div className="span2"><button type="button" className="btn sm" onClick={() => setEdit((e) => ({ ...e, wtSizes: { '1 kg': e.price || '' } }))}>⚖️ Kg / Grams lo ammandi</button></div>
+        )}
         <label>Icon (emoji)<input value={edit.emoji} onChange={(e) => setEdit({ ...edit, emoji: e.target.value })} maxLength={4} /></label>
-        {!potNew && <label>Selling Price ₹<input type="number" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>}
-        {!potSizes.length && <label>MRP ₹<input type="number" value={edit.mrp} onChange={(e) => setEdit({ ...edit, mrp: e.target.value })} /></label>}
-        {(!potNew || (!potSizes.length && !isPotItem(shop.category, edit.name))) && <div className="span2"><SizeInput key={edit.id || 'new'} value={edit.unit} price={edit.price} onChange={(unit) => setEdit({ ...edit, unit })} /></div>}
+        {!potNew && !wtNew && <label>Selling Price ₹<input type="number" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>}
+        {!potSizes.length && wtList.length < 2 && <label>MRP ₹<input type="number" value={edit.mrp} onChange={(e) => setEdit({ ...edit, mrp: e.target.value })} /></label>}
+        {!wtNew && (!potNew || (!potSizes.length && !isPotItem(shop.category, edit.name))) && <div className="span2"><SizeInput key={edit.id || 'new'} value={edit.unit} price={edit.price} onChange={(unit) => setEdit({ ...edit, unit })} /></div>}
+        {edit.id && isWeighed(shop.category, edit.unit) && (
+          <div className="span2"><button type="button" className="btn sm" onClick={moreWeights}>➕ Deenne inko kg / grams lo add cheyandi</button></div>
+        )}
         {edit.id && isSizedItem(shop.category, edit.name, edit.unit) && (
           <div className="span2 fish-sizes">
             <small>Size (inches)</small>
@@ -546,10 +601,10 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
           <input list="ptypes" value={edit.type || ''} onChange={(e) => setEdit({ ...edit, type: e.target.value })} placeholder="e.g. Rice & Atta" />
           <datalist id="ptypes">{(PRODUCT_TYPES[shop.category] || []).map((t) => <option key={t} value={t} />)}</datalist>
         </label>
-        {potSizes.length < 2 && <label>Quantity in shop (stock)<input type="number" min="0" value={edit.stockQty ?? ''} onChange={(e) => setEdit({ ...edit, stockQty: e.target.value })} placeholder="Leave empty if not counting" /></label>}
+        {!manySizes && <label>Quantity in shop (stock)<input type="number" min="0" value={edit.stockQty ?? ''} onChange={(e) => setEdit({ ...edit, stockQty: e.target.value })} placeholder="Leave empty if not counting" /></label>}
         <label>Offer (optional)<input value={edit.offer || ''} maxLength={40} onChange={(e) => setEdit({ ...edit, offer: e.target.value })} placeholder="e.g. Buy 2 get 1 free" /></label>
-        {potSizes.length < 2 && <label>Your cost price ₹ <small className="muted">(only you see this)</small><input type="number" min="0" value={edit.cost ?? ''} onChange={(e) => setEdit({ ...edit, cost: e.target.value })} /></label>}
-        {potSizes.length < 2 && <label>Barcode (optional)
+        {!manySizes && <label>Your cost price ₹ <small className="muted">(only you see this)</small><input type="number" min="0" value={edit.cost ?? ''} onChange={(e) => setEdit({ ...edit, cost: e.target.value })} /></label>}
+        {!manySizes && <label>Barcode (optional)
           <span style={{ display: 'flex', gap: 6 }}>
             <input value={edit.barcode || ''} onChange={(e) => setEdit({ ...edit, barcode: e.target.value })} placeholder="Scan or type" inputMode="numeric" style={{ flex: 1 }} />
             <button type="button" className="btn sm" onClick={() => setScan('field')} aria-label="Scan barcode">📷</button>
@@ -583,12 +638,12 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
           : <button type="button" className="btn sm" onClick={() => setFindPhoto(true)}>🔍 Find photo online</button>
       )}
       <MultiPhotoPicker max={3} images={edit.images || []} onChange={(images) => setEdit((e2) => ({ ...e2, images }))} />
-      {!potSizes.length && Number(edit.cost) > 0 && Number(edit.price) > 0 && (
+      {!potSizes.length && !wtNew && Number(edit.cost) > 0 && Number(edit.price) > 0 && (
         <small className="muted">Your margin: {money(Number(edit.price) - Number(edit.cost))} per unit ({Math.round(((Number(edit.price) - Number(edit.cost)) / Number(edit.price)) * 100)}%)</small>
       )}
       <div className="actions">
         <button type="button" className="btn ghost" onClick={() => { setEdit(null); setHint('') }}>Cancel</button>
-        <button className="btn primary" disabled={potBusy}>{potBusy ? 'Saving…' : potSizes.length > 1 ? `Save ${potSizes.length} sizes` : 'Save'}</button>
+        <button className="btn primary" disabled={potBusy}>{potBusy ? 'Saving…' : manySizes ? `Save ${potSizes.length || wtList.length} sizes` : 'Save'}</button>
       </div>
     </form>
   )
