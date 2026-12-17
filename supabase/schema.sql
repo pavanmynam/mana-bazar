@@ -3357,3 +3357,52 @@ end $$;
 revoke execute on function public.place_order(uuid, jsonb, text, double precision, double precision, text, text, text, boolean, text, numeric) from public, anon;
 grant execute on function public.place_order(uuid, jsonb, text, double precision, double precision, text, text, text, boolean, text, numeric) to authenticated;
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------
+-- SAVED ADDRESSES: a customer keeps up to 4 (Home, Work, Other), each with its
+-- own map point. Only the customer can read them; shops and riders see just the
+-- address on the order. Run BEFORE the app version that uses them.
+-- ---------------------------------------------------------------------
+create table if not exists public.customer_addresses (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references public.profiles(id) on delete cascade,
+  kind text not null default 'home' check (kind in ('home','work','other')),
+  name text check (length(name) <= 40),
+  address text not null check (length(trim(address)) between 5 and 400),
+  lat double precision not null check (lat between -90 and 90),
+  lng double precision not null check (lng between -180 and 180),
+  place text check (length(place) <= 160),
+  receiver_name text check (length(receiver_name) <= 60),
+  receiver_phone text check (receiver_phone ~ '^[6-9][0-9]{9}$'),
+  is_default boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create index if not exists customer_addresses_user on public.customer_addresses (user_id);
+alter table public.customer_addresses enable row level security;
+revoke all on public.customer_addresses from anon, authenticated;
+grant select, insert, update, delete on public.customer_addresses to authenticated;
+drop policy if exists customer_addresses_own on public.customer_addresses;
+create policy customer_addresses_own on public.customer_addresses for all to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+
+create or replace function public.customer_address_rules() returns trigger
+language plpgsql security invoker set search_path = public as $$
+begin
+  if tg_op = 'INSERT' then
+    perform pg_advisory_xact_lock(hashtext('addr' || new.user_id::text));
+    if (select count(*) from public.customer_addresses where user_id = new.user_id) >= 4 then
+      raise exception 'You can save up to 4 addresses. Delete one first.';
+    end if;
+    if not exists (select 1 from public.customer_addresses where user_id = new.user_id) then new.is_default := true; end if;
+  else
+    new.user_id := old.user_id;
+  end if;
+  if new.is_default then
+    update public.customer_addresses set is_default = false where user_id = new.user_id and id <> new.id and is_default;
+  end if;
+  return new;
+end $$;
+drop trigger if exists customer_address_rules on public.customer_addresses;
+create trigger customer_address_rules before insert or update on public.customer_addresses
+  for each row execute function public.customer_address_rules();
+notify pgrst, 'reload schema';

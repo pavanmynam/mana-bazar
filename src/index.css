@@ -917,3 +917,40 @@ body:has(.xm-sky) { background: transparent; }
 .mb-hat { position: absolute; width: 31px; left: -8px; top: -10px; transform: rotate(-14deg); pointer-events: none; }
 .topbar.role-customer .brand b { font-size: 20px; }
 .page-title + .gm-quick { margin-bottom: 14px; }
+
+/* Saved addresses (src/addresses.jsx) */
+.addr-list { display: grid; gap: 8px; margin: 10px 0; }
+.addr-card { display: flex; align-items: center; border: 1.5px solid var(--line); border-radius: 14px; background: #fff; flex-wrap: wrap; }
+.addr-card.on { border-color: var(--brand); background: var(--brand-l); }
+.addr-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; padding: 10px 12px; background: none; }
+.addr-main > span:nth-child(2) { flex: 1; min-width: 0; }
+.addr-main b { display: block; } .addr-main small { display: block; color: #555; overflow-wrap: anywhere; line-height: 1.35; }
+.addr-main em { font-style: normal; font-size: 11px; font-weight: 700; color: #1E7A45; background: #E4F6EB; border-radius: 8px; padding: 2px 7px; margin-left: 6px; }
+.addr-main i { font-style: normal; font-weight: 800; color: var(--brand); font-size: 18px; }
+.addr-ic { font-size: 22px; }
+.addr-edit, .addr-acts button { color: var(--brand); font-weight: 700; font-size: 13px; padding: 12px; background: none; }
+.addr-acts { display: flex; width: 100%; border-top: 1px solid var(--line); } .addr-acts button { flex: 1; padding: 10px 6px; text-align: center; } .addr-acts .del { color: var(--red); }
+.addr-new { border: 1.5px dashed var(--brand); border-radius: 14px; padding: 12px; font-weight: 700; color: var(--brand); background: #fff; text-align: left; } .addr-new small { color: var(--muted); font-weight: 500; margin-left: 6px; }
+.addr-past { margin-top: 4px; }
+.addr-map { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; border: 1.5px solid var(--line); background: var(--brand-l); border-radius: 14px; padding: 10px 12px; margin-bottom: 12px; }
+.addr-map.unset { border: 1.5px dashed var(--brand); } .addr-map > span:nth-child(2) { flex: 1; min-width: 0; } .addr-map small, .addr-map b { display: block; } .addr-map em { font-style: normal; font-weight: 700; color: var(--brand); font-size: 13px; }
+.addr-h { margin: 0 0 2px; }
+.deliver-box .addr-text { white-space: normal; overflow-wrap: anywhere; line-height: 1.35; }
+.keep-as { align-items: center; } .keep-as small { width: 100%; color: var(--muted); }
+
+/* Delivery place in the header: flat pin on a yellow tile, no box, a quiet Change pill */
+.loc-icon { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--brand); color: #fff; --pin-hole: var(--brand); }
+.loc-icon svg { width: 21px; height: 21px; display: block; }
+.gm-hero .deliver-to { background: none; border: 0; padding: 2px 0; gap: 10px; }
+.gm-hero .loc-icon { background: var(--sun); color: #2A2F86; --pin-hole: var(--sun); box-shadow: 0 0 0 4px rgba(255,201,60,.2); margin-left: 4px; }
+.gm-hero .loc-text small { font-size: 12px; opacity: .9; }
+.gm-hero .loc-text b { font-size: 16px; line-height: 1.25; }
+.gm-hero .loc-change { display: inline-flex; align-items: center; gap: 3px; color: #fff; font-size: 11px; font-weight: 700; line-height: 1; padding: 4px 6px 4px 8px; border-radius: 11px; background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.3); }
+.loc-change svg { width: 11px; height: 11px; }
+.loc-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
+
+/* Greeting with a gloved 3D hand that keeps shaking hello, with a very short rest */
+.gm-greet { display: flex; align-items: center; gap: 10px; font-size: 28px; margin: 10px 0 8px; }
+.gm-greet img { width: 54px; height: 54px; transform-origin: 50% 92%; animation: hiWave 2.2s ease-in-out infinite; filter: drop-shadow(0 4px 6px rgba(16,22,80,.3)); }
+@keyframes hiWave { 0%, 78%, 100% { transform: rotate(0); } 10%, 36%, 62% { transform: rotate(20deg) scale(1.05); } 23%, 49% { transform: rotate(-20deg) scale(1.05); } 70% { transform: rotate(-6deg); } }
+@media (prefers-reduced-motion: reduce) { .gm-greet img { animation: none; } }
