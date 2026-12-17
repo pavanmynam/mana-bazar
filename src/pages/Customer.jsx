@@ -4,7 +4,7 @@ import { CopyUpi } from './UpiQr'
 import { shopQr, isUpiId } from '../upi'
 import { todayText, nextOpen } from '../hours'
 import emptyCartImg from '../assets/empty-cart.webp'
-import namasteHands from '../assets/namaste.webp' // made from Microsoft Fluent Emoji (MIT licence)
+import { NamasteIcon } from '../namaste'
 import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
@@ -198,7 +198,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
             <button className={lang === 'hi' ? 'on' : ''} onClick={() => setLang('hi')} aria-label="हिन्दी">हि</button>
           </div>
         </div>
-        <h2 className="gm-greet">{t.greet}<img src={namasteHands} width="54" height="54" alt="" /></h2>
+        <h2 className="gm-greet">{t.greet}<NamasteIcon /></h2>
         <div className="search">
           <span>🔍</span>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} />

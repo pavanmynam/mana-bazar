@@ -949,11 +949,12 @@ body:has(.xm-sky) { background: transparent; }
 .loc-change svg { width: 11px; height: 11px; }
 .loc-top { display: flex; align-items: center; gap: 8px; margin-bottom: 2px; }
 
-/* Greeting with 3D joined hands: they come up, bow, shake lightly, and rest a moment */
-.gm-greet { display: flex; align-items: center; gap: 6px; font-size: 28px; margin: 10px 0 8px; }
-.gm-greet img { width: 58px; height: 58px; transform-origin: 50% 100%; animation: namaste 2.8s ease-in-out infinite; filter: drop-shadow(0 4px 6px rgba(16,22,80,.3)); }
-@keyframes namaste { 0%, 100% { transform: none; } 14% { transform: translateY(-3px) scale(1.08); } 30% { transform: translateY(2px) rotate(14deg) scale(1.04, .95); } 44% { transform: translateY(-2px) scale(1.06); } 52%, 64% { transform: rotate(-7deg) scale(1.04); } 58%, 70% { transform: rotate(7deg) scale(1.04); } 80% { transform: none; } }
-@media (prefers-reduced-motion: reduce) { .gm-greet img { animation: none; } }
+/* Greeting with gold joined hands; only the rays glow */
+.gm-greet { display: flex; align-items: center; gap: 8px; font-size: 28px; margin: 8px 0 8px; }
+.namaste-ic { width: 66px; height: 58px; filter: drop-shadow(0 2px 5px rgba(16,22,80,.3)); }
+.nm-rays { animation: nmGlow 3s ease-in-out infinite alternate; }
+@keyframes nmGlow { from { opacity: .4; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .nm-rays { animation: none; } }
 
 /* Bigger logo and name in the top bar */
 .mb-mark { width: 54px; height: 54px; }
