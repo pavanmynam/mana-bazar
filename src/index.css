@@ -1006,3 +1006,18 @@ body:has(.xm-sky) { background: transparent; }
 .search .mic-btn { flex: none; width: 40px; height: 40px; padding: 0; margin-right: -4px; border-radius: 50%; display: grid; place-items: center; color: #fff; background: linear-gradient(145deg, #FF8A4C, #F0456B); box-shadow: 0 3px 9px rgba(240,69,107,.38); transition: transform .15s; }
 .search .mic-btn:active { transform: scale(.9); }
 .mic-btn svg { width: 21px; height: 21px; display: block; }
+
+/* Small phones and phones with large text: nothing cut or on top of something else */
+.loc-top small { white-space: nowrap; }
+.loc-top .loc-change { flex: none; }
+.gm-top { gap: 8px; }
+.xm-text small { white-space: nowrap; font-size: clamp(11px, 3.2vw, 16px); }
+@media (max-width: 375px) {
+  .lang-toggle { padding: 2px; }
+  .lang-toggle button { min-width: 32px; height: 32px; font-size: 13px; padding: 0 4px; }
+  .gm-hero .deliver-to { gap: 7px; }
+  .gm-hero .loc-icon { width: 34px; height: 34px; box-shadow: 0 0 0 3px rgba(255,201,60,.2); margin-left: 3px; }
+  .gm-hero .loc-text b { font-size: 15px; }
+  .gm-greet { font-size: 25px; }
+}
+@media (max-width: 345px) { .gm-hero .loc-text b { font-size: 14px; } .loc-top { gap: 5px; } }

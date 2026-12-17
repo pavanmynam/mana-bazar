@@ -21,6 +21,34 @@
         document.head.append(link, meta)
       })()
     </script>
+    <script>
+      // If the design (CSS) or app file did not load, clear the saved copies, fetch them again
+      // and reload, up to 3 times, instead of showing a broken page.
+      (function () {
+        var going = false
+        function files() {
+          return [].slice.call(document.querySelectorAll('link[rel=stylesheet][href*="/assets/"],script[src*="/assets/"]')).map(function (e) { return e.href || e.src })
+        }
+        function fix() {
+          if (going || !navigator.onLine) return
+          var n = 0
+          try { n = Number(sessionStorage.getItem('mb_fix') || 0); if (n >= 3) return; sessionStorage.setItem('mb_fix', n + 1) } catch (e) { return }
+          going = true
+          var clear = window.caches ? caches.keys().then(function (k) { return Promise.all(k.map(function (x) { return caches.delete(x) })) }) : Promise.resolve()
+          clear.catch(function () {}).then(function () {
+            return Promise.all(files().map(function (u) { return fetch(u, { cache: 'reload' }).catch(function () {}) }))
+          }).then(function () { setTimeout(function () { location.reload() }, 800 + n * 2500) })
+        }
+        window.addEventListener('error', function (e) {
+          var t = e.target, u = t && (t.href || t.src)
+          if (u && /\/assets\/.*\.(css|js)/.test(u)) fix()
+        }, true)
+        window.addEventListener('load', function () {
+          if (!files().length) return // development
+          if (getComputedStyle(document.documentElement).getPropertyValue('--brand').trim()) { try { sessionStorage.removeItem('mb_fix') } catch (e) { /* private mode */ } } else fix()
+        })
+      })()
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Baloo+Tammudu+2:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" />
