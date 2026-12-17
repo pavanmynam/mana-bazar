@@ -9,7 +9,7 @@ import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
-  useStore, CATEGORIES, addToCart, cartTotals, placeOrder, setOrderStatus, updateUser,
+  useStore, logout, CATEGORIES, addToCart, cartTotals, placeOrder, setOrderStatus, updateUser,
   availablePromos, checkPromo, paymentsConfig, payOnline, fetchShopReviews, fetchOrderReview, submitReview, changeMyPassword,
   money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
   fetchRiderPosition, fetchDeliveryPin, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
@@ -1176,6 +1176,9 @@ function Profile({ user, t, goTab, nearby }) {
       <MyHelpRequests />
       <FxSettings />
       <ChangePassword />
+      <button className="btn block logout-btn" onClick={() => { if (confirm('Log out of Mee Bazar on this phone?')) logout() }}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h8M10 12h11m-4-4 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>Logout
+      </button>
       <DeleteMyAccount phone={user.phone} />
       <LegalLinks />
     </>

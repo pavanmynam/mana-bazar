@@ -78,7 +78,6 @@ function MainApp() {
           </div>
           <div className="topbar-right">
             <button className="btn ghost sm" onClick={() => { setViewAs(null); window.location.href = ROLE_PATHS[user.role] }}>{user.role === 'sales' ? '🧑‍💼 BDM' : '🗺️ Area'}</button>
-            <button className="btn ghost sm" onClick={logout}>Logout</button>
           </div>
         </header>
         <Customer user={user} />
@@ -106,7 +105,8 @@ function MainApp() {
         <div className="topbar-right">
           <span className="hello">Hi, {user.name.split(' ')[0]}</span>
           {staff && <button className="btn ghost sm" onClick={() => { setViewAs('customer'); window.location.href = '/' }}>🛒 Shop</button>}
-          <button className="btn ghost sm" onClick={logout}>Logout</button>
+          {/* Customers log out from Profile. */}
+          {user.role !== 'customer' && <button className="btn ghost sm" onClick={logout}>Logout</button>}
         </div>
       </header>
       <InstallBanner role={user.role} compact />

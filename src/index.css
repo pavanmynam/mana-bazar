@@ -979,3 +979,7 @@ body:has(.xm-sky) { background: transparent; }
   .topbar:has(.topbar-right .btn + .btn) .brand .te { display: block; margin: 1px 0 0; font-size: 12px; }
   .topbar:has(.topbar-right .btn + .btn) .cap-scroll { width: 27vw; font-size: 13px; }
 }
+
+/* Logout in the customer's Profile */
+.btn.logout-btn { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 14px; padding: 13px; background: #fff; border: 1.5px solid #F2C6C6; color: var(--red); font-weight: 700; }
+.logout-btn svg { width: 19px; height: 19px; }
