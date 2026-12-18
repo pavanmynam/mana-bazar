@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { uploadPhoto } from '../store'
-import { COLOURS, SIZE_GROUPS, SIZE_RANGES, rangeOf, sortSizes, sizeText, shoeRows } from '../footwear'
+import { COLOURS, SIZE_GROUPS, SIZE_RANGES, rangeOf, sortSizes, sizeText, shoeRows, nextModel } from '../footwear'
 
 // The sizes used for the last item: a shop mostly has the same run for every shoe.
 const LAST = 'mb_shoe_sizes'
@@ -9,8 +9,8 @@ const keepSizes = (l) => { try { if (l.length) localStorage.setItem(LAST, JSON.s
 
 // Colours (each with its own photo) and sizes of one shoe / slipper / socks item.
 // Tap all that the shop has; one price for all, or another price for some sizes.
-// value: see emptyShoe in footwear.js. have(unit): this colour + size is already in the shop.
-export default function ShoeOptions({ value, price, onChange, have = () => false, checked }) {
+// value: see emptyShoe in footwear.js. plan: what Save will do (shoePlan). products: the shop's items.
+export default function ShoeOptions({ name, value, price, onChange, plan, products }) {
   const [busy, setBusy] = useState('')
   const picked = sortSizes(Object.keys(value.sizes))
   const [group, setGroup] = useState(() => SIZE_GROUPS.find(([, , l]) => picked.some((s) => l.includes(s)))?.[0] || 'adult')
@@ -54,7 +54,7 @@ export default function ShoeOptions({ value, price, onChange, have = () => false
   const enter = (fn) => (e) => { if (e.key === 'Enter') { e.preventDefault(); fn() } }
   const list = SIZE_GROUPS.find(([g]) => g === group)[2]
   const own = picked.filter((s) => !SIZE_GROUPS.some(([, , l]) => l.includes(s)))
-  const count = shoeRows(value, price, [], have).length
+  const count = shoeRows(value, price, [], () => false).length
   return (
     <div className="shoe-opts">
       <b>🎨 Colours <small className="muted">unnavi anni nokkandi · ఉన్న రంగులు అన్నీ నొక్కండి</small></b>
@@ -101,10 +101,19 @@ export default function ShoeOptions({ value, price, onChange, have = () => false
           {picked.map((s) => <label key={s}>{sizeText(s)} · ₹<input type="number" min="0" inputMode="decimal" value={value.sizes[s]} placeholder={String(price || 'Price')} onChange={(e) => onChange({ ...value, sizes: { ...value.sizes, [s]: e.target.value } })} /></label>)}
         </div>
       )}
-      {(colours.length > 0 || picked.length > 0) && (
-        <small className={checked && !count ? 'error-text' : 'note'}>{count
-          ? `${Math.max(1, colours.length)} colour × ${Math.max(1, picked.length)} size = ${count} items add avutayi. Shop lo leni size ni taruvata "Out" cheyandi.`
-          : '✔ Ivi anni already mee shop lo unnayi'}</small>
+      {plan.clash > 0 && (
+        <div className={'shoe-clash' + (plan.ask ? ' ask' : '')} id="shoe-clash">
+          <b>“{name.trim()}” lo {plan.clash} already mee shop lo unnayi ({plan.was.map((p) => `₹${p}`).join(', ')})</b>
+          <label><input type="radio" checked={value.mode === 'new'} onChange={() => onChange({ ...value, mode: 'new' })} /> <span>🆕 <b>Vere model</b>, kotha item ga add cheyi<br /><small>వేరే మోడల్ · కొత్త ఐటెంగా యాడ్ చేయి</small></span></label>
+          {value.mode === 'new' && (
+            <label className="model">Model name / number<input value={value.model || ''} maxLength={30} placeholder={nextModel(name, products).model} onChange={(e) => onChange({ ...value, model: e.target.value })} />
+              <small className={plan.ask === 'model' ? 'error-text' : 'muted'}>{plan.ask === 'model' ? 'Ee model kuda already undi, vere peru pettandi' : `Customer ki: ${plan.name}`}</small></label>
+          )}
+          <label><input type="radio" checked={value.mode === 'price'} onChange={() => onChange({ ...value, mode: 'price' })} /> <span>✏️ <b>Ade item</b>, price marchu{price ? ` (₹${price})` : ''}<br /><small>అదే ఐటెం · ధర మార్చు</small></span></label>
+        </div>
+      )}
+      {(colours.length > 0 || picked.length > 0) && !plan.ask && (
+        <small className="note">{Math.max(1, colours.length)} colour × {Math.max(1, picked.length)} size = {count}. {[plan.add.length && `${plan.add.length} kothaga add avutayi`, plan.update.length && `${plan.update.length} price marutayi`].filter(Boolean).join(', ')}. Shop lo leni size ni taruvata “Out” cheyandi.</small>
       )}
     </div>
   )

@@ -1075,3 +1075,8 @@ a.share-wa { text-decoration: none; }
 .shoe-prices label { display: flex; align-items: center; gap: 4px; margin: 0; font-weight: 700; } .shoe-prices input { margin: 0; min-width: 0; }
 .fish-pick button:disabled { opacity: .4; text-decoration: line-through; }
 .it-unit { background: var(--brand-l, #F1EEFB); color: var(--brand); border-radius: 6px; padding: 1px 6px; font-size: .92em; }
+.shoe-clash { border: 2px solid var(--line); border-radius: 12px; padding: 10px 12px; display: grid; gap: 10px; background: #fff; }
+.shoe-clash.ask { border-color: #e09a00; background: #fff8e6; }
+.shoe-clash label { display: flex; gap: 10px; align-items: flex-start; margin: 0; font-weight: 500; }
+.shoe-clash input[type=radio] { width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
+.shoe-clash label.model { display: grid; gap: 4px; font-weight: 700; }
