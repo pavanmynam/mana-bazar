@@ -13,8 +13,17 @@ export const SIZE_GROUPS = [
   ['adult', 'Peddalu · 3-12', ['3', '4', '5', '6', '7', '8', '9', '10', '11', '12']],
   ['kids', 'Pillalu · Kids', ['Kids 4', 'Kids 5', 'Kids 6', 'Kids 7', 'Kids 8', 'Kids 9', 'Kids 10', 'Kids 11', 'Kids 12', 'Kids 13', 'Kids 1', 'Kids 2']],
   ['letters', 'Small / Big · Socks', ['Free', 'S', 'M', 'L', 'XL']],
+  ['euro', 'Euro · 36-45', ['36', '37', '38', '39', '40', '41', '42', '43', '44', '45']],
 ]
-const ORDER = [...SIZE_GROUPS[1][2], ...SIZE_GROUPS[0][2], ...SIZE_GROUPS[2][2]]
+// One tap picks the usual run of sizes: [label, first, last].
+export const SIZE_RANGES = {
+  adult: [['Gents 6-10', '6', '10'], ['Gents 7-11', '7', '11'], ['Ladies 4-8', '4', '8']],
+  kids: [['Chinna 4-10', 'Kids 4', 'Kids 10'], ['Pedda 11-2', 'Kids 11', 'Kids 2']],
+  letters: [['S-XL', 'S', 'XL']],
+  euro: [['Gents 40-44', '40', '44'], ['Ladies 36-40', '36', '40']],
+}
+export const rangeOf = (group, from, to) => { const l = SIZE_GROUPS.find(([g]) => g === group)[2]; return l.slice(l.indexOf(from), l.indexOf(to) + 1) }
+const ORDER = [...SIZE_GROUPS[1][2], ...SIZE_GROUPS[0][2], ...SIZE_GROUPS[2][2], ...SIZE_GROUPS[3][2]]
 const NOT_WORN = /\b(polish|laces?|insoles?|brush|shoe ?horn|cleaner|spray|cream|shiner|bag|rack|glue)\b/i
 
 // Worn items of a footwear shop are sold by colour and size; polish, laces… are not.
