@@ -1,6 +1,6 @@
 import { parseSize, sizeFactor } from './size.js'
 
-// Vegetables and fruits are sold by kg / grams and every weight has its own price.
+// Vegetables, fruits, meat and fish are sold by kg / grams and every weight has its own price.
 // Each weight is its own product, so the cart, orders and stock work as usual:
 // "Tomato" · unit "1 kg" · ₹40, "Tomato" · "500 g" · ₹20.
 export const WEIGHTS = ['100 g', '200 g', '250 g', '500 g', '750 g', '1 kg', '2 kg', '3 kg', '5 kg', '10 kg']
@@ -12,7 +12,9 @@ export function gramsOf(unit) {
   const u = s?.unit.toLowerCase()
   return n > 0 ? (u === 'kg' ? n * 1000 : u === 'g' ? n : 0) : 0
 }
-export const isWeighed = (category, unit) => category === 'fruits' && gramsOf(unit) > 0
+// Departments that sell by kg / grams: vegetables & fruits, chicken / mutton / fish.
+export const sellsByWeight = (category) => category === 'fruits' || category === 'meat'
+export const isWeighed = (category, unit) => sellsByWeight(category) && gramsOf(unit) > 0
 export const sortWeights = (list) => [...list].sort((a, b) => gramsOf(a) - gramsOf(b))
 
 const key = (s) => String(s || '').trim().toLowerCase()

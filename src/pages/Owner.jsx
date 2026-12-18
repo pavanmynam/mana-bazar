@@ -21,7 +21,7 @@ import UpiQr from './UpiQr'
 import PotSizes from './PotSizes'
 import { POT_INCHES, isPotItem, isSizedItem, splitPotName, inchUnit, parseInch } from '../pots'
 import WeightRows from './WeightRows'
-import { gramsOf, isWeighed, weightPrice } from '../weights'
+import { gramsOf, isWeighed, sellsByWeight, weightPrice } from '../weights'
 import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
 import { NameSuggest, PhotoStrip } from './NameSuggest'
 import { importPhoto } from '../productInfo'
@@ -370,6 +370,7 @@ export const PRODUCT_TYPES = {
   grocery: ['Rice & Atta', 'Dals & Pulses', 'Oils & Ghee', 'Masalas & Spices', 'Sugar, Salt & Jaggery', 'Dry Fruits', 'Snacks & Biscuits', 'Tea & Coffee', 'Instant Food', 'Cleaning', 'Personal Care', 'Baby Care'],
   supermarket: ['Staples', 'Snacks', 'Beverages', 'Dairy', 'Frozen', 'Home Care', 'Personal Care', 'Kitchen'],
   fruits: ['Fruits', 'Vegetables', 'Leafy Greens', 'Exotic', 'Herbs'],
+  meat: ['Chicken', 'Natu Kodi & Others', 'Mutton', 'Mutton Parts', 'Fish', 'Prawns & Crabs', 'Dry Fish', 'Eggs'],
   dairy: ['Milk', 'Curd & Buttermilk', 'Paneer & Cheese', 'Butter & Ghee', 'Eggs'],
   bakery: ['Cakes', 'Breads', 'Puffs & Snacks', 'Cookies', 'Pastries'],
   sweets: ['Sweets', 'Namkeen', 'Dry Sweets', 'Bengali Sweets'],
@@ -428,7 +429,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   // Vegetables and fruits: several weights (kg / grams) at once, each with its own price.
   // wtSizes = null: this item is sold by piece / bunch, so the usual price and size boxes show.
   const sameName = (p, name) => p.name.trim().toLowerCase() === String(name || '').trim().toLowerCase()
-  const wtNew = !!edit && !edit.id && shop.category === 'fruits' && edit.wtSizes !== null
+  const wtNew = !!edit && !edit.id && sellsByWeight(shop.category) && edit.wtSizes !== null
   const wtSizes = wtNew ? edit.wtSizes || { '1 kg': edit.price } : {}
   const wtList = Object.entries(wtSizes)
   const wtHave = (name, w) => products.some((p) => sameName(p, name) && gramsOf(p.unit) === gramsOf(w))
@@ -485,7 +486,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
       mrp: e.mrp || (x.mrp ?? ''), price: e.price || (x.mrp ?? ''),
       images: x.image ? [x.image, ...(e.images || []).filter((u) => u !== x.image)].slice(0, 3) : (e.images || []),
       barcode: e.barcode || x.barcode || '',
-      ...(shop.category === 'fruits' && !e.id ? { wtSizes: isWeighed('fruits', x.unit) && !x.barcode ? (wtHave(x.name, x.unit) ? {} : { [x.unit]: String(e.wtSizes?.[x.unit] || (x.mrp ?? '')) }) : null } : {}),
+      ...(sellsByWeight(shop.category) && !e.id ? { wtSizes: isWeighed(shop.category, x.unit) && !x.barcode ? (wtHave(x.name, x.unit) ? {} : { [x.unit]: String(e.wtSizes?.[x.unit] || (x.mrp ?? '')) }) : null } : {}),
     }))
     setMasterId(x.masterId || null)
     setFindPhoto(!x.image && !x.webImage)
@@ -583,7 +584,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
               onOther={() => setEdit((e) => ({ ...e, wtSizes: null, unit: '1 pc', price: '', mrp: '' }))} />
           </div>
         )}
-        {!!edit && !edit.id && shop.category === 'fruits' && !wtNew && (
+        {!!edit && !edit.id && sellsByWeight(shop.category) && !wtNew && (
           <div className="span2"><button type="button" className="btn sm" onClick={() => setEdit((e) => ({ ...e, wtSizes: { '1 kg': e.price || '' } }))}>⚖️ Kg / Grams lo ammandi</button></div>
         )}
         <label>Icon (emoji)<input value={edit.emoji} onChange={(e) => setEdit({ ...edit, emoji: e.target.value })} maxLength={4} /></label>
