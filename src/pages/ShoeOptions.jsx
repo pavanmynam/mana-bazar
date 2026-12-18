@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { uploadPhoto } from '../store'
+import { cropPhoto } from '../crop'
 import { COLOURS, SIZE_GROUPS, SIZE_RANGES, rangeOf, sortSizes, sizeText, shoeRows, nextModel } from '../footwear'
 
 // The sizes used for the last item: a shop mostly has the same run for every shoe.
@@ -42,8 +43,9 @@ export default function ShoeOptions({ name, value, price, onChange, plan, produc
     clear('')
   }
   async function photo(c, e) {
-    const file = e.target.files?.[0]
+    const raw = e.target.files?.[0]
     e.target.value = ''
+    const file = raw && await cropPhoto(raw)
     if (!file) return
     setBusy(c)
     const r = await uploadPhoto(file)
@@ -70,11 +72,14 @@ export default function ShoeOptions({ name, value, price, onChange, plan, produc
       {colours.length > 0 && (
         <div className="shoe-photos">
           {colours.map((c) => (
-            <label key={c} title={`${c} photo`}>
-              {value.colours[c] ? <img src={value.colours[c]} alt={c} /> : <span className="ph">{busy === c ? '⏳' : '📷'}</span>}
+            <div key={c} title={`${c} photo`}>
+              {value.colours[c] ? <img src={value.colours[c]} alt={c} /> : <span className="ph">{busy === c ? '⏳' : '👟'}</span>}
               <small>{c}</small>
-              <input type="file" accept="image/*" onChange={(e) => photo(c, e)} hidden />
-            </label>
+              <span className="ph-src">
+                <label aria-label={`${c} camera`}>📷<input type="file" accept="image/*" capture="environment" onChange={(e) => photo(c, e)} hidden /></label>
+                <label aria-label={`${c} gallery`}>🖼️<input type="file" accept="image/*" onChange={(e) => photo(c, e)} hidden /></label>
+              </span>
+            </div>
           ))}
         </div>
       )}

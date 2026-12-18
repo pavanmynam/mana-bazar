@@ -6,7 +6,7 @@ import { PhotoPicker, SalesShopDocs, requiredDocs, docLabel, DocChecklist, noDoc
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat } from './ui'
 import { Products } from './Owner'
-import { SalesCommission } from './Wallet'
+import { ShopPlace } from '../pinMap'
 
 // Salesman app (/sales): the salesman goes to a shop and, with the owner,
 // 1. creates the owner's login + shop (owner types their own password),
@@ -101,16 +101,16 @@ function Home({ db, mine, orders, target, openShop, newShop }) {
 
 function NewShop({ onDone }) {
   const [f, setF] = useState({ ownerName: '', phone: '', password: '', shopName: '', category: CATEGORIES[0]?.id || 'grocery', address: '', upi: '', upiQr: null, lat: null, lng: null, photoUrl: '', kycDocs: [] })
-  const [docBusy, setDocBusy] = useState(null) // document type being uploaded
+  const [docBusy, setDocBusy] = useState([]) // document types being uploaded (several at once)
   const needDocs = requiredDocs(f.category).filter((t) => !f.kycDocs.some((d) => d.type === t && !d.none))
   // Documents upload right away (BDM's private folder) so "Create" stays fast.
   async function addDoc(e, type) {
     const file = e.target.files?.[0]
     e.target.value = ''
     if (!file) return
-    setDocBusy(type); setErr('')
+    setDocBusy((l) => [...l, type]); setErr('')
     const r = await uploadKycDoc(file, type)
-    setDocBusy(null)
+    setDocBusy((l) => l.filter((t) => t !== type))
     if (r.error) return setErr(r.error)
     setF((x) => ({ ...x, kycDocs: [...x.kycDocs.filter((d) => !(d.type === r.doc.type && d.none)), r.doc] }))
   }
@@ -118,25 +118,14 @@ function NewShop({ onDone }) {
   const undoNo = (t) => setF((x) => ({ ...x, kycDocs: x.kycDocs.filter((d) => !(d.type === t && d.none)) }))
   const removeDoc = (d) => setF((x) => ({ ...x, kycDocs: x.kycDocs.filter((y) => y !== d) }))
   const [showPw, setShowPw] = useState(false)
-  const [gps, setGps] = useState('') // '' | 'getting' | 'ok' | error text
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
 
-  function locate() {
-    if (!navigator.geolocation) return setGps('GPS not available on this phone')
-    setGps('getting')
-    navigator.geolocation.getCurrentPosition(
-      (p) => { setF((x) => ({ ...x, lat: p.coords.latitude, lng: p.coords.longitude })); setGps('ok') },
-      () => setGps('Location permission ivvandi, shop lopala nunchoni malli try cheyandi'),
-      { enableHighAccuracy: true, timeout: 15000 },
-    )
-  }
-
   async function submit(e) {
     e.preventDefault()
     if (!f.photoUrl) return setErr('Shop photo teeyandi (name board kanipinchela)')
-    if (f.lat == null) return setErr('Shop lopala nunchoni 📍 location press cheyandi')
+    if (f.lat == null) return setErr('📍 Shop location pettandi: Map lo leda Live location')
     setErr(''); setBusy(true)
     const r = await onboardShop({ ...f, phone: f.phone.replace(/\D/g, ''), submitKyc: needDocs.length === 0 })
     setBusy(false)
@@ -165,16 +154,13 @@ function NewShop({ onDone }) {
       <b>Shop photo <small className="muted">(bayati nunchi, name board kanipinchela)</small></b>
       <PhotoPicker big url={f.photoUrl} onChange={(u) => setF((x) => ({ ...x, photoUrl: u }))} label="Take shop photo" />
       <label>Shop address<textarea rows={2} value={f.address} onChange={set('address')} placeholder="Door no, street, area, landmark" required /></label>
-      <button type="button" className={'btn block' + (gps === 'ok' ? '' : ' primary')} onClick={locate} disabled={gps === 'getting'}>
-        {gps === 'getting' ? '📍 Getting location…' : gps === 'ok' ? '✅ Shop location saved (tap to update)' : '📍 Shop location (shop lopala nunchoni press cheyandi)'}
-      </button>
-      {gps && gps !== 'ok' && gps !== 'getting' && <small className="error-text">{gps}</small>}
+      <ShopPlace lat={f.lat} lng={f.lng} address={f.address} onChange={(p) => setF((x) => ({ ...x, ...p }))} />
       <UpiQr shopName={f.shopName} upiId={f.upi} upiQr={f.upiQr || ''} onSave={(v) => setF((x) => ({ ...x, upi: v.upiId, upiQr: v.upiQr }))} />
       <b>🪪 Documents <small className="muted">(Aadhaar / PAN, shop proof తప్పనిసరి · మిగతావి ఉంటే Yes, లేకపోతే No)</small></b>
       <DocChecklist category={f.category} docs={f.kycDocs} busyType={docBusy} onUpload={addDoc} onNo={sayNo} onUndo={undoNo} onRemove={removeDoc} />
       {needDocs.length > 0 && <small className="muted">Inka: {needDocs.map(docLabel).join(', ')} (ippude leda tarvata shop lo pettochu)</small>}
       {err && <small className="error-text">{err}</small>}
-      <button className="btn primary block big" disabled={busy || docBusy}>{busy ? '⏳ Creating shop…' : docBusy ? '⏳ Document upload…' : '✅ Create shop & add items'}</button>
+      <button className="btn primary block big" disabled={busy || docBusy.length > 0}>{busy ? '⏳ Creating shop…' : docBusy.length ? '⏳ Document upload…' : '✅ Create shop & add items'}</button>
     </form>
   )
 }
@@ -212,11 +198,7 @@ function ShopDetail({ db, shop, orders, starter, back }) {
             <UpiQr shopName={shop.name} upiId={shop.upiId || ''} upiQr={shop.upiQr} onSave={(v) => updateShop(shop.id, v)} />
             <b>Shop photo</b>
             <PhotoPicker big url={shop.photoUrl} onChange={(u) => updateShop(shop.id, { photoUrl: u })} label="Take shop photo" />
-            <button type="button" className={'btn block' + (shop.lat ? '' : ' primary')} onClick={() => navigator.geolocation?.getCurrentPosition(
-              (p) => { if (!shop.lat || confirm('Shop location ni ippudu unna chotuki marchala? (shop lopala nunchoni press cheyandi)')) updateShop(shop.id, { lat: p.coords.latitude, lng: p.coords.longitude }) },
-              () => alert('Location permission ivvandi, shop lopala nunchoni malli try cheyandi'),
-              { enableHighAccuracy: true, timeout: 15000 })}>{shop.lat ? '📍 Update shop location (shop lopala nunchoni)' : '📍 Save shop location (shop lopala nunchoni)'}</button>
-            {shop.lat != null && <small className="muted"><a href={`https://www.google.com/maps?q=${shop.lat},${shop.lng}`} target="_blank" rel="noreferrer">Map lo chudandi</a></small>}
+            <ShopPlace lat={shop.lat} lng={shop.lng} address={shop.address} onChange={(p) => updateShop(shop.id, p)} />
             {shop.category === 'medical' && (
               <label>Drug licence number
                 <span style={{ display: 'flex', gap: 6 }}>
@@ -228,7 +210,6 @@ function ShopDetail({ db, shop, orders, starter, back }) {
             )}
           </div>
           {unlocked && !fresh && <div className="note">🔓 Admin unlock chesaru · {new Date(shop.bdmEditUntil).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} varaku edit cheyochu</div>}
-          <SalesCommission shop={shop} />
           <ShopDetailsEdit shop={shop} />
           <ShopHours key={shop.id} shop={shop} />
           <OwnerPassword shop={shop} />

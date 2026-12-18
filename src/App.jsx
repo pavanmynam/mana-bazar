@@ -13,6 +13,7 @@ import { Logo } from './christmas'
 import { ShareApp } from './share'
 import { InstallPopup } from './installPopup'
 import { Caption } from './caption'
+import { CropHost } from './crop'
 
 // The website (home page with menu, shops, contact…) is only for visitors:
 // opened in a browser at meebazar.shop, not logged in, not the installed app.
@@ -38,7 +39,7 @@ export default function App() {
   const legal = legalSlugFromPath(window.location.pathname)
   if (legal) return <Legal slug={legal} />
   if (showWebsite()) return <Suspense fallback={null}><Website /></Suspense>
-  return <><MainApp /><InstallPopup /></>
+  return <><MainApp /><InstallPopup /><CropHost /></>
 }
 
 // Start screen. On a very slow connection it offers a way out instead of waiting silently.

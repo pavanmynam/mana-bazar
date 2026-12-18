@@ -824,7 +824,7 @@ function Dashboard({ db, orders, shop }) {
       </div>
       <div className="card bill">
         <div><span>Sales (delivered items)</span><span>{money(sum.itemSales)}</span></div>
-        <div><span>Mee Bazar commission</span><span>− {money(sum.charged)}</span></div>
+        {sum.charged > 0 && <div><span>Mee Bazar commission</span><span>− {money(sum.charged)}</span></div>}
         <div className="total"><span>Your Earnings</span><span>{money(sum.shopShare)}</span></div>
         <div><span>Paid online / UPI</span><span>{money(sum.online)}</span></div>
         <div><span>Paid in cash</span><span>{money(sum.cash)}</span></div>
