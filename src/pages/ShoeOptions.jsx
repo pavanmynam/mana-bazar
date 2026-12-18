@@ -1,6 +1,11 @@
 import { useState } from 'react'
 import { uploadPhoto } from '../store'
-import { COLOURS, SIZE_GROUPS, sortSizes, sizeText, shoeRows } from '../footwear'
+import { COLOURS, SIZE_GROUPS, SIZE_RANGES, rangeOf, sortSizes, sizeText, shoeRows } from '../footwear'
+
+// The sizes used for the last item: a shop mostly has the same run for every shoe.
+const LAST = 'mb_shoe_sizes'
+const lastSizes = () => { try { const l = JSON.parse(localStorage.getItem(LAST)); return Array.isArray(l) ? l.filter((s) => typeof s === 'string') : [] } catch { return [] } }
+const keepSizes = (l) => { try { if (l.length) localStorage.setItem(LAST, JSON.stringify(l)) } catch { /* private mode */ } }
 
 // Colours (each with its own photo) and sizes of one shoe / slipper / socks item.
 // Tap all that the shop has; one price for all, or another price for some sizes.
@@ -12,12 +17,23 @@ export default function ShoeOptions({ value, price, onChange, have = () => false
   const [colour, setColour] = useState('')
   const [size, setSize] = useState('')
   const [many, setMany] = useState(() => Object.values(value.sizes).some(Boolean))
+  const [last] = useState(lastSizes)
   const colours = Object.keys(value.colours)
+  // A range button picks all its sizes; tapped again, it removes them.
+  const all = (l) => l.every((s) => s in value.sizes)
+  const flipAll = (l) => {
+    const next = { ...value.sizes }
+    const off = all(l)
+    for (const s of l) if (off) delete next[s]; else next[s] ??= ''
+    keepSizes(sortSizes(Object.keys(next)))
+    onChange({ ...value, sizes: next })
+  }
 
   const flip = (part, k) => {
     const next = { ...value[part] }
     if (k in next) delete next[k]
     else next[k] = ''
+    if (part === 'sizes') keepSizes(sortSizes(Object.keys(next)))
     onChange({ ...value, [part]: next })
   }
   const add = (part, text, clear) => {
@@ -65,6 +81,10 @@ export default function ShoeOptions({ value, price, onChange, have = () => false
       <b>📏 Sizes <small className="muted">unnavi anni nokkandi · ఉన్న సైజులు అన్నీ నొక్కండి</small></b>
       <div className="chips tabs-row">
         {SIZE_GROUPS.map(([g, label]) => <button type="button" key={g} className={g === group ? 'active' : ''} onClick={() => setGroup(g)}>{label}</button>)}
+      </div>
+      <div className="chips ranges">
+        {last.length > 1 && <button type="button" className={all(last) ? 'active' : ''} onClick={() => flipAll(last)}>↻ Last item: {sizeText(last[0])} - {sizeText(last[last.length - 1])}</button>}
+        {SIZE_RANGES[group].map(([label, a, b]) => { const l = rangeOf(group, a, b); return <button type="button" key={label} className={all(l) ? 'active' : ''} onClick={() => flipAll(l)}>⚡ {label}</button> })}
       </div>
       <div className="chips">
         {[...list, ...own].map((s) => <button type="button" key={s} className={s in value.sizes ? 'active' : ''} aria-pressed={s in value.sizes} onClick={() => flip('sizes', s)}>{sizeText(s).replace('Kids ', '')}</button>)}
