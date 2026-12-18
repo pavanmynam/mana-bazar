@@ -6,7 +6,7 @@ import {
   learnMaster, rejectOrder, prescriptionUrl, lookupMasterBarcode, offerMasterPhoto,
   setSelfDelivery, setShopSelfDeliveryToday, deliverWithPin, cancelOrderByShop,
   logoutOtherPhones, otherPhonesCount, OWNER_MAX_PHONES,
-  shopConfirmItems, saveProductsBulk,
+  shopConfirmItems, saveProductsBulk, updateProducts,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -21,7 +21,7 @@ import UpiQr from './UpiQr'
 import PotSizes from './PotSizes'
 import { POT_INCHES, isPotItem, isSizedItem, splitPotName, inchUnit, parseInch } from '../pots'
 import WeightRows from './WeightRows'
-import { isShoe, parseShoe, shoeRows, emptyShoe } from '../footwear'
+import { isShoe, parseShoe, shoeRows, emptyShoe, shareEdit } from '../footwear'
 import ShoeOptions from './ShoeOptions'
 import { gramsOf, isWeighed, sellsByWeight, weightPrice } from '../weights'
 import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
@@ -571,6 +571,8 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
     if (Number(edit.mrp) && Number(edit.mrp) < Number(edit.price)) return alert('MRP cannot be less than the selling price')
     const r = await saveProduct({ ...edit, barcode: code, shopId: shop.id, price: Number(edit.price), mrp: Number(edit.mrp || edit.price) })
     if (r?.error) return
+    const before = edit.id && products.find((p) => p.id === edit.id)
+    for (const { ids, ...change } of before ? shareEdit(before, edit, products) : []) await updateProducts(ids, change)
     // A new barcoded pack teaches the Mee Bazar barcode memory (next shop gets it filled).
     if (!edit.id && code) learnMaster(shop.category, { name: edit.name, unit: edit.unit, mrp: edit.mrp || edit.price, barcode: code, image: (edit.images || [])[0], emoji: edit.emoji, type: edit.type })
     // A catalog item that had no photo gets this one (first photo wins, for every shop).
@@ -691,6 +693,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
           <img src={catalogPhoto.image} alt="" width={44} height={44} style={{ objectFit: 'cover', borderRadius: 8 }} /> Catalog lo photo undi. Idi vadandi, malli teeyakkarledu
         </button>
       )}
+      {edit.id && parseShoe(edit.unit)?.colour && <small className="note" style={{ display: "block" }}>📷 Ee photo <b>{parseShoe(edit.unit).colour}</b> colour lo photo leni sizes annitiki veltundi · ఈ ఫోటో ఈ రంగులో ఫోటో లేని సైజులన్నిటికీ వెళ్తుంది</small>}
       <MultiPhotoPicker max={3} images={edit.images || []} onChange={(images) => setEdit((e2) => ({ ...e2, images }))} />
       {!potSizes.length && !wtNew && Number(edit.cost) > 0 && Number(edit.price) > 0 && (
         <small className="muted">Your margin: {money(Number(edit.price) - Number(edit.cost))} per unit ({Math.round(((Number(edit.price) - Number(edit.cost)) / Number(edit.price)) * 100)}%)</small>
