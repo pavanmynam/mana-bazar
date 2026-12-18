@@ -69,6 +69,9 @@ export function OwnerWallet({ db, shop, wallet }) {
   const waiting = wallet.recharges.filter((r) => r.status === 'pending')
   const refused = wallet.recharges[0]?.status === 'rejected' ? wallet.recharges[0] : null
   const codeOf = (id) => db.orders.find((o) => o.id === id)?.code || '—'
+  // Proof for the owner, also while the wallet is off: what Mee Bazar's share of each order is.
+  const proof = wallet.entries.filter((e) => e.kind === 'commission')
+  const total = (f) => r2(proof.reduce((t, e) => t + f(e), 0))
   return (
     <div className="card form">
       <div className="row"><b>👛 Mee Bazar Wallet</b><b className={balance < 0 ? 'error-text' : ''}>{balText(balance)}</b></div>
@@ -87,8 +90,17 @@ export function OwnerWallet({ db, shop, wallet }) {
           {pay && <Recharge db={db} shop={shop} due={Math.max(0, -balance)} onClose={() => setPay(false)} onDone={wallet.load} />}
         </>
       )}
-      {(s.walletOn || wallet.entries.some((e) => e.amount !== 0)) && (
-        <button type="button" className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? 'Hide entries' : `Entries chudandi (${wallet.entries.length})`}</button>
+      {proof.length > 0 && (
+        <div className="card bill">
+          <div><span>Delivered orders</span><span>{proof.length}</span></div>
+          <div><span>Items total</span><span>{money(total((e) => e.base))}</span></div>
+          <div><span>Mee Bazar commission</span><span>{money(total((e) => e.commission))}</span></div>
+          <div><span>FREE (teesukoledu)</span><span>− {money(total((e) => (e.state === 'free' ? e.commission : 0)))}</span></div>
+          <div className="total"><span>Teesukunna commission</span><span>{money(total((e) => (e.state === 'free' ? 0 : e.commission)))}</span></div>
+        </div>
+      )}
+      {wallet.entries.length > 0 && (
+        <button type="button" className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? 'Hide' : `🧾 Order prakaram commission proof (${wallet.entries.length})`}</button>
       )}
       {open && <Lines entries={wallet.entries} codeOf={codeOf} />}
     </div>
