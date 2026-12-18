@@ -442,7 +442,7 @@ export async function refresh() {
             deliveryPerKm: cfg.data.delivery_per_km == null ? 8 : num(cfg.data.delivery_per_km),
             // Shop wallet: while off, commission is only written down and no shop is charged.
             walletOn: cfg.data.wallet_enabled === true, walletFreeDays: num(cfg.data.wallet_free_days ?? 30),
-            walletDueLimit: num(cfg.data.wallet_due_limit ?? 1000), walletDueDays: num(cfg.data.wallet_due_days ?? 14),
+            walletDueLimit: num(cfg.data.wallet_due_limit ?? 1000), walletDueDays: num(cfg.data.wallet_due_days ?? 14), walletBdmSets: cfg.data.wallet_bdm_sets === true,
             // Demo shops stay hidden from customers unless the admin turns them on.
             showDemoShops: cfg.data.show_demo_shops === true,
             // Mee Bazar's own UPI ID: customers pay the delivery fee here.
@@ -1312,12 +1312,14 @@ async function walletRpc(name, args) {
 export const requestRecharge = (shopId, amount, ref) => walletRpc('wallet_request_recharge', { p_shop: shopId, p_amount: amount, p_ref: ref || null })
 export const decideRecharge = (id, ok) => walletRpc('admin_wallet_decide', { p_id: id, p_ok: ok })
 export const addToWallet = (shopId, amount, note) => walletRpc('admin_wallet_add', { p_shop: shopId, p_amount: amount, p_note: note || null })
+// Admin: the owner sent this order's commission by hand, this much (ok = false undoes it).
+export const commissionReceived = (entryId, ok = true, amount = null) => walletRpc('admin_commission_received', { p_entry: entryId, p_ok: ok, p_amount: amount })
 export const setShopCommission = (shopId, percent) => walletRpc('admin_set_commission', { p_shop: shopId, p_percent: percent })
 // BDM: read (percent = null) or note the % the owner agreed to; admin decides.
 export const salesCommission = (shopId, percent = null) => walletRpc('sales_commission', { p_shop: shopId, p_percent: percent })
 export async function saveWalletSettings(p) {
   const { error } = await supabase.from('settings').update({ wallet_enabled: p.walletOn, wallet_free_days: p.walletFreeDays,
-    wallet_due_limit: p.walletDueLimit, wallet_due_days: p.walletDueDays }).eq('id', 1)
+    wallet_due_limit: p.walletDueLimit, wallet_due_days: p.walletDueDays, wallet_bdm_sets: p.walletBdmSets }).eq('id', 1)
   if (error) return { error: fail(error) }
   await refresh()
   return { ok: true }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  money, fetchWallets, requestRecharge, decideRecharge, addToWallet, setShopCommission, saveWalletSettings, salesCommission, upiPayLink, upiQrImage,
+  money, fetchWallets, requestRecharge, decideRecharge, addToWallet, commissionReceived, setShopCommission, saveWalletSettings, salesCommission, upiPayLink, upiQrImage,
 } from '../store'
 import { fmtDate } from './reports'
 import { Stat, useShowMore, ShowMore } from './ui'
@@ -20,6 +20,8 @@ export function useWallet(db, shopId) {
   useEffect(() => { load() }, [load, delivered, db.settings.walletOn])
   const d = data || EMPTY
   const lines = useMemo(() => new Map(d.entries.filter((e) => e.orderId).map((e) => [e.orderId, e])), [d])
+  // null = nobody has agreed a % with this shop yet (the common % is only an estimate).
+  const agreedOf = (id) => d.wallets.get(id)?.percent ?? null
   const percentOf = (id) => d.wallets.get(id)?.percent ?? db.settings.commission
   // commission = Mee Bazar's share; charged = what the shop really pays (0 while free).
   const commissionOf = (o) => {
@@ -27,15 +29,16 @@ export function useWallet(db, shopId) {
     if (e) return { commission: e.commission, charged: e.state === 'free' ? 0 : e.commission }
     return { commission: r2((o.itemTotal * percentOf(o.shopId)) / 100), charged: 0 }
   }
-  return { ...d, ready: !!data, err, load, percentOf, commissionOf }
+  return { ...d, ready: !!data, err, load, agreedOf, percentOf, commissionOf }
 }
 
 const signed = (n) => (n > 0 ? `+ ${money(n)}` : n < 0 ? `− ${money(-n)}` : money(0))
 const balText = (n) => (n < 0 ? `− ${money(-n)}` : money(n))
 const KIND = { recharge: 'Recharge', adjust: 'Mee Bazar entry' }
-const STATE = { free: 'free, not taken', charged: 'taken from wallet', online: 'kept from online payment' }
+const STATE = { free: 'free, not taken', charged: 'taken from wallet', online: 'kept from online payment', received: '✅ received · Clear' }
 
-function Lines({ entries, codeOf, nameOf }) {
+// onReceived (admin only): mark a not-taken commission as received, or undo it.
+function Lines({ entries, codeOf, nameOf, onReceived, busy }) {
   const [limit, sentinel, more] = useShowMore(15, entries.length ? entries[0].shopId : '')
   if (!entries.length) return <div className="empty">No entries yet</div>
   return (
@@ -45,9 +48,13 @@ function Lines({ entries, codeOf, nameOf }) {
           <div key={e.id} className="tx-row">
             <span className="tx-main">
               <b>{e.kind === 'commission' ? `#${codeOf(e.orderId)} commission` : KIND[e.kind]}{nameOf ? ` · ${nameOf(e.shopId)}` : ''}</b>
-              <small className="muted">{fmtDate(e.at)}{e.kind === 'commission' ? ` · ${money(e.base)} × ${e.percent}% = ${money(e.commission)} · ${STATE[e.state]}` : e.note ? ` · ${e.note}` : ''}</small>
+              <small className="muted">{fmtDate(e.at)}{e.kind === 'commission' ? ` · ${money(e.base)} × ${e.percent}% = ${money(e.commission)} · ${STATE[e.state]}${e.state === 'received' && e.note ? ` (${e.note})` : ''}` : e.note ? ` · ${e.note}` : ''}</small>
             </span>
-            <span className="tx-amt"><b>{signed(e.amount)}</b></span>
+            <span className="tx-amt">
+              {e.amount !== 0 || e.kind !== 'commission' ? <b>{signed(e.amount)}</b> : e.state === 'received' ? <b>✅ Clear</b> : <b>{money(0)}</b>}
+              {onReceived && e.commission > 0 && e.state === 'free' && <button type="button" className="btn primary sm" disabled={busy} onClick={() => onReceived(e, true)}>✅ Received</button>}
+              {onReceived && e.state === 'received' && <button type="button" className="link" disabled={busy} onClick={() => onReceived(e, false)}>Undo</button>}
+            </span>
           </div>
         ))}
       </div>
@@ -70,12 +77,17 @@ export function OwnerWallet({ db, shop, wallet }) {
   const refused = wallet.recharges[0]?.status === 'rejected' ? wallet.recharges[0] : null
   const codeOf = (id) => db.orders.find((o) => o.id === id)?.code || '—'
   // Proof for the owner, also while the wallet is off: what Mee Bazar's share of each order is.
-  const proof = wallet.entries.filter((e) => e.kind === 'commission')
+  // With no agreed % yet, the estimate stays with admin: the owner sees only what was really paid.
+  const agreed = wallet.agreedOf(shop.id) != null
+  const proof = wallet.entries.filter((e) => e.kind === 'commission' && (agreed || e.state !== 'free'))
+  const shown = wallet.entries.filter((e) => e.kind !== 'commission' || proof.includes(e))
   const total = (f) => r2(proof.reduce((t, e) => t + f(e), 0))
+  const received = total((e) => (e.state === 'received' ? e.commission : 0))
   return (
     <div className="card form">
       <div className="row"><b>👛 Mee Bazar Wallet</b><b className={balance < 0 ? 'error-text' : ''}>{balText(balance)}</b></div>
-      {!s.walletOn ? <small className="muted">Cash / shop UPI orders ki ippudu commission teesukovatledu. Start chese mundu meeku cheptam.</small> : (
+      {balance >= 0 && received > 0 && <div className="success">✅ Clear — mee commission {money(received)} Mee Bazar ki cherindi. Thank you!</div>}
+      {!agreed ? <small className="muted">Mee shop commission inka fix avvaledu. Mee Bazar meetho matladaka ikkada kanipistundi. Appati varaku emi teesukomu.</small> : !s.walletOn ? <small className="muted">Cash / shop UPI orders ki ippudu commission teesukovatledu. Start chese mundu meeku cheptam.</small> : (
         <>
           <small className="muted">
             Commission <b>{pct}%</b> — delivered orders ki matrame, item total meeda.
@@ -99,10 +111,10 @@ export function OwnerWallet({ db, shop, wallet }) {
           <div className="total"><span>Teesukunna commission</span><span>{money(total((e) => (e.state === 'free' ? 0 : e.commission)))}</span></div>
         </div>
       )}
-      {wallet.entries.length > 0 && (
-        <button type="button" className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? 'Hide' : `🧾 Order prakaram commission proof (${wallet.entries.length})`}</button>
+      {shown.length > 0 && (
+        <button type="button" className="btn ghost sm" onClick={() => setOpen(!open)}>{open ? 'Hide' : `🧾 Order prakaram commission proof (${shown.length})`}</button>
       )}
-      {open && <Lines entries={wallet.entries} codeOf={codeOf} />}
+      {open && <Lines entries={shown} codeOf={codeOf} />}
     </div>
   )
 }
@@ -157,12 +169,12 @@ export function SalesCommission({ shop }) {
   async function save() {
     const r = await salesCommission(shop.id, n)
     if (r.error) return setMsg(r.error)
-    setNow(r.data); setVal(''); setMsg('Saved ✓ Admin ki vellindi')
+    setNow(r.data); setVal(''); setMsg(r.data.direct ? 'Saved ✓ Commission fix ayyindi' : 'Saved ✓ Admin ki vellindi')
   }
   return (
     <div className="card form">
       <b>🤝 Commission — owner entha istanannaru?</b>
-      {now && <div><small className="muted">Ippudu: <b>{Number(now.percent)}%</b>{now.asked != null ? <> · Owner annadi: <b>{Number(now.asked)}%</b> (admin confirm cheyali)</> : ''}</small></div>}
+      {now && <div><small className="muted">Ippudu: <b>{now.percent == null ? 'inka fix avvaledu' : `${Number(now.percent)}%`}</b>{now.asked != null ? <> · Owner annadi: <b>{Number(now.asked)}%</b> (admin confirm cheyali)</> : ''}</small></div>}
       <div className="chips">{[5, 8, 10, 12, 15].map((v) => <button type="button" key={v} className={val !== '' && n === v ? 'active' : ''} onClick={() => { setVal(String(v)); setMsg('') }}>{v}%</button>)}</div>
       <label>Vere %<input type="number" min="0" max="50" step="0.5" value={val} onChange={(e) => { setVal(e.target.value); setMsg('') }} /></label>
       {msg && <small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small>}
@@ -194,9 +206,17 @@ export default function AdminWallet({ db }) {
     if (r.error) alert(r.error)
     w.load()
   }
+  const open = shops.filter((x) => w.agreedOf(x.id) == null)
+  function setAll() {
+    if (!confirm(`Set ${s.commission}% for all ${open.length} shops that have no % yet? Do this only after they agreed.`)) return
+    run(async () => {
+      for (const x of open) { const r = await setShopCommission(x.id, s.commission); if (r.error) return r }
+      return {}
+    })
+  }
   function editPercent(x) {
     const cur = w.wallets.get(x.id)
-    const v = prompt(`${x.name}: commission %\n(empty = common ${s.commission}%)${cur?.asked != null ? `\nBDM noted: owner agreed ${cur.asked}%` : ''}`, cur?.asked ?? cur?.percent ?? '')
+    const v = prompt(`${x.name}: commission %\n(empty = not decided yet, nothing is taken)${cur?.asked != null ? `\nBDM noted: owner agreed ${cur.asked}%` : ''}`, cur?.asked ?? cur?.percent ?? '')
     if (v === null) return
     const n = v.trim() === '' ? null : Number(v)
     if (n !== null && !(n >= 0 && n <= 50)) return alert('Enter 0 to 50')
@@ -210,6 +230,19 @@ export default function AdminWallet({ db }) {
     const note = prompt('Note (the shop owner sees this):', n > 0 ? 'Cash received' : 'Correction')
     if (note === null) return
     run(() => addToWallet(x.id, n, note))
+  }
+  // The shop's whole due came in one payment: one tap brings it to zero.
+  function dueReceived(x) {
+    const n = r2(-bal(x.id))
+    if (confirm(`${money(n)} commission from ${x.name} is received?`)) run(() => addToWallet(x.id, n, 'Commission received — Clear'))
+  }
+  function markReceived(e, ok) {
+    const what = `commission of #${codeOf(e.orderId)} from ${nameOf(e.shopId)}`
+    if (!ok) return confirm(`Undo: ${money(e.commission)} ${what} was NOT received?`) && run(() => commissionReceived(e.id, false))
+    const v = prompt(`${what}: how much did you receive? ₹`, String(e.commission))
+    if (v === null) return
+    if (!(Number(v) > 0)) return alert('Enter the amount')
+    run(() => commissionReceived(e.id, true, Number(v)))
   }
   return (
     <>
@@ -233,16 +266,20 @@ export default function AdminWallet({ db }) {
         </div>
       ))}
       <h3 className="section-title">Shops</h3>
+      {open.length > 1 && <button className="btn ghost block" disabled={busy} onClick={setAll}>All agreed? Set {s.commission}% for {open.length} shops</button>}
       {shops.map((x) => {
         const cur = w.wallets.get(x.id)
         const mine = lines.filter((e) => e.shopId === x.id)
+        const got = sum(mine.filter((e) => e.state === 'received'))
         return (
           <div key={x.id} className="card">
             <div className="row"><b>{x.icon} {x.name}</b><b className={bal(x.id) < 0 ? 'error-text' : ''}>{balText(bal(x.id))}</b></div>
-            <small className="muted">Commission <b>{w.percentOf(x.id)}%</b>{cur?.percent == null ? ' (common)' : ''} · {mine.length} orders · total {money(sum(mine))}</small>
+            <small className="muted">Commission <b>{cur?.percent == null ? 'not decided yet' : `${cur.percent}%`}</b> · {mine.length} orders · {cur?.percent == null ? `at ${s.commission}% it would be` : 'total'} {money(sum(mine))}</small>
             {cur?.asked != null && <div><small className="note">🧑‍💼 BDM: owner agreed {cur.asked}%. Tap "Set %" to confirm.</small></div>}
+            {got > 0 && <div><small className="note">✅ Received by hand {money(got)}{bal(x.id) >= 0 ? ' · Clear' : ''}</small></div>}
             {x.pauseAt && <div><small className="error-text">{x.pauseAt <= Date.now() ? '⛔ New orders stopped (commission due)' : `⏰ Orders stop on ${fmtDate(x.pauseAt)} if not paid`}</small></div>}
             <div className="actions">
+              {bal(x.id) < 0 && <button className="btn primary sm" disabled={busy} onClick={() => dueReceived(x)}>✅ Received {money(-bal(x.id))}</button>}
               <button className="btn ghost sm" disabled={busy} onClick={() => editPercent(x)}>✏️ Set %</button>
               <button className="btn ghost sm" disabled={busy} onClick={() => addMoney(x)}>➕ Add money</button>
             </div>
@@ -250,20 +287,20 @@ export default function AdminWallet({ db }) {
         )
       })}
       <h3 className="section-title">All entries</h3>
-      <Lines entries={w.entries} codeOf={codeOf} nameOf={nameOf} />
+      <Lines entries={w.entries} codeOf={codeOf} nameOf={nameOf} onReceived={markReceived} busy={busy} />
     </>
   )
 }
 
 function WalletSwitch({ s }) {
-  const [f, setF] = useState({ walletOn: s.walletOn, walletFreeDays: s.walletFreeDays, walletDueLimit: s.walletDueLimit, walletDueDays: s.walletDueDays })
+  const [f, setF] = useState({ walletOn: s.walletOn, walletFreeDays: s.walletFreeDays, walletDueLimit: s.walletDueLimit, walletDueDays: s.walletDueDays, walletBdmSets: s.walletBdmSets })
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState('')
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
   async function save(on) {
-    const next = { walletOn: on, walletFreeDays: Math.round(Number(f.walletFreeDays)), walletDueLimit: Number(f.walletDueLimit), walletDueDays: Math.round(Number(f.walletDueDays)) }
+    const next = { walletOn: on, walletFreeDays: Math.round(Number(f.walletFreeDays)), walletDueLimit: Number(f.walletDueLimit), walletDueDays: Math.round(Number(f.walletDueDays)), walletBdmSets: f.walletBdmSets }
     if (![next.walletFreeDays, next.walletDueDays].every((n) => n >= 0 && n <= 365) || !(next.walletDueLimit >= 0)) return setMsg('Check the numbers (days 0 to 365)')
-    if (on && !s.walletOn && !confirm(`Start taking commission from shops?\n\nFrom now on each delivered order takes the shop's % from its wallet (a new shop is free for ${next.walletFreeDays} days). Old orders are not charged. Tell the shop owners first.`)) return
+    if (on && !s.walletOn && !confirm(`Start taking commission from shops?\n\nFrom now on each delivered order takes the shop's % from its wallet (shops with no % set are not charged; a new shop is free for ${next.walletFreeDays} days). Old orders are not charged. Tell the shop owners first.`)) return
     setBusy(true); setMsg('')
     const r = await saveWalletSettings(next)
     setBusy(false)
@@ -281,9 +318,10 @@ function WalletSwitch({ s }) {
         <label>Stop orders when due ₹ (0 = never)<input type="number" min="0" value={f.walletDueLimit} onChange={set('walletDueLimit')} /></label>
         <label>…or not paid for days (0 = never)<input type="number" min="0" value={f.walletDueDays} onChange={set('walletDueDays')} /></label>
       </div>
+      <label className="check-row"><input type="checkbox" checked={f.walletBdmSets} onChange={(e) => setF({ ...f, walletBdmSets: e.target.checked })} /> BDM can set the shop's % (no admin confirm)</label>
       <small className="muted">The days count only while ₹100 or more is due.</small>
       {msg && <small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small>}
-      <button className="btn" disabled={busy} onClick={() => save(s.walletOn)}>Save these limits</button>
+      <button className="btn" disabled={busy} onClick={() => save(s.walletOn)}>Save</button>
     </div>
   )
 }
