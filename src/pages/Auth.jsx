@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CATEGORIES, login, registerCustomer, registerOwner, registerDelivery, createFirstAdmin, useStore, resetPasswordWithOtp, continueLoginHere, cancelPendingLogin, OWNER_MAX_PHONES } from '../store'
-import { otpEnabled, sendOtp, verifyOtp } from '../otp'
+import { otpEnabled, prepareOtp, sendOtp, verifyOtp } from '../otp'
 import { LegalLinks, BUSINESS } from './Legal'
 import { InstallBanner, installRequested } from '../install'
 import { Caption } from '../caption'
@@ -280,6 +280,7 @@ function ForgotPassword({ role, initialPhone, onDone }) {
   const [wait, setWait] = useState(0) // seconds until "Resend OTP"
   const [result, setResult] = useState(null) // { reset, missing } from the server
 
+  useEffect(prepareOtp, [])
   useEffect(() => {
     if (wait <= 0) return
     const t = setTimeout(() => setWait(wait - 1), 1000)
@@ -380,7 +381,8 @@ function ForgotPassword({ role, initialPhone, onDone }) {
       </button>
       {step === 'otp' && (
         <p className="switch" style={{ marginTop: 4 }}>
-          {wait > 0 ? <span className="muted">Resend OTP in {wait}s</span> : <a onClick={() => send()}>Resend OTP</a>}
+          {wait > 0 ? <span className="muted">Resend OTP in {wait}s</span> : <a onClick={() => send()}>{busy ? 'Sending…' : 'Resend OTP'}</a>}
+          {wait <= 0 && <small className="muted te" style={{ display: 'block' }}>SMS రాలేదా? నంబర్ సరిగ్గా ఉందో, ఫోన్‌లో సిగ్నల్ ఉందో చూసి Resend OTP నొక్కండి.</small>}
         </p>
       )}
       <div id="otp-recaptcha" />
