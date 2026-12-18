@@ -126,7 +126,7 @@ export function ChristmasBanner() {
 // The Mee Bazar mark for the top bar (the smiling basket on a white tile), drawn here so
 // it is sharp at any size. In December it wears a Santa hat.
 // Shop owner, rider and admin have their own logos (also their phone icons, see /public/icons).
-export const ROLE_LOGO = { owner: '/icons/partner.svg', delivery: '/icons/rider.svg', admin: '/icons/admin.svg' }
+export const ROLE_LOGO = { owner: '/icons/partner.svg', delivery: '/icons/rider.svg', admin: '/icons/admin.svg', sales: '/icons/bdm.svg' }
 
 export function Logo({ role }) {
   return (
