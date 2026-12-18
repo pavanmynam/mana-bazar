@@ -3432,3 +3432,249 @@ begin
 end $$;
 revoke execute on function public.log_app_error(text, text, text, text, text, text) from public;
 grant execute on function public.log_app_error(text, text, text, text, text, text) to anon, authenticated;
+
+-- ---------------------------------------------------------------------
+-- SHOP WALLET: Mee Bazar's commission is never taken out of the customer's
+-- payment (that goes straight to the shop). Each delivered order writes one
+-- line in wallet_entries. settings.wallet_enabled = false: the commission is only
+-- written down (state 'free'), no shop owes anything. true: it is taken from
+-- the shop's balance, which may go below zero (= due). A shop stops getting
+-- orders only when the due reaches wallet_due_limit, or wallet_due_days pass
+-- with Rs 100 or more due. Run BEFORE the app version that reads it.
+-- ---------------------------------------------------------------------
+alter table public.settings add column if not exists wallet_enabled boolean not null default false;
+alter table public.settings add column if not exists wallet_free_days int not null default 30 check (wallet_free_days between 0 and 365);
+alter table public.settings add column if not exists wallet_due_limit numeric(10,2) not null default 1000 check (wallet_due_limit >= 0);
+alter table public.settings add column if not exists wallet_due_days int not null default 14 check (wallet_due_days between 0 and 365);
+-- From this time the shop gets no new orders (may be in the future). null = no limit.
+alter table public.shops add column if not exists orders_pause_at timestamptz;
+grant select (orders_pause_at) on public.shops to anon, authenticated;
+
+create table if not exists public.shop_wallets (
+  shop_id uuid primary key references public.shops(id) on delete cascade,
+  commission_percent numeric(5,2) check (commission_percent between 0 and 50), -- null = settings.commission_percent
+  asked_percent numeric(5,2) check (asked_percent between 0 and 50),           -- what the owner told the BDM
+  asked_by uuid references public.profiles(id) on delete set null,
+  asked_at timestamptz,
+  balance numeric(12,2) not null default 0,
+  due_since timestamptz -- since when Rs 100 or more is due (a payment restarts it)
+);
+create table if not exists public.wallet_entries (
+  id bigint generated always as identity primary key,
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  kind text not null check (kind in ('commission','recharge','adjust')),
+  amount numeric(12,2) not null default 0,     -- change to the balance
+  order_id uuid unique references public.orders(id) on delete set null,
+  base numeric(12,2), percent numeric(5,2), commission numeric(12,2),
+  state text check (state in ('free','charged','online')), -- online = already kept from an online payment
+  note text check (length(note) <= 200),
+  created_by uuid,
+  created_at timestamptz not null default now()
+);
+create index if not exists wallet_entries_shop on public.wallet_entries (shop_id, created_at desc);
+create table if not exists public.wallet_recharges (
+  id uuid primary key default gen_random_uuid(),
+  shop_id uuid not null references public.shops(id) on delete cascade,
+  amount numeric(10,2) not null check (amount between 10 and 50000),
+  ref text check (length(ref) <= 60),
+  status text not null default 'pending' check (status in ('pending','confirmed','rejected')),
+  created_by uuid, created_at timestamptz not null default now(), decided_at timestamptz
+);
+create index if not exists wallet_recharges_shop on public.wallet_recharges (shop_id, created_at desc);
+
+alter table public.shop_wallets enable row level security;
+alter table public.wallet_entries enable row level security;
+alter table public.wallet_recharges enable row level security;
+revoke all on public.shop_wallets, public.wallet_entries, public.wallet_recharges from anon, authenticated;
+grant select on public.shop_wallets, public.wallet_entries, public.wallet_recharges to authenticated; -- written only by the functions below
+create or replace function public.owns_shop(sid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.shops s where s.id = sid and s.owner_id = auth.uid())
+$$;
+revoke execute on function public.owns_shop(uuid) from public, anon;
+grant execute on function public.owns_shop(uuid) to authenticated;
+drop policy if exists shop_wallets_read on public.shop_wallets;
+create policy shop_wallets_read on public.shop_wallets for select to authenticated using ((select public.is_admin()) or public.owns_shop(shop_id));
+drop policy if exists wallet_entries_read on public.wallet_entries;
+create policy wallet_entries_read on public.wallet_entries for select to authenticated using ((select public.is_admin()) or public.owns_shop(shop_id));
+drop policy if exists wallet_recharges_read on public.wallet_recharges;
+create policy wallet_recharges_read on public.wallet_recharges for select to authenticated using ((select public.is_admin()) or public.owns_shop(shop_id));
+
+-- Only the wallet functions may change when a shop is paused (not the owner, not the app).
+create or replace function public.protect_shop_pause() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if coalesce(current_setting('mana.wallet', true), '') <> 'on' then
+    new.orders_pause_at := case when tg_op = 'INSERT' then null else old.orders_pause_at end;
+  end if;
+  return new;
+end $$;
+drop trigger if exists protect_shop_pause on public.shops;
+create trigger protect_shop_pause before insert or update on public.shops for each row execute function public.protect_shop_pause();
+
+-- Balance = sum of the lines. Also works out from when the shop is paused.
+create or replace function public.wallet_recompute(p_shop uuid, p_paid boolean default false) returns numeric
+language plpgsql security definer set search_path = public as $$
+declare cfg public.settings; w public.shop_wallets; bal numeric; since timestamptz; was timestamptz; pause timestamptz;
+begin
+  insert into public.shop_wallets (shop_id) values (p_shop) on conflict do nothing;
+  select * into w from public.shop_wallets where shop_id = p_shop for update;
+  select * into cfg from public.settings where id = 1;
+  select coalesce(sum(amount), 0) into bal from public.wallet_entries where shop_id = p_shop;
+  since := case when bal > -100 then null when p_paid then now() else coalesce(w.due_since, now()) end;
+  update public.shop_wallets set balance = bal, due_since = since where shop_id = p_shop;
+  select orders_pause_at into was from public.shops where id = p_shop;
+  if cfg.wallet_enabled then
+    if cfg.wallet_due_limit > 0 and bal <= -cfg.wallet_due_limit then pause := least(coalesce(was, now()), now());
+    elsif cfg.wallet_due_days > 0 and since is not null then pause := since + make_interval(days => cfg.wallet_due_days);
+    end if;
+  end if;
+  if pause is distinct from was then
+    perform set_config('mana.wallet', 'on', true);
+    update public.shops set orders_pause_at = pause where id = p_shop;
+    perform set_config('mana.wallet', '', true);
+  end if;
+  return bal;
+end $$;
+revoke execute on function public.wallet_recompute(uuid, boolean) from public, anon, authenticated;
+
+create or replace function public.wallet_settings_changed() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if not old.wallet_enabled and new.wallet_enabled then -- the days start counting when it is switched on
+    update public.shop_wallets set due_since = now() where due_since is not null;
+  end if;
+  perform public.wallet_recompute(shop_id) from public.shop_wallets;
+  return null;
+end $$;
+drop trigger if exists wallet_settings_changed on public.settings;
+create trigger wallet_settings_changed after update of wallet_enabled, wallet_due_limit, wallet_due_days on public.settings
+  for each row when (old.wallet_enabled is distinct from new.wallet_enabled or old.wallet_due_limit is distinct from new.wallet_due_limit or old.wallet_due_days is distinct from new.wallet_due_days)
+  execute function public.wallet_settings_changed();
+
+-- One commission line per delivered order.
+create or replace function public.wallet_order_line(o public.orders, p_at timestamptz default now()) returns void
+language plpgsql security definer set search_path = public as $$
+declare cfg public.settings; pct numeric; com numeric; st text; opened timestamptz;
+begin
+  perform public.wallet_recompute(o.shop_id); -- makes the wallet row and locks it
+  select * into cfg from public.settings where id = 1;
+  select coalesce(w.commission_percent, cfg.commission_percent) into pct from public.shop_wallets w where w.shop_id = o.shop_id;
+  select created_at into opened from public.shops where id = o.shop_id;
+  com := round(o.item_total * pct / 100, 2);
+  st := case when o.payment_method = 'razorpay' and o.payment_status = 'paid' then 'online'
+             when cfg.wallet_enabled and opened + make_interval(days => cfg.wallet_free_days) <= now() then 'charged'
+             else 'free' end;
+  insert into public.wallet_entries (shop_id, kind, amount, order_id, base, percent, commission, state, created_at)
+  values (o.shop_id, 'commission', case when st = 'charged' then -com else 0 end, o.id, o.item_total, pct, com, st, p_at)
+  on conflict (order_id) do nothing;
+  perform public.wallet_recompute(o.shop_id);
+end $$;
+revoke execute on function public.wallet_order_line(public.orders, timestamptz) from public, anon, authenticated;
+
+create or replace function public.wallet_on_delivery() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.status = 'delivered' and old.status <> 'delivered' then
+    perform public.wallet_order_line(new);
+  elsif old.status = 'delivered' and new.status <> 'delivered' then -- admin undid the delivery
+    delete from public.wallet_entries where order_id = new.id;
+    perform public.wallet_recompute(new.shop_id);
+  end if;
+  return null;
+exception when others then -- a wallet problem must never stop a delivery
+  insert into public.app_errors (kind, message, page) values ('error', left('wallet: ' || new.code || ' ' || sqlerrm, 600), 'wallet');
+  return null;
+end $$;
+drop trigger if exists wallet_on_delivery on public.orders;
+create trigger wallet_on_delivery after update of status on public.orders
+  for each row when (old.status is distinct from new.status) execute function public.wallet_on_delivery();
+
+create or replace function public.check_shop_paused() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.shops where id = new.shop_id and orders_pause_at <= now()) then
+    raise exception 'ఈ షాప్ ఇప్పుడు ఆర్డర్లు తీసుకోవడం లేదు. (Shop is closed right now)';
+  end if;
+  return new;
+end $$;
+drop trigger if exists t_check_shop_paused on public.orders;
+create trigger t_check_shop_paused before insert on public.orders for each row execute function public.check_shop_paused();
+
+-- Owner: "I paid Mee Bazar's UPI". The balance changes only when admin confirms it.
+create or replace function public.wallet_request_recharge(p_shop uuid, p_amount numeric, p_ref text default null) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare r uuid;
+begin
+  if not public.owns_shop(p_shop) then raise exception 'Not your shop'; end if;
+  if p_amount is null or p_amount < 10 or p_amount > 50000 then raise exception 'Amount ₹10 nunchi ₹50,000 varaku undali'; end if;
+  perform public.wallet_recompute(p_shop); -- locks this wallet, so two taps wait for each other
+  if (select count(*) from public.wallet_recharges where shop_id = p_shop and status = 'pending') >= 3 then
+    raise exception 'Inka 3 recharges check avutunnayi. Avi confirm ayyaka malli cheyandi.';
+  end if;
+  insert into public.wallet_recharges (shop_id, amount, ref, created_by)
+  values (p_shop, round(p_amount, 2), nullif(left(trim(p_ref), 60), ''), auth.uid()) returning id into r;
+  return r;
+end $$;
+create or replace function public.admin_wallet_decide(p_id uuid, p_ok boolean) returns text
+language plpgsql security definer set search_path = public as $$
+declare r public.wallet_recharges;
+begin
+  if not public.is_admin() then raise exception 'Admin only'; end if;
+  update public.wallet_recharges set status = case when p_ok then 'confirmed' else 'rejected' end, decided_at = now()
+   where id = p_id and status = 'pending' returning * into r;
+  if r.id is null then return 'already'; end if;
+  if p_ok then
+    insert into public.wallet_entries (shop_id, kind, amount, note, created_by)
+    values (r.shop_id, 'recharge', r.amount, r.ref, auth.uid());
+    perform public.wallet_recompute(r.shop_id, true);
+  end if;
+  return 'ok';
+end $$;
+-- Admin: money received by hand (+) or a correction (+ / -).
+create or replace function public.admin_wallet_add(p_shop uuid, p_amount numeric, p_note text default null) returns numeric
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Admin only'; end if;
+  if coalesce(p_amount, 0) = 0 or abs(p_amount) > 50000 then raise exception 'Enter an amount up to ₹50,000'; end if;
+  insert into public.wallet_entries (shop_id, kind, amount, note, created_by)
+  values (p_shop, 'adjust', round(p_amount, 2), nullif(left(trim(p_note), 200), ''), auth.uid());
+  return public.wallet_recompute(p_shop, p_amount > 0);
+end $$;
+-- Admin: this shop's own commission %. null = the common % from Settings. New orders only.
+create or replace function public.admin_set_commission(p_shop uuid, p_percent numeric) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Admin only'; end if;
+  if p_percent < 0 or p_percent > 50 then raise exception 'Commission 0 to 50%%'; end if;
+  insert into public.shop_wallets (shop_id, commission_percent) values (p_shop, p_percent)
+  on conflict (shop_id) do update set commission_percent = excluded.commission_percent, asked_percent = null, asked_by = null, asked_at = null;
+end $$;
+-- BDM: note the % the owner agreed to (p_percent null = only read). Admin decides.
+create or replace function public.sales_commission(p_shop uuid, p_percent numeric default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare w public.shop_wallets;
+begin
+  if not public.sales_can_edit(p_shop) then raise exception 'Not your shop'; end if;
+  if p_percent is not null then
+    if p_percent < 0 or p_percent > 50 then raise exception 'Commission 0 to 50%%'; end if;
+    insert into public.shop_wallets (shop_id, asked_percent, asked_by, asked_at) values (p_shop, p_percent, auth.uid(), now())
+    on conflict (shop_id) do update set asked_percent = excluded.asked_percent, asked_by = excluded.asked_by, asked_at = excluded.asked_at;
+  end if;
+  select * into w from public.shop_wallets where shop_id = p_shop;
+  return jsonb_build_object('percent', coalesce(w.commission_percent, (select commission_percent from public.settings where id = 1)), 'asked', w.asked_percent);
+end $$;
+revoke execute on function public.wallet_request_recharge(uuid,numeric,text), public.admin_wallet_decide(uuid,boolean),
+  public.admin_wallet_add(uuid,numeric,text), public.admin_set_commission(uuid,numeric), public.sales_commission(uuid,numeric) from public, anon;
+grant execute on function public.wallet_request_recharge(uuid,numeric,text), public.admin_wallet_decide(uuid,boolean),
+  public.admin_wallet_add(uuid,numeric,text), public.admin_set_commission(uuid,numeric), public.sales_commission(uuid,numeric) to authenticated;
+revoke execute on function public.protect_shop_pause(), public.wallet_settings_changed(), public.wallet_on_delivery(), public.check_shop_paused() from public, anon, authenticated;
+
+-- Orders delivered before the wallet existed: written down, never charged.
+do $$ declare o public.orders; begin
+  for o in select x.* from public.orders x where x.status = 'delivered' and not exists (select 1 from public.wallet_entries e where e.order_id = x.id) loop
+    if (select wallet_enabled from public.settings where id = 1) then exit; end if;
+    perform public.wallet_order_line(o, coalesce(o.delivered_at, o.created_at));
+  end loop;
+end $$;
+notify pgrst, 'reload schema';

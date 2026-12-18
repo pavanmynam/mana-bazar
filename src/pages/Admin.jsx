@@ -8,6 +8,7 @@ import Crm from './Crm'
 import AdminPartners from './AdminPartners'
 import AdminCatalog from './AdminCatalog'
 import AdminSales from './AdminSales'
+import AdminWallet, { useWallet } from './Wallet'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { AppLinksCard } from '../install'
 import { logoutOtherPhones, otherPhonesCount } from '../store'
@@ -33,13 +34,14 @@ export default function Admin() {
         {tab === 'fees' && <DeliveryFees db={db} />}
         {tab === 'riderpay' && <RiderPayouts db={db} />}
         {tab === 'business' && <Business db={db} />}
+        {tab === 'wallet' && <AdminWallet db={db} />}
         {tab === 'crm' && <Crm db={db} />}
         {tab === 'partners' && <AdminPartners db={db} />}
         {tab === 'catalog' && <AdminCatalog />}
         {tab === 'sales' && <AdminSales db={db} />}
       </main>
       <BottomNav tab={tab} setTab={setTab} items={[
-        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['crm', '🤝', 'CRM'], ['partners', '🗺️', 'Partners'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['catalog', '📚', 'Catalog'], ['sales', '🧑‍💼', 'BDM team'], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['fees', '🏦', 'Delivery fees'], ['riderpay', '🛵', 'Rider pay'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
+        ['agent', '🤖', 'Agent'], ['dashboard', '📊', 'Dashboard'], ['business', '📈', 'Business'], ['wallet', '👛', 'Wallet'], ['crm', '🤝', 'CRM'], ['partners', '🗺️', 'Partners'], ['shops', '🏪', `Shops${pending ? ` (${pending})` : ''}`], ['catalog', '📚', 'Catalog'], ['sales', '🧑‍💼', 'BDM team'], ['orders', '🧾', 'Orders'], ['users', '👥', 'Users'], ['riders', '🛵', `Riders${db.partners.filter((p) => !p.approved).length ? ` (${db.partners.filter((p) => !p.approved).length})` : ''}`], ['help', '💬', 'Help'], ['fees', '🏦', 'Delivery fees'], ['riderpay', '🛵', 'Rider pay'], ['payouts', '💸', 'Payouts'], ['settings', '⚙️', 'Settings'],
       ]} />
     </>
   )
@@ -48,7 +50,8 @@ export default function Admin() {
 function Dashboard({ db, goShops }) {
   const delivered = db.orders.filter((o) => o.status === 'delivered')
   const gmv = delivered.reduce((s, o) => s + o.total, 0)
-  const commission = Math.round(delivered.reduce((s, o) => s + o.itemTotal, 0) * db.settings.commission / 100)
+  const { commissionOf } = useWallet(db)
+  const commission = delivered.reduce((s, o) => s + commissionOf(o).commission, 0)
   const pending = db.shops.filter((s) => s.status === 'pending')
   return (
     <>
@@ -59,7 +62,7 @@ function Dashboard({ db, goShops }) {
         <Stat icon="🧾" label="Total Orders" value={db.orders.length} />
         <Stat icon="⏳" label="Live Orders" value={db.orders.filter((o) => !['delivered', 'cancelled', 'rejected'].includes(o.status)).length} tone="orange" />
         <Stat icon="💰" label="Total Sales (GMV)" value={money(gmv)} tone="green" />
-        <Stat icon="🏦" label={`Commission (${db.settings.commission}%)`} value={money(commission)} tone="green" />
+        <Stat icon="🏦" label="Commission" value={money(commission)} tone="green" />
       </div>
       {pending.length > 0 && (
         <button className="card warn-card" onClick={goShops}>⏳ <b>{pending.length} shop{pending.length > 1 ? 's' : ''}</b> waiting for approval → Review</button>
@@ -342,7 +345,7 @@ function Settings({ db }) {
           <label>Delivery fee covers first … km<input type="number" step="0.5" value={f.deliveryBaseKm} onChange={set('deliveryBaseKm')} /></label>
           <label>Customer ₹ per extra km<input type="number" value={f.deliveryPerKm} onChange={set('deliveryPerKm')} /></label>
           <label>Free delivery above ₹<input type="number" value={f.freeDeliveryAbove} onChange={set('freeDeliveryAbove')} /></label>
-          <label>Commission from shops %<input type="number" value={f.commission} onChange={set('commission')} /></label>
+          <label>Common commission % <small className="muted">(one shop: 👛 Wallet)</small><input type="number" value={f.commission} onChange={set('commission')} /></label>
           <label>Rider base pay ₹ (first km)<input type="number" value={f.riderPayMin} onChange={set('riderPayMin')} /></label>
           <label>Base covers first … km<input type="number" step="0.5" value={f.riderBaseKm} onChange={set('riderBaseKm')} /></label>
           <label>Rider ₹ per extra km<input type="number" value={f.riderPayPerKm} onChange={set('riderPayPerKm')} /></label>
@@ -619,7 +622,7 @@ function Payouts({ db }) {
       <div className={'card ' + (data.enabled ? '' : 'warn-card')}>
         <div className="row">
           <div><b>Automatic payouts (Razorpay Route / Cashfree Easy Split) are {data.enabled ? 'ON' : 'OFF'}</b><br />
-            <small className="muted">Online-paid orders only. After delivery: shop gets item total − {db.settings.commission}% commission, rider gets the rider pay per order. Cash orders are settled by hand.</small></div>
+            <small className="muted">Online-paid orders only. After delivery: shop gets item total − its commission, rider gets the rider pay per order. Cash orders are settled by hand.</small></div>
           <button className={'btn ' + (data.enabled ? 'ghost' : 'primary')} onClick={toggle}>{data.enabled ? 'Turn off' : 'Turn on'}</button>
         </div>
       </div>
@@ -666,15 +669,16 @@ function Business({ db }) {
   const [method, setMethod] = useState('all')
   const [shopF, setShopF] = useState('')
   const all = inPeriod(db.orders, period)
-  const sum = summarize(all, db.settings.commission)
+  const { commissionOf } = useWallet(db)
+  const sum = summarize(all, commissionOf)
   const shopName = (id) => db.shops.find((s) => s.id === id)?.name || 'Shop'
   const person = (id) => db.users.find((u) => u.id === id)
 
   const byShop = new Map()
   for (const o of all) {
-    const r = byShop.get(o.shopId) || { id: o.shopId, orders: 0, delivered: 0, sales: 0 }
+    const r = byShop.get(o.shopId) || { id: o.shopId, orders: 0, delivered: 0, sales: 0, commission: 0, charged: 0 }
     r.orders++
-    if (o.status === 'delivered') { r.delivered++; r.sales += o.itemTotal }
+    if (o.status === 'delivered') { const c = commissionOf(o); r.delivered++; r.sales += o.itemTotal; r.commission += c.commission; r.charged += c.charged }
     byShop.set(o.shopId, r)
   }
   const shops = [...byShop.values()].sort((a, b) => b.sales - a.sales)
@@ -710,6 +714,8 @@ function Business({ db }) {
         <div><span>Paid in cash</span><span>{money(sum.cash)}</span></div>
         <div><span>Average order</span><span>{money(sum.avg)}</span></div>
         <div><span>Cancelled / rejected orders</span><span>{sum.cancelled}</span></div>
+        <div><span>Mee Bazar commission (worked out)</span><span>{money(sum.commission)}</span></div>
+        <div><span>Commission really taken from shops</span><span>{money(sum.charged)}</span></div>
         <div className="total"><span>Shops' share (after commission)</span><span>{money(sum.shopShare)}</span></div>
       </div>
 
@@ -718,11 +724,10 @@ function Business({ db }) {
         <div className="card table-wrap"><table>
           <thead><tr><th>Shop</th><th>Orders</th><th>Sales</th><th>Commission</th><th>Shop gets</th></tr></thead>
           <tbody>{shops.map((r) => {
-            const c = Math.round((r.sales * db.settings.commission) / 100)
             return (
               <tr key={r.id} className="tap" onClick={() => setShopF(shopF === r.id ? '' : r.id)}>
                 <td><b>{shopName(r.id)}</b>{shopF === r.id && <small className="muted"> · filtered</small>}</td>
-                <td>{r.delivered}/{r.orders}</td><td>{money(r.sales)}</td><td>{money(c)}</td><td>{money(r.sales - c)}</td>
+                <td>{r.delivered}/{r.orders}</td><td>{money(r.sales)}</td><td>{money(r.commission)}</td><td>{money(r.sales - r.charged)}</td>
               </tr>
             )
           })}</tbody>

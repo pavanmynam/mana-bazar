@@ -36,10 +36,12 @@ const CART_KEY = 'manabazar_cart_v2'
 
 // ---------- mapping database rows → the shape the pages use ----------
 const num = (v) => (v == null ? v : Number(v))
+// pauseAt: from then the shop gets no new orders (Mee Bazar commission due too long).
+const shopOpen = (on, hours, pauseAt) => !!on && hoursOpen(hours) && !(pauseAt && pauseAt <= Date.now())
 function mapShop(r) {
   return {
     id: r.id, ownerId: r.owner_id, name: r.name, category: r.category_id, address: r.address,
-    icon: r.icon, on: r.is_open, hours: r.hours || null, open: r.is_open && hoursOpen(r.hours), closedMessage: r.closed_message, status: r.status,
+    icon: r.icon, on: r.is_open, hours: r.hours || null, pauseAt: r.orders_pause_at ? Date.parse(r.orders_pause_at) : null, open: shopOpen(r.is_open, r.hours, r.orders_pause_at && Date.parse(r.orders_pause_at)), closedMessage: r.closed_message, status: r.status,
     kycStatus: r.kyc_status, rating: r.rating_count ? Number(r.rating_avg).toFixed(1) : 'New',
     ratingCount: r.rating_count, eta: r.eta_minutes, minOrder: num(r.min_order), phone: r.phone,
     upiId: r.upi_id, upiQr: r.upi_qr || '', lat: r.lat, lng: r.lng, isSample: r.is_sample,
@@ -116,7 +118,7 @@ function emit() {
 function tickShopHours() {
   let changed = false
   const shops = db.shops.map((s) => {
-    const open = !!s.on && hoursOpen(s.hours)
+    const open = shopOpen(s.on, s.hours, s.pauseAt)
     if (open === s.open) return s
     changed = true
     return { ...s, open }
@@ -165,7 +167,7 @@ async function fetchAllProducts() {
 // them, through the shop_private() database function.
 export const SHOP_PUBLIC_COLUMNS = 'id, owner_id, name, category_id, address, icon, banner_url, lat, lng, phone, upi_id, upi_qr, ' +
   'is_open, closed_message, status, kyc_status, eta_minutes, min_order, delivery_radius_km, rating_avg, rating_count, ' +
-  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, bdm_edit_until, self_delivery_until, hours'
+  'prices_confirmed_at, is_sample, created_at, description, photo_url, phone_verified, notice, bdm_edit_until, self_delivery_until, hours, orders_pause_at'
 // shops.onboarded_by is not readable directly (selecting it fails the whole
 // read); admin and salesmen get it through shop_onboarders().
 async function withOnboarders(rows, role) {
@@ -438,6 +440,9 @@ export async function refresh() {
             // The delivery fee covers the first deliveryBaseKm; each km after that adds deliveryPerKm.
             deliveryBaseKm: cfg.data.delivery_base_km == null ? 2 : num(cfg.data.delivery_base_km),
             deliveryPerKm: cfg.data.delivery_per_km == null ? 8 : num(cfg.data.delivery_per_km),
+            // Shop wallet: while off, commission is only written down and no shop is charged.
+            walletOn: cfg.data.wallet_enabled === true, walletFreeDays: num(cfg.data.wallet_free_days ?? 30),
+            walletDueLimit: num(cfg.data.wallet_due_limit ?? 1000), walletDueDays: num(cfg.data.wallet_due_days ?? 14),
             // Demo shops stay hidden from customers unless the admin turns them on.
             showDemoShops: cfg.data.show_demo_shops === true,
             // Mee Bazar's own UPI ID: customers pay the delivery fee here.
@@ -1273,6 +1278,49 @@ export async function updateSettings(patch) {
     if (r.error) alert(/company_upi_id/.test(r.error.message || '') ? 'Run the "25. LIVE RIDER TRACKING, DELIVERY PIN" SQL in Supabase first.' : fail(r.error))
   }
   await refresh()
+}
+
+// ---------- shop wallet (Mee Bazar commission) ----------
+// The owner sees their own shop's rows, the admin every shop's (row security).
+export async function fetchWallets(shopId) {
+  const entries = []
+  for (let start = 0; ; start += 1000) {
+    let q = supabase.from('wallet_entries').select('*').order('id', { ascending: false }).range(start, start + 999)
+    if (shopId) q = q.eq('shop_id', shopId)
+    const { data, error } = await q
+    if (error) return { error: fail(error) }
+    entries.push(...data)
+    if (data.length < 1000) break
+  }
+  let w = supabase.from('shop_wallets').select('*')
+  let r = supabase.from('wallet_recharges').select('*').order('created_at', { ascending: false }).limit(200)
+  if (shopId) { w = w.eq('shop_id', shopId); r = r.eq('shop_id', shopId) }
+  const [ws, rs] = await Promise.all([w, r])
+  if (ws.error || rs.error) return { error: fail(ws.error || rs.error) }
+  return {
+    entries: entries.map((e) => ({ id: e.id, shopId: e.shop_id, kind: e.kind, amount: num(e.amount), orderId: e.order_id, base: num(e.base),
+      percent: num(e.percent), commission: num(e.commission) || 0, state: e.state, note: e.note || '', at: Date.parse(e.created_at) })),
+    wallets: new Map(ws.data.map((x) => [x.shop_id, { percent: num(x.commission_percent), asked: num(x.asked_percent), askedBy: x.asked_by,
+      balance: num(x.balance) }])),
+    recharges: rs.data.map((x) => ({ id: x.id, shopId: x.shop_id, amount: num(x.amount), ref: x.ref || '', status: x.status, at: Date.parse(x.created_at) })),
+  }
+}
+async function walletRpc(name, args) {
+  const { data, error } = await supabase.rpc(name, args)
+  return error ? { error: fail(error) } : { data }
+}
+export const requestRecharge = (shopId, amount, ref) => walletRpc('wallet_request_recharge', { p_shop: shopId, p_amount: amount, p_ref: ref || null })
+export const decideRecharge = (id, ok) => walletRpc('admin_wallet_decide', { p_id: id, p_ok: ok })
+export const addToWallet = (shopId, amount, note) => walletRpc('admin_wallet_add', { p_shop: shopId, p_amount: amount, p_note: note || null })
+export const setShopCommission = (shopId, percent) => walletRpc('admin_set_commission', { p_shop: shopId, p_percent: percent })
+// BDM: read (percent = null) or note the % the owner agreed to; admin decides.
+export const salesCommission = (shopId, percent = null) => walletRpc('sales_commission', { p_shop: shopId, p_percent: percent })
+export async function saveWalletSettings(p) {
+  const { error } = await supabase.from('settings').update({ wallet_enabled: p.walletOn, wallet_free_days: p.walletFreeDays,
+    wallet_due_limit: p.walletDueLimit, wallet_due_days: p.walletDueDays }).eq('id', 1)
+  if (error) return { error: fail(error) }
+  await refresh()
+  return { ok: true }
 }
 
 // ---------- cart (one shop at a time, like Swiggy) ----------

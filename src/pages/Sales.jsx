@@ -6,6 +6,7 @@ import { PhotoPicker, SalesShopDocs, requiredDocs, docLabel, DocChecklist, noDoc
 import { shopReadiness } from '../shopReady'
 import { StatusBadge, BottomNav, Stat } from './ui'
 import { Products } from './Owner'
+import { SalesCommission } from './Wallet'
 
 // Salesman app (/sales): the salesman goes to a shop and, with the owner,
 // 1. creates the owner's login + shop (owner types their own password),
@@ -227,6 +228,7 @@ function ShopDetail({ db, shop, orders, starter, back }) {
             )}
           </div>
           {unlocked && !fresh && <div className="note">🔓 Admin unlock chesaru · {new Date(shop.bdmEditUntil).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} varaku edit cheyochu</div>}
+          <SalesCommission shop={shop} />
           <ShopDetailsEdit shop={shop} />
           <ShopHours key={shop.id} shop={shop} />
           <OwnerPassword shop={shop} />

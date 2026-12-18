@@ -3,7 +3,7 @@
 // Tools that change data are marked `write: true`: the agent proposes them and
 // the admin must press "Approve" in the Agent tab before they run.
 import { db } from './server.js'
-import { settleOrder, settleRecent, splitOrder } from './payouts.js'
+import { orderCommission, settleOrder, settleRecent, splitOrder } from './payouts.js'
 
 const enc = encodeURIComponent
 const clampLimit = (n, d = 20) => Math.max(1, Math.min(100, Number(n) || d))
@@ -182,10 +182,10 @@ export const TOOLS = [
   {
     ...obj('preview_payout', 'Show how one online order\'s money would be split (shop share, rider pay, Mee Bazar part) without sending anything.', { order_code: str('Order code like MB1014') }, ['order_code']),
     run: async ({ order_code }) => {
-      const [o] = await db(`orders?code=eq.${enc(order_code.toUpperCase())}&select=code,status,payment_method,payment_status,item_total,delivery_fee,discount,total,delivery_partner_id`)
+      const [o] = await db(`orders?code=eq.${enc(order_code.toUpperCase())}&select=id,shop_id,code,status,payment_method,payment_status,item_total,delivery_fee,discount,total,delivery_partner_id`)
       if (!o) return { error: 'Order not found' }
       const [settings] = await db('settings?id=eq.1&select=commission_percent,partner_pay_per_order')
-      const sp = splitOrder(o, settings)
+      const sp = splitOrder(o, settings, await orderCommission(o))
       return { ...o, shop_share: sp.shop / 100, rider_pay: sp.rider / 100, mee_bazar_before_razorpay_fee: (sp.total - sp.shop - sp.rider) / 100 }
     },
   },
