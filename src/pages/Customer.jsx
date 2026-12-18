@@ -8,14 +8,14 @@ import { NamasteIcon } from '../namaste'
 import { FullCart } from '../fullCart'
 import { ShareApp } from '../share'
 import { Quiet } from '../guard'
-import { orderEta } from '../eta'
+import { orderEta, quoteEta } from '../eta'
 import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
   useStore, logout, CATEGORIES, addToCart, cartTotals, placeOrder, setOrderStatus, updateUser,
   availablePromos, checkPromo, paymentsConfig, payOnline, fetchShopReviews, fetchOrderReview, submitReview, changeMyPassword,
-  money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm, etaWithDistance, slotLabel,
+  money, timeAgo, STATUS_LABEL, upiPayLink, upiQrImage, orderWhatsAppLink, distanceKm,
   fetchRiderPosition, fetchDeliveryPin, createTicket, fetchMyTickets, ticketCode, ensureShopProducts, isShopLoaded, setCustomerArea,
   uploadPrescription,
 customerPaidItems, customerPaidFee } from '../store'
@@ -317,7 +317,7 @@ function ShopCard({ s, t, lang, hits, openShop }) {
           {s.open && <span className="open-dot">{t.open}</span>}
           <span className="rating">★ {s.rating}</span>
           {s.km != null && <span className={far ? 'far-tag' : ''}>📍 {kmText(s.km)}{far ? ` · ${ft.tag}` : ''}</span>}
-          {!far && <span>🕒 by {slotLabel(etaWithDistance(s.eta, s.km).max)}</span>}
+          {!far && <span>🛵 {quoteEta(s.eta, s.km)}</span>}
           {!s.open && <span className="closed-tag">Closed now{opensAt(s)}</span>}
         </div>
         {s.notice && <small className="offer-tag">📢 {s.notice}</small>}
@@ -420,7 +420,7 @@ function ShopPage({ db, cart, shopId, back }) {
           <p>{c?.name} · {shop.address}</p>
           <div className="meta">
             <span className="rating">★ {shop.rating}{shop.ratingCount ? ` (${shop.ratingCount})` : ''}</span>
-            {!isFar(shopKm(here, shop)) && <span>🛵 {shop.eta}-{shop.eta + 10} min</span>}
+            {!isFar(shopKm(here, shop)) && <span>🛵 {quoteEta(shop.eta, shopKm(here, shop))}</span>}
             {shop.hours && <span>🕒 {todayText(shop.hours)}</span>}
           </div>
         </div>
@@ -839,13 +839,14 @@ function OrderTimer({ o, shop, rider, roadMins }) {
   }
   if (!ACTIVE.includes(o.status)) return null
   const { mins, due, late } = orderEta(o, shop, now, rider, roadMins)
+  const rough = o.status === 'placed' || o.status === 'accepted' // exact once packed
   const pct = Math.min(97, Math.max(3, ((now - o.createdAt) / (due - o.createdAt)) * 100))
   return (
     <div className={'timer' + (late ? ' late' : '')}>
       <small>{STEP_TEXT[o.status]}</small>
-      <div className="timer-clock">{mins}<small>{mins === 1 ? 'min' : 'mins'} left</small></div>
+      <div className="timer-clock">{mins}<small>{mins === 1 ? 'min' : 'mins'} left{rough ? ' (about)' : ''}</small></div>
       <div className="timer-bar"><i style={{ width: pct + '%' }} /></div>
-      <small>{o.status === 'placed' ? 'Roughly by' : 'Expected by'} <b>{new Date(due).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</b>{late ? ' · Taking a little longer, sorry for the wait' : ''}</small>
+      <small>{rough ? 'Roughly by' : 'Expected by'} <b>{new Date(due).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</b>{late ? ' · Taking a little longer, sorry for the wait' : ''}</small>
     </div>
   )
 }
@@ -888,7 +889,7 @@ function TrackOrder({ db, id, back }) {
   // The shop delivers this order itself (ticked on the order, or "today I deliver myself").
   const shopDelivers = !riderUser && (o.selfDelivery || shop?.selfDeliveryUntil > now)
   // One time for the whole page: banner, map and clock always agree.
-  const roadMins = rider && trip && !toShop ? trip.mins : null
+  const roadMins = rider && trip && (!toShop || o.status === 'packed') ? trip.mins : null
   const eta = orderEta(o, shop, now, rider, roadMins)
   return (
     <>
