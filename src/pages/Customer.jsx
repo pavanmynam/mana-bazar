@@ -8,6 +8,7 @@ import { NamasteIcon } from '../namaste'
 import { FullCart } from '../fullCart'
 import { ShareApp } from '../share'
 import { Quiet } from '../guard'
+import { orderEta } from '../eta'
 import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
@@ -824,53 +825,27 @@ function MyOrders({ db, user, open }) {
   )
 }
 
-// Expected arrival = order time + shop's packing time + travel time by distance.
-function orderEta(o, shop) {
-  const km = shop ? distanceKm(o.lat, o.lng, shop.lat, shop.lng) : null
-  const mins = etaWithDistance(shop?.eta ?? 30, km).max
-  return { mins, due: o.createdAt + mins * 60000 }
-}
 const ACTIVE = ['placed', 'accepted', 'packed', 'picked_up', 'out_for_delivery']
-// Minutes left. Once the rider is moving and we have their live GPS, use the
-// real road-ish distance (straight line × 1.3) at ~18 km/h city speed + 2 min
-// to hand over; before that, use the shop's prep time + travel estimate.
-function minsLeft(o, shop, rider, now) {
-  // Rider still riding to the shop: rider → shop → home.
-  if (rider && o.lat != null && shop?.lat != null && ['accepted', 'packed'].includes(o.status)) {
-    const d = (distanceKm(rider.lat, rider.lng, shop.lat, shop.lng) ?? 0) + (distanceKm(shop.lat, shop.lng, o.lat, o.lng) ?? 0)
-    const ride = Math.round((d * 1.3 / 18) * 60 + 4)
-    return Math.max(ride, Math.round((orderEta(o, shop).due - now) / 60000))
-  }
-  if (rider && o.lat != null) {
-    const d = distanceKm(rider.lat, rider.lng, o.lat, o.lng)
-    if (d != null) return Math.max(1, Math.round((d * 1.3 / 18) * 60 + 2))
-  }
-  return Math.max(0, Math.round((orderEta(o, shop).due - now) / 60000))
-}
 const STEP_TEXT = {
   placed: 'Waiting for the shop to accept…', accepted: 'Shop accepted — packing your items', packed: 'Packed — waiting for pickup',
   picked_up: 'Picked up — on the way', out_for_delivery: 'Out for delivery — almost there!',
 }
 
-function OrderTimer({ o, shop }) {
+function OrderTimer({ o, shop, rider, roadMins }) {
   const now = useNow(1000)
   if (o.status === 'delivered') {
     const at = o.deliveredAt || o.history.find((h) => h.status === 'delivered')?.at
     return at ? <div className="timer done">✅ Delivered in <b>{Math.max(1, Math.round((at - o.createdAt) / 60000))} min</b></div> : null
   }
   if (!ACTIVE.includes(o.status)) return null
-  const { mins, due } = orderEta(o, shop)
-  const left = due - now
-  const pct = Math.min(100, Math.max(3, ((now - o.createdAt) / (mins * 60000)) * 100))
-  const mm = Math.floor(Math.abs(left) / 60000), ss = Math.floor((Math.abs(left) % 60000) / 1000)
+  const { mins, due, late } = orderEta(o, shop, now, rider, roadMins)
+  const pct = Math.min(97, Math.max(3, ((now - o.createdAt) / (due - o.createdAt)) * 100))
   return (
-    <div className={'timer' + (left < 0 ? ' late' : '')}>
+    <div className={'timer' + (late ? ' late' : '')}>
       <small>{STEP_TEXT[o.status]}</small>
-      {left >= 0
-        ? <div className="timer-clock">{String(mm).padStart(2, '0')}<span>:</span>{String(ss).padStart(2, '0')}<small>min left</small></div>
-        : <div className="timer-clock small">Running ~{mm + 1} min late</div>}
+      <div className="timer-clock">{mins}<small>{mins === 1 ? 'min' : 'mins'} left</small></div>
       <div className="timer-bar"><i style={{ width: pct + '%' }} /></div>
-      <small>Expected by <b>{new Date(due).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</b>{left < 0 ? ' · Shop is on it, sorry for the wait' : ''}</small>
+      <small>{o.status === 'placed' ? 'Roughly by' : 'Expected by'} <b>{new Date(due).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })}</b>{late ? ' · Taking a little longer, sorry for the wait' : ''}</small>
     </div>
   )
 }
@@ -878,8 +853,7 @@ function OrderTimer({ o, shop }) {
 function EtaChip({ o, shop }) {
   const now = useNow(30000)
   if (!ACTIVE.includes(o.status)) return null
-  const left = Math.round((orderEta(o, shop).due - now) / 60000)
-  return <span className="eta-chip">⏱ {left > 0 ? `${left} min` : 'arriving'}</span>
+  return <span className="eta-chip">⏱ {orderEta(o, shop, now).mins} min</span>
 }
 
 function TrackOrder({ db, id, back }) {
@@ -913,6 +887,9 @@ function TrackOrder({ db, id, back }) {
   const riderUser = o.partnerId ? db.users.find((u) => u.id === o.partnerId) : null
   // The shop delivers this order itself (ticked on the order, or "today I deliver myself").
   const shopDelivers = !riderUser && (o.selfDelivery || shop?.selfDeliveryUntil > now)
+  // One time for the whole page: banner, map and clock always agree.
+  const roadMins = rider && trip && !toShop ? trip.mins : null
+  const eta = orderEta(o, shop, now, rider, roadMins)
   return (
     <>
       <button className="back" onClick={back}>← Back</button>
@@ -920,10 +897,10 @@ function TrackOrder({ db, id, back }) {
       {ACTIVE.concat('delivered').includes(o.status) && (
         <div className="track-hero">
           <LiveMap shop={shop} home={{ lat: o.lat, lng: o.lng }} status={o.status}
-            progress={(now - o.createdAt) / (orderEta(o, shop).mins * 60000)} rider={rider} onTrip={setTrip} />
+            progress={(now - o.createdAt) / (eta.due - o.createdAt)} rider={rider} onTrip={setTrip} />
           <div className={'track-banner' + (o.status === 'delivered' ? ' done' : '')}>
             {o.status === 'delivered' ? <b>🎉 Delivered</b> : (() => {
-              const m = rider && trip ? Math.max(trip.mins, toShop ? Math.round((orderEta(o, shop).due - now) / 60000) : 0) : minsLeft(o, shop, rider, now)
+              const m = eta.mins
               const msg = trip?.near ? `🛵 ${riderUser?.name || 'Rider'} is almost at your door — keep the PIN ready`
                 : trip?.atShop ? `🏪 ${riderUser?.name || 'Rider'} reached the shop — picking up your order`
                   : toShop && riderUser ? `🛵 ${riderUser.name} is going to the shop to pick up`
@@ -960,7 +937,7 @@ function TrackOrder({ db, id, back }) {
           </div>
         )}
         <PayPending o={o} shop={shop} companyUpi={db.settings.companyUpiId} />
-        <OrderTimer o={o} shop={shop} />
+        <OrderTimer o={o} shop={shop} rider={rider} roadMins={roadMins} />
         <Tracker o={o} />
         <small className="muted">Live updates: when the shop owner changes status, it shows here.</small>
         {o.status === 'placed' && (
@@ -1340,7 +1317,7 @@ function LiveOrderCard({ db, user, t, openTrack }) {
   if (d != null) {
     const trip = shop?.lat != null ? distanceKm(shop.lat, shop.lng, o.lat, o.lng) : null
     const done = trip ? Math.min(96, Math.max(4, (1 - d / trip) * 100)) : 50
-    const mins = minsLeft(o, shop, rider, now)
+    const { mins } = orderEta(o, shop, now, rider)
     return (
       <button className="gm-live top" onClick={() => openTrack(o.id)}>
         <div className="row">
@@ -1356,7 +1333,7 @@ function LiveOrderCard({ db, user, t, openTrack }) {
       </button>
     )
   }
-  const left = Math.round((orderEta(o, shop).due - now) / 60000)
+  const left = orderEta(o, shop, now).mins
   const pct = STATUS_PCT[o.status] || 10
   return (
     <button className="gm-live top" onClick={() => openTrack(o.id)}>
