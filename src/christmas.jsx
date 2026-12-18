@@ -162,6 +162,12 @@ export function ChristmasSky() {
       <svg className="xm-far" viewBox="-40 -24 160 52"><g opacity=".24"><Sleigh /></g></svg>
     </div>
     {/* The cards cover most of the sky, so the few flakes drift softly in front of them. */}
+    <ChristmasFlakes />
+    </>
+  )
+}
+export function ChristmasFlakes() {
+  return (
     <div className="xm-flakes" aria-hidden="true">
       {FLAKES.map(([x, d, s, z]) => (
         <svg key={x} viewBox="-10 -10 20 20" style={{ left: `${x}%`, width: z, height: z, animationDelay: `-${d}s`, animationDuration: `${s}s` }}>
@@ -169,6 +175,9 @@ export function ChristmasSky() {
         </svg>
       ))}
     </div>
-    </>
   )
+}
+// Website: Santa with the Mee Bazar flag crosses the top of the first screen.
+export function ChristmasSleigh() {
+  return <svg className="ws-sleigh" viewBox="-125 -30 250 62" aria-hidden="true"><g className="xm-bob"><Sleigh flag /></g></svg>
 }

@@ -5,7 +5,7 @@
 
 <header>
   <div class="wrap nav">
-    <a class="brand" href="#home"><img src="/logo.png" alt="" /><div><b>Mee Bazar</b><small>మీ బజార్</small></div></a>
+    <a class="brand" href="#home"><span data-slot="logo"></span><div><b>Mee Bazar</b><span data-slot="caption"></span></div></a>
     <button class="burger" aria-label="Menu">☰</button>
     <nav class="menu">
       <a href="#home">Home</a>
@@ -30,6 +30,7 @@
   <img class="i3d float" data-depth="16" data-i="Sparkles" style="left:44%;top:8%;width:40px;animation-delay:-2s" alt="" />
   <img class="i3d float" data-depth="24" data-i="Package" style="left:40%;bottom:10%;width:50px;animation-delay:-1s" alt="" />
   <img class="i3d float" data-depth="34" data-i="Red apple" style="right:3%;bottom:14%;width:46px;animation-delay:-3s" alt="" />
+  <div data-slot="hero"></div>
   <div class="wrap">
     <div class="reveal">
       <h1>Your local<br /><span class="rot-wrap"><span class="rot" id="rot">kirana</span></span>,<br /><span>delivered home.</span></h1>
@@ -50,6 +51,9 @@
 </div>
 
 <div class="marquee"><div class="track" id="track"></div></div>
+
+<!-- Season picture (December: Santa and the Mee Bazar train). Empty in other months. -->
+<div data-slot="banner"></div>
 
 <!-- SHOPS / CATEGORIES -->
 <section id="shops">

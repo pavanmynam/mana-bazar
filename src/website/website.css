@@ -280,3 +280,15 @@
   .site .mini .ig-sheet div { padding:5px 2px; border-bottom:1px solid #eee; color:#333; }
   .site .hl { outline:3px solid var(--sun); outline-offset:1px; border-radius:6px; animation:ws-glow 1.2s ease-in-out infinite; position:relative; z-index:1; background:#fff8dc !important; }
   @keyframes ws-glow { 50% { outline-color:#ff8a00; box-shadow:0 0 12px #ffc93c; } }
+
+  /* Shared with the app: logo and scrolling caption in the top menu, December look (src/christmas.jsx) */
+  .site .brand .mb-logo { margin:9px 2px 0 7px; }
+  .site .brand .mb-mark { width:41px; height:41px; }
+  .site .brand .cap-scroll { color:var(--muted); font-size:13px; font-weight:600; width:170px; max-width:46vw; }
+  @media (min-width:901px) { .site .brand .cap-scroll { width:120px; } .site .menu { gap:clamp(12px, 1.6vw, 24px); white-space:nowrap; } }
+  @media (min-width:901px) and (max-width:1080px) { .site .menu { font-size:13.5px; } .site .menu .btn { padding:10px 14px; } }
+  .site .ws-xmas { max-width:760px; margin:34px auto 0; padding:0 20px; }
+  .site .ws-sleigh { position:absolute; left:0; top:10px; width:230px; z-index:1; pointer-events:none; animation:ws-fly 22s linear infinite; }
+  @keyframes ws-fly { from { transform:translate3d(-240px,26px,0); } 75%, to { transform:translate3d(calc(100vw + 20px),-4px,0); } }
+  @media (max-width:900px) { .site .ws-sleigh { width:170px; top:4px; } .site .ws-xmas { margin-top:22px; } }
+  @media (prefers-reduced-motion: reduce) { .site .ws-sleigh { animation:none; transform:translate3d(8vw,10px,0); } }
