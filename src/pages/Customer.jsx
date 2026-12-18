@@ -10,7 +10,8 @@ import { FullCart } from '../fullCart'
 import { ShareApp } from '../share'
 import { Quiet } from '../guard'
 import { orderEta, quoteEta } from '../eta'
-import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
+import { ChristmasSky, isChristmas } from '../christmas'
+import { NAV_ICON, PickTiles, SearchHint, ShopShutter, ShutterStage } from '../bazar'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
@@ -95,8 +96,8 @@ export default function Customer({ user }) {
         </button>
       )}
       <BottomNav tab={shopId || trackId ? '' : tab} setTab={go} items={[
-        ['home', '🏠', nav.home], ['cart', '🛒', `${nav.cart}${cartCount ? ` (${cartCount})` : ''}`], ['orders', '📦', nav.orders],
-        ['account', '💳', nav.account], ['profile', '👤', nav.profile],
+        ['home', NAV_ICON.home, nav.home], ['cart', NAV_ICON.cart, `${nav.cart}${cartCount ? ` (${cartCount})` : ''}`], ['orders', NAV_ICON.orders, nav.orders],
+        ['account', NAV_ICON.account, nav.account], ['profile', NAV_ICON.profile, nav.profile],
       ]} />
     </FarProvider>
   )
@@ -143,6 +144,11 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
     if (!here) setLocOpen(true)
     setTimeout(() => shopListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
+  // A tile on the coloured part: open that kind of shop and bring its list into view.
+  function pickTile(id) {
+    setCat(id)
+    setTimeout(() => shopListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+  }
   useEffect(() => { if (nearbyAsk) { showNearby(); nearbyDone() } }, [nearbyAsk]) // eslint-disable-line react-hooks/exhaustive-deps
   const dq = useDeferredValue(q)
   const query = dq.trim()
@@ -188,7 +194,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
     <>
       {isChristmas() && <Quiet><ChristmasSky /></Quiet>}
       <LiveOrderCard db={db} user={user} t={t} openTrack={openTrack} />
-      <div className="gm-hero">
+      <div className={'gm-hero' + (!query && !cat ? ' decked' : '')}>
         <div className="gm-top">
           <button className="deliver-to" onClick={() => setLocOpen(true)}>
             <LocIcon />
@@ -206,13 +212,20 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
         <h2 className="gm-greet">{t.greet}<Quiet><NamasteIcon /></Quiet></h2>
         <div className="search">
           <span>🔍</span>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="" aria-label={t.search} />
+          {!q && <SearchHint lang={lang} />}
           {q && <button onClick={() => setQ('')}>✕</button>}
           {voiceSupported() && <button className="mic-btn" onClick={() => setVoice(true)} aria-label="Voice search" title="Voice search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.6" y="2.6" width="6.8" height="11.6" rx="3.4" fill="currentColor" /><path d="M5.4 11.2a6.6 6.6 0 0 0 13.2 0M12 17.8v3.4M8.8 21.2h6.4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
           </button>}
         </div>
       </div>
+      {!query && !cat && (
+        <div className="bz-deck">
+          <Quiet><ShutterStage lang={lang} /></Quiet>
+          <Quiet><PickTiles categories={CATEGORIES} shops={list} lang={lang} label={catLabel} onPick={pickTile} /></Quiet>
+        </div>
+      )}
       {!here && (
         <div className="warn loc-ask">
           <span>Set your delivery location to see the nearest shops first.</span>
@@ -222,7 +235,6 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       {locOpen && <DeliverySheet user={user} orders={db.orders} userId={user.id} onClose={() => setLocOpen(false)} />}
       {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
 
-      {!query && !cat && isChristmas() && <Quiet><ChristmasBanner /></Quiet>}
       {!query && !cat && (
         <div className="banner">
           <div>
@@ -414,7 +426,7 @@ function ShopPage({ db, cart, shopId, back }) {
   return (
     <>
       <button className="back" onClick={back}>← Back</button>
-      {shop.photoUrl && <img className="shop-cover" src={shop.photoUrl} alt={shop.name} />}
+      {shop.photoUrl && <ShopShutter open={shop.open}><img className="shop-cover" src={shop.photoUrl} alt={shop.name} /></ShopShutter>}
       <div className="shop-head" style={{ background: c?.color }}>
         <div className="shop-img big">{shop.icon}</div>
         <div>
