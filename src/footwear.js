@@ -49,6 +49,20 @@ export function shoesOf(p, list) {
   return list.filter((x) => x.shopId === p.shopId && key(x.name) === key(p.name) && parseShoe(x.unit))
     .sort((a, b) => rank(parseShoe(a.unit).size) - rank(parseShoe(b.unit).size))
 }
+// After one size is edited: its new photo goes to the other sizes of that colour (not over another
+// photo they have), and a new name goes to every colour and size so the item stays together.
+// -> [{ ids, name?, images? }]
+export function shareEdit(old, now, list) {
+  const same = shoesOf(old, list).filter((x) => x.id !== old.id)
+  const was = old.images?.[0] || '', is = now.images?.[0] || ''
+  const out = []
+  if (key(now.name) !== key(old.name) && same.length) out.push({ ids: same.map((x) => x.id), name: now.name.trim() })
+  const c = parseShoe(old.unit)?.colour
+  const photo = is && is !== was ? same.filter((x) => parseShoe(x.unit).colour === c && (x.images?.[0] || '') === was) : []
+  const bare = is ? same.filter((x) => parseShoe(x.unit).colour === c && !x.images?.[0] && !photo.includes(x)) : []
+  if (photo.length || bare.length) out.push({ ids: [...photo, ...bare].map((x) => x.id), images: now.images })
+  return out
+}
 // The customer sees one card per item (the first one in stock), not one per size.
 export function oneCardPerShoe(list) {
   const groups = new Map(), done = new Set(), out = []

@@ -993,6 +993,18 @@ export async function saveProduct(p) {
   return error ? { error: fail(error) } : { ok: true, id }
 }
 
+// The same name or photos for several products of one shop (all sizes of one shoe).
+export async function updateProducts(ids, { name, images }) {
+  const row = { updated_at: new Date().toISOString() }
+  if (name) row.name = name
+  if (images) { row.images = images.slice(0, 3); row.image_url = row.images[0] || null }
+  const { data, error } = await supabase.from('products').update(row).in('id', ids).select('*')
+  report(error)
+  if (data?.length) showSaved(data)
+  refresh()
+  return error ? { error: fail(error) } : { ok: true, count: data?.length || 0 }
+}
+
 // Many products at once (AI video scan): one insert, one refresh.
 // Each item: { name, price, mrp, unit, emoji, type, description, offer, barcode, stockQty, images, cost }
 export async function saveProductsBulk(shopId, list) {
