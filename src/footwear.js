@@ -95,3 +95,34 @@ export function shoeRows(v, price, images, have) {
     return { unit: shoeUnit(c, s), price: Number(v.sizes[s] || price), images: own ? [own, ...images.filter((u) => u !== own)].slice(0, 3) : images }
   })).filter((r) => !have(r.unit))
 }
+
+// One brand has many models ("Sparx sandals" for ₹789 and another for ₹369), so a colour + size that is
+// already in the shop is either another model (its own item) or a new price for the same item.
+// The person chooses: v.mode = 'new' (with v.model, its name or number) or 'price'.
+export function nextModel(name, products) {
+  const base = String(name || '').trim().replace(/ Model \d+$/i, '')
+  let n = 2
+  while (products.some((p) => key(p.name) === key(`${base} Model ${n}`))) n++
+  return { base, model: `Model ${n}` }
+}
+// -> { name, add: [rows], update: [rows with id], clash: how many are in the shop, was: their prices, ask: '' | 'choice' | 'model' }
+export function shoePlan(v, { name, price, images }, products) {
+  const rows = shoeRows(v, price, images, () => false)
+  const inShop = (n) => new Map(products.filter((p) => key(p.name) === key(n)).map((p) => [p.unit, p]))
+  const mine = inShop(name), own = [...mine.values()].find((p) => parseShoe(p.unit))?.name // keep the shop's spelling
+  const clash = Object.keys(v.sizes).length || Object.keys(v.colours).length ? rows.filter((r) => mine.has(r.unit)) : []
+  const rest = rows.filter((r) => !mine.has(r.unit))
+  const out = { name: (own || String(name || '')).trim(), add: rest, update: [], clash: clash.length, was: [...new Set(clash.map((r) => mine.get(r.unit).price))], ask: '' }
+  if (!clash.length) return out
+  if (v.mode === 'new') {
+    const { base, model } = nextModel(own || name, products)
+    const full = `${base} ${(v.model || '').trim() || model}`, taken = inShop(full)
+    return { ...out, name: full, add: rows, ask: rows.some((r) => taken.has(r.unit)) ? 'model' : '' }
+  }
+  if (v.mode === 'price') return { ...out, update: clash.map((r) => ({ ...r, id: mine.get(r.unit).id, mrp: mine.get(r.unit).mrp })) }
+  // Nothing chosen yet. Same price and some new sizes: only the new ones are added, no question.
+  const samePrice = clash.every((r) => !(r.price > 0) || mine.get(r.unit).price === r.price)
+  return { ...out, ask: rest.length && samePrice ? '' : 'choice' }
+}
+// The other colours and sizes of this item that have the same price (they can change together).
+export const samePriced = (p, list) => shoesOf(p, list).filter((x) => x.id !== p.id && x.price === p.price)

@@ -993,16 +993,41 @@ export async function saveProduct(p) {
   return error ? { error: fail(error) } : { ok: true, id }
 }
 
-// The same name or photos for several products of one shop (all sizes of one shoe).
-export async function updateProducts(ids, { name, images }) {
+// The same change for several products of one shop (all sizes of one shoe).
+export async function updateProducts(ids, { name, images, price, mrp, offer, description, stockQty, cost }) {
   const row = { updated_at: new Date().toISOString() }
   if (name) row.name = name
   if (images) { row.images = images.slice(0, 3); row.image_url = row.images[0] || null }
+  if (price !== undefined) row.price = Number(price)
+  if (mrp !== undefined) row.mrp = Number(mrp)
+  if (offer !== undefined) row.offer_text = offer.trim() || null
+  if (description !== undefined) row.description = description.trim() || null
+  if (stockQty !== undefined) row.stock_qty = stockQty === '' || stockQty == null ? null : Math.max(0, parseInt(stockQty, 10) || 0)
   const { data, error } = await supabase.from('products').update(row).in('id', ids).select('*')
+  if (!error && Number(cost) > 0) {
+    const r = await supabase.from('product_costs').upsert(ids.map((id) => ({ product_id: id, cost_price: Number(cost), updated_at: new Date().toISOString() })))
+    if (r.error) console.error(r.error)
+  }
   report(error)
   if (data?.length) showSaved(data)
   refresh()
   return error ? { error: fail(error) } : { ok: true, count: data?.length || 0 }
+}
+
+// Shoes already in the shop get the new price (and MRP, offer, stock, photo when given).
+// rows: [{ id, price, images }]; more: what is the same for all of them.
+export async function repriceShoes(rows, { mrp, ...more }) {
+  const groups = new Map()
+  for (const r of rows) {
+    const change = { ...more, price: r.price, mrp: Math.max(Number(mrp) || r.mrp || 0, r.price), ...(r.images.length ? { images: r.images } : {}) }
+    const k = JSON.stringify(change)
+    groups.set(k, { change, ids: [...(groups.get(k)?.ids || []), r.id] })
+  }
+  for (const { change, ids } of groups.values()) {
+    const r = await updateProducts(ids, change)
+    if (r.error) return r
+  }
+  return { ok: true, count: rows.length }
 }
 
 // Many products at once (AI video scan): one insert, one refresh.

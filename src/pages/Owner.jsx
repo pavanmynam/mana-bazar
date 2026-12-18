@@ -6,7 +6,7 @@ import {
   learnMaster, rejectOrder, prescriptionUrl, lookupMasterBarcode, offerMasterPhoto,
   setSelfDelivery, setShopSelfDeliveryToday, deliverWithPin, cancelOrderByShop,
   logoutOtherPhones, otherPhonesCount, OWNER_MAX_PHONES,
-  shopConfirmItems, saveProductsBulk, updateProducts,
+  shopConfirmItems, saveProductsBulk, updateProducts, repriceShoes,
 } from '../store'
 import { PeriodChips, inPeriod, summarize, paymentText, METHOD, fmtDate } from './reports'
 import { StatusBadge, BottomNav, Stat, useShowMore, ShowMore } from './ui'
@@ -21,7 +21,7 @@ import UpiQr from './UpiQr'
 import PotSizes from './PotSizes'
 import { POT_INCHES, isPotItem, isSizedItem, splitPotName, inchUnit, parseInch } from '../pots'
 import WeightRows from './WeightRows'
-import { isShoe, parseShoe, shoeRows, emptyShoe, shareEdit } from '../footwear'
+import { isShoe, parseShoe, shoePlan, samePriced, emptyShoe, shareEdit } from '../footwear'
 import ShoeOptions from './ShoeOptions'
 import { gramsOf, isWeighed, sellsByWeight, weightPrice } from '../weights'
 import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
@@ -446,20 +446,30 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   // Shoes, slippers, socks: all colours and sizes are added at once (src/footwear.js).
   const shoeNew = !!edit && !edit.id && isShoe(shop.category, edit.name)
   const shoe = edit?.shoe || emptyShoe
-  const shoeHave = (unit) => products.some((p) => sameName(p, edit.name) && p.unit === unit)
-  const shoeList = shoeNew ? shoeRows(shoe, edit.price, edit.images || [], shoeHave) : []
+  const shoeDo = shoeNew ? shoePlan(shoe, { name: edit.name, price: edit.price, images: edit.images || [] }, products) : null
+  const shoeList = shoeDo ? [...shoeDo.add, ...shoeDo.update] : []
+  const alike = edit?.id && parseShoe(edit.unit) ? samePriced(products.find((p) => p.id === edit.id) || edit, products) : []
   const manySizes = potSizes.length > 1 || wtList.length > 1 || shoeList.length > 1
 
   async function saveShoes() {
     if (!Object.keys(shoe.sizes).length) return alert('Sizes nokkandi (size lekapothe "Small / Big" lo Free nokkandi) · సైజులు నొక్కండి')
-    if (!shoeList.length) return alert('Ee colours, sizes already mee shop lo unnayi')
+    if (shoeDo.ask) {
+      document.getElementById('shoe-clash')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      return alert(shoeDo.ask === 'model' ? 'Ee model peru already undi. Vere model name / number pettandi' : 'Ivi already mee shop lo unnayi. "Vere model" leda "Ade item, price marchu" okati nokkandi')
+    }
     if (shoeList.some((r) => !(r.price > 0))) return alert('Price type cheyandi · ధర పెట్టండి')
     const one = shoeList.length === 1 // barcode belongs to one colour + size only
     const code = one ? (edit.barcode || '').trim() : ''
     if (code && products.some((p) => p.barcode === code)) return alert('Another product in your shop already has this barcode.')
     setPotBusy(true)
-    const r = await saveProductsBulk(shop.id, shoeList.map((x) => ({
-      name: edit.name.trim(), unit: x.unit, emoji: edit.emoji === '📦' ? '👟' : edit.emoji, type: edit.type, description: edit.description, offer: edit.offer,
+    if (Number(edit.mrp) && shoeList.some((x) => Number(edit.mrp) < x.price) && shoeList.every((x) => x.price === shoeList[0].price)) { setPotBusy(false); return alert('MRP cannot be less than the selling price') }
+    let r = { ok: true }
+    if (shoeDo.update.length) {
+      const typed = Object.fromEntries(['offer', 'description', 'stockQty', 'cost'].filter((k) => String(edit[k] ?? '').trim()).map((k) => [k, edit[k]]))
+      r = await repriceShoes(shoeDo.update, { mrp: edit.mrp, ...typed })
+    }
+    if (!r.error && shoeDo.add.length) r = await saveProductsBulk(shop.id, shoeDo.add.map((x) => ({
+      name: shoeDo.name, unit: x.unit, emoji: edit.emoji === '📦' ? '👟' : edit.emoji, type: edit.type, description: edit.description, offer: edit.offer,
       images: x.images, price: x.price, mrp: Math.max(Number(edit.mrp) || 0, x.price), barcode: code, stockQty: edit.stockQty, cost: edit.cost,
     })))
     setPotBusy(false)
@@ -573,6 +583,13 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
     if (r?.error) return
     const before = edit.id && products.find((p) => p.id === edit.id)
     for (const { ids, ...change } of before ? shareEdit(before, edit, products) : []) await updateProducts(ids, change)
+    if (before && edit.allSame && alike.length) {
+      const now = { price: Number(edit.price), mrp: Number(edit.mrp || edit.price), offer: edit.offer || '', stockQty: edit.stockQty ?? '', description: edit.description || '' }
+      const was = { price: before.price, mrp: before.mrp, offer: before.offer || '', stockQty: before.stockQty ?? '', description: before.description || '' }
+      const change = Object.fromEntries(Object.entries(now).filter(([k, v]) => String(v) !== String(was[k])))
+      if (change.price !== undefined) change.mrp = now.mrp
+      if (Object.keys(change).length) await updateProducts(alike.map((x) => x.id), change)
+    }
     // A new barcoded pack teaches the Mee Bazar barcode memory (next shop gets it filled).
     if (!edit.id && code) learnMaster(shop.category, { name: edit.name, unit: edit.unit, mrp: edit.mrp || edit.price, barcode: code, image: (edit.images || [])[0], emoji: edit.emoji, type: edit.type })
     // A catalog item that had no photo gets this one (first photo wins, for every shop).
@@ -624,13 +641,16 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
         )}
         {shoeNew && (
           <div className="span2">
-            <ShoeOptions key={edit.at || 'new'} value={shoe} price={edit.price} have={shoeHave}
+            <ShoeOptions key={edit.at || 'new'} name={edit.name} value={shoe} price={edit.price} plan={shoeDo} products={products}
               onChange={(v) => setEdit((e) => ({ ...e, shoe: typeof v === 'function' ? v(e.shoe || emptyShoe) : v }))} />
           </div>
         )}
         {edit.id && parseShoe(edit.unit) && (
           <div className="span2"><b>{edit.unit}</b><br />
-            <button type="button" className="btn sm" onClick={() => { setEdit({ ...empty, at: edit.id, name: edit.name, emoji: edit.emoji, type: edit.type, price: edit.price, mrp: edit.mrp, images: edit.images || [], description: edit.description || '', shoe: emptyShoe }); setMasterId(null); setHint('Inka unna colours, sizes nokki Save cheyandi. Mee shop lo unnavi malli add avvavu.') }}>➕ Inko colour / size add cheyandi</button></div>
+            <button type="button" className="btn sm" onClick={() => { setEdit({ ...empty, at: edit.id, name: edit.name, emoji: edit.emoji, type: edit.type, price: edit.price, mrp: edit.mrp, images: edit.images || [], description: edit.description || '', shoe: emptyShoe }); setMasterId(null); setHint('Colours, sizes nokki price petti Save cheyandi. Vere model ayina ikkade add cheyochu.') }}>➕ Inko colour / size / model</button>
+            {alike.length > 0 && (
+              <label className="check-row"><input type="checkbox" checked={!!edit.allSame} onChange={(e) => setEdit({ ...edit, allSame: e.target.checked })} /> Ikkada marchina price, MRP, offer, stock ₹{products.find((p) => p.id === edit.id)?.price} unna migatha {alike.length} colours / sizes ki kuda pettu · మిగతా {alike.length} కి కూడా ఇదే మార్పు</label>
+            )}</div>
         )}
         <label>Icon (emoji)<input value={edit.emoji} onChange={(e) => setEdit({ ...edit, emoji: e.target.value })} maxLength={4} /></label>
         {!potNew && !wtNew && <label>Selling Price ₹<input type="number" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>}
