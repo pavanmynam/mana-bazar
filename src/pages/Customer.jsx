@@ -1,5 +1,6 @@
 import { groupFishSizes, fishSizesOf } from '../fish'
 import { sellsByWeight, weightsOf, oneCardPerItem, pickKey } from '../weights'
+import { parseShoe, shoesOf, oneCardPerShoe, shoeSummary, sortSizes, sizeText, colourCss } from '../footwear'
 import { CopyUpi } from './UpiQr'
 import { shopQr, isUpiId } from '../upi'
 import { todayText, nextOpen } from '../hours'
@@ -161,7 +162,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
   const openIds = useMemo(() => new Set(shops.filter((s) => farOn || !isFar(kmOf.get(s.id))).map((s) => s.id)), [shops, kmOf, farOn])
   const index = useMemo(() => buildIndex(db.products.filter((p) => openIds.has(p.shopId) && sellable(p)), shops, CATEGORIES), [db.products, shops, openIds])
   const barcodeHits = query ? db.products.filter((p) => p.barcode && p.barcode === query && openIds.has(p.shopId) && sellable(p)) : []
-  const matchingProducts = query ? [...barcodeHits, ...searchProducts(index, query).map((r) => r.p).filter((p) => !barcodeHits.includes(p))] : []
+  const matchingProducts = query ? [...barcodeHits, ...oneCardPerShoe(searchProducts(index, query).map((r) => r.p).filter((p) => !barcodeHits.includes(p)))] : []
   useEffect(() => { setShowAll(false) }, [query])
 
   const hitShops = new Set(matchingProducts.map((p) => p.shopId))
@@ -267,7 +268,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
             {ranked.length === 0 && farList.length === 0 && <div className="empty">{t.noItems} "{q}". {t.tryAgain}</div>}
             <div className="products">
               {shown.map(({ p, s, km: d }) => (
-                <SearchHit key={p.id} p={p} s={s} km={d} cart={cart} openShop={openShop} />
+                <SearchHit key={p.id} p={p} s={s} km={d} cart={cart} openShop={openShop} pickSize={shoesOf(p, db.products).length > 1} />
               ))}
             </div>
             {ranked.length > shown.length && <button className="btn ghost block" onClick={() => setShowAll(true)}>Show more items</button>}
@@ -330,7 +331,7 @@ function ShopCard({ s, t, lang, hits, openShop }) {
 // " · opens 4 PM" for a shop that is closed by its timings ('' when the owner switched it off).
 const opensAt = (s) => { const n = s.on ? nextOpen(s.hours) : ''; return n ? ` · opens ${n}` : '' }
 
-function SearchHit({ p, s, km, cart, openShop }) {
+function SearchHit({ p, s, km, cart, openShop, pickSize }) {
   const { add, t: ft } = useFar()
   const n = cart?.shopId === p.shopId ? cart.items.find((x) => x.productId === p.id)?.qty || 0 : 0
   return (
@@ -339,12 +340,13 @@ function SearchHit({ p, s, km, cart, openShop }) {
       <div className="p-info">
         <span className={'hit-shop-top' + (s && !s.open ? ' closed' : '')}>🏪 {s?.name || 'Shop'}{km != null ? <em className={isFar(km) ? 'far-tag' : ''}> · 📍 {kmText(km)}{isFar(km) ? ` · ${ft.tag}` : ''}</em> : null}{s && !s.open ? <em> · Closed now</em> : null}</span>
         <b>{p.name}</b>
-        <small>{p.unit}</small>
+        <small>{pickSize ? `${parseShoe(p.unit).colour} · size enchukondi`.replace(/^ · /, '') : p.unit}</small>
         {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
         <div><span className="price">{money(p.price)}</span>{p.mrp > p.price && <s>{money(p.mrp)}</s>}</div>
       </div>
       {!p.inStock ? <span className="oos-tag">Out of stock</span>
         : !s?.open ? null
+          : pickSize ? <button className="btn add">Size ▾</button>
           : n === 0 ? <button className="btn add" onClick={(e) => { e.stopPropagation(); add(p, 1) }}>ADD</button>
             : (
               <div className="qty" onClick={(e) => e.stopPropagation()}>
@@ -378,7 +380,7 @@ function ShopPage({ db, cart, shopId, back }) {
   const pickWeight = (p) => setPicks((m) => ({ ...m, [pickKey(p)]: p.id }))
   const matching = groupFishSizes(all.filter((p) => (!type || p.type === type) &&
     (!query || p.name.toLowerCase().includes(query) || (p.type || '').toLowerCase().includes(query) || (p.barcode && p.barcode === q.trim()))))
-  const products = byWeight ? oneCardPerItem(matching, picks) : matching
+  const products = byWeight ? oneCardPerItem(matching, picks) : oneCardPerShoe(matching)
   const qty = (pid) => (cart?.shopId === shopId ? cart.items.find((x) => x.productId === pid)?.qty || 0 : 0)
   const c = CATEGORIES.find((x) => x.id === shop.category)
   // Show products grouped under their type, like sections in Zepto/Instamart.
@@ -452,14 +454,14 @@ function ShopPage({ db, cart, shopId, back }) {
                     <select className="wt-pick" value={p.id} aria-label={`${p.name} kg / grams`} onClick={(e) => e.stopPropagation()} onChange={(e) => pickWeight(matching.find((x) => x.id === e.target.value))}>
                       {weightsOf(p, matching).map((x) => <option key={x.id} value={x.id}>{x.unit} · {money(x.price)}{qty(x.id) ? ` · 🛒 ${qty(x.id)}` : ''}{x.inStock ? '' : ' · Out of stock'}</option>)}
                     </select>
-                  ) : <small>{p.unit}</small>}
+                  ) : <small>{shoesOf(p, matching).length > 1 ? shoeSummary(shoesOf(p, matching)) : p.unit}</small>}
                   {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
                   <div>
                     <span className="price">{money(p.price)}</span>
                     {p.mrp > p.price && <><s>{money(p.mrp)}</s><span className="off">{Math.round((1 - p.price / p.mrp) * 100)}% off</span></>}
                   </div>
                 </div>
-                {addControls(p)}
+                {shoesOf(p, matching).length > 1 ? (p.inStock ? (shop.open ? <button className="btn add">Size ▾</button> : closedTag) : <span className="oos-tag">Out of stock</span>) : addControls(p)}
               </div>
             ))}
           </div>
@@ -476,6 +478,18 @@ function ShopPage({ db, cart, shopId, back }) {
 function ProductDetail({ p, all, byWeight, onPick, controls, onClose }) {
   const sizes = byWeight ? weightsOf(p, all) : fishSizesOf(p, all) // same item in other sizes
   const [i, setI] = useState(0)
+  // Shoes: colour first, then size. Nothing can be added before a size is tapped, so a wrong size is never ordered.
+  const shoes = shoesOf(p, all)
+  const shoe = shoes.length > 1 ? parseShoe(p.unit) : null
+  const [sized, setSized] = useState(false)
+  const colours = shoe ? [...new Set(shoes.map((x) => parseShoe(x.unit).colour))] : []
+  const ofColour = shoe ? shoes.filter((x) => parseShoe(x.unit).colour === shoe.colour) : []
+  const mustSize = !!shoe && !sized && sortSizes(new Set(ofColour.map((x) => parseShoe(x.unit).size))).length > 1
+  const pickColour = (c) => {
+    const l = shoes.filter((x) => parseShoe(x.unit).colour === c), same = l.find((x) => parseShoe(x.unit).size === shoe.size)
+    setI(0); setSized(sized && !!same?.inStock)
+    onPick(same?.inStock ? same : l.find((x) => x.inStock) || l[0])
+  }
   const imgs = p.images || []
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -492,7 +506,17 @@ function ProductDetail({ p, all, byWeight, onPick, controls, onClose }) {
           </>
         ) : <div className="sheet-emoji">{p.emoji || '📦'}</div>}
         <h3>{p.name}</h3>
-        <p className="muted">{p.unit}{p.type ? ` · ${p.type}` : ''}</p>
+        <p className="muted">{mustSize ? shoeSummary(ofColour) : p.unit}{p.type ? ` · ${p.type}` : ''}</p>
+        {shoe && colours.length > 1 && (
+          <><b>Colour · రంగు</b><div className="chips fish-pick" aria-label="Colours">
+            {colours.map((c) => <button key={c} className={c === shoe.colour ? 'active' : ''} onClick={() => pickColour(c)}><i className="dot" style={{ background: colourCss(c) }} />{c || 'Other'}</button>)}
+          </div></>
+        )}
+        {shoe && ofColour.length > 1 && (
+          <><b>Size · సైజు</b><div className="chips fish-pick" aria-label="Sizes">
+            {ofColour.map((x) => <button key={x.id} disabled={!x.inStock} title={x.inStock ? '' : 'Out of stock'} className={!mustSize && x.id === p.id ? 'active' : ''} onClick={() => { setSized(true); onPick(x) }}>{sizeText(parseShoe(x.unit).size) || x.unit}</button>)}
+          </div></>
+        )}
         {sizes.length > 1 && (
           <div className="chips fish-pick" aria-label="Sizes">
             {sizes.map((x) => <button key={x.id} className={x.id === p.id ? 'active' : ''} onClick={() => onPick(x)}>{x.unit.replace(/^1 (?=pair|fish)/, '')} · {money(x.price)}</button>)}
@@ -504,7 +528,7 @@ function ProductDetail({ p, all, byWeight, onPick, controls, onClose }) {
             <span className="price big">{money(p.price)}</span>
             {p.mrp > p.price && <><s>{money(p.mrp)}</s><span className="off">{Math.round((1 - p.price / p.mrp) * 100)}% off</span></>}
           </div>
-          {controls(p)}
+          {mustSize && p.inStock ? <b className="error-text">Size select cheyandi · సైజు నొక్కండి</b> : controls(p)}
         </div>
         {p.description && <p className="sheet-desc">{p.description}</p>}
         {p.stockQty != null && p.stockQty <= 5 && p.inStock && <small className="error-text">Only {p.stockQty} left</small>}
@@ -949,7 +973,7 @@ function TrackOrder({ db, id, back }) {
         )}
       </div>
       <div className="card">
-        {o.items.map((i) => <div key={i.productId} className="cart-row"><span>{i.emoji} {i.name}{i.rx && <span className="rx-tag">℞</span>} × {i.qty}</span><b>{money(i.price * i.qty)}</b></div>)}
+        {o.items.map((i) => <div key={i.productId} className="cart-row"><span>{i.emoji} {i.name} {i.unit && <b className="it-unit">{i.unit}</b>}{i.rx && <span className="rx-tag">℞</span>} × {i.qty}</span><b>{money(i.price * i.qty)}</b></div>)}
         {o.rejectReason && <p className="warn">❌ {o.rejectReason}</p>}
         {o.prescriptionPath && <p className="muted">℞ Prescription sent to the shop</p>}
         <div className="bill">

@@ -1770,7 +1770,7 @@ export function toWaNumber(phone) {
 export function orderWhatsAppLink(order, shop) {
   const lines = [
     `🛍️ New Mee Bazar order #${order.code || order.id}`,
-    ...order.items.map((i) => `• ${i.name} x${i.qty}`),
+    ...order.items.map((i) => `• ${i.name}${i.unit ? ` (${i.unit})` : ''} x${i.qty}`),
     `Total: ${money(order.total)} (${order.payment})`,
     `Deliver to: ${order.address}`,
     order.note ? `Note: ${order.note}` : null,
