@@ -41,16 +41,18 @@ export function paymentText(o) {
 }
 
 // Totals for a set of orders. "Sales" counts delivered orders only, same as payouts.
-export function summarize(orders, commissionPct) {
+// commissionOf(order) -> { commission, charged } — see useWallet in Wallet.jsx.
+export function summarize(orders, commissionOf) {
   const delivered = orders.filter((o) => o.status === 'delivered')
   const itemSales = delivered.reduce((s, o) => s + o.itemTotal, 0)
-  const commission = Math.round((itemSales * commissionPct) / 100)
+  const commission = delivered.reduce((s, o) => s + commissionOf(o).commission, 0)
+  const charged = delivered.reduce((s, o) => s + commissionOf(o).charged, 0)
   return {
     orders: orders.length,
     delivered: delivered.length,
     cancelled: orders.filter((o) => CLOSED.includes(o.status)).length,
     gmv: delivered.reduce((s, o) => s + o.total, 0),
-    itemSales, commission, shopShare: itemSales - commission,
+    itemSales, commission, charged, shopShare: itemSales - charged,
     deliveryFees: delivered.reduce((s, o) => s + (o.deliveryFee || 0), 0),
     discounts: delivered.reduce((s, o) => s + (o.discount || 0), 0),
     online: delivered.filter((o) => o.payment !== 'COD').reduce((s, o) => s + o.total, 0),

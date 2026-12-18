@@ -18,13 +18,22 @@ const rupees = (p) => Math.round(p) / 100
 const now = () => new Date().toISOString()
 
 // What each side should get for one order, in paise.
-export function splitOrder(order, settings) {
+// commissionRs: what the shop wallet wrote down for this order (the shop's own %); without it, the common %.
+export function splitOrder(order, settings, commissionRs = null) {
   const items = paise(order.item_total)
-  const commission = Math.round((items * Number(settings.commission_percent || 0)) / 100)
+  const commission = commissionRs != null ? paise(commissionRs) : Math.round((items * Number(settings.commission_percent || 0)) / 100)
   const shop = items - commission
   // Rider pay is worked out per order by distance (orders.rider_pay); older orders fall back to the flat setting.
   const rider = order.delivery_partner_id ? paise(order.rider_pay ?? settings.partner_pay_per_order ?? 0) : 0
   return { shop, rider, total: paise(order.total), commission }
+}
+
+// The order's commission: its wallet line once delivered, before that the shop's own % (null = common %).
+export async function orderCommission(order) {
+  const [line] = await db(`wallet_entries?order_id=eq.${order.id}&select=commission`)
+  if (line) return Number(line.commission)
+  const [w] = await db(`shop_wallets?shop_id=eq.${order.shop_id}&select=commission_percent`)
+  return w?.commission_percent == null ? null : Math.round(Number(order.item_total) * Number(w.commission_percent)) / 100
 }
 
 // Take the payout row for this order+party so no one else sends it at the same time.
@@ -57,7 +66,7 @@ export async function settleOrder(orderId) {
   if (order.payment_method !== 'razorpay' || order.payment_status !== 'paid') return { order: order.code, skipped: 'Not an online-paid order (cash orders are settled by hand)' }
   if (!order.razorpay_payment_id) return { order: order.code, skipped: 'No Razorpay payment id on this order' }
 
-  const split = splitOrder(order, settings)
+  const split = splitOrder(order, settings, await orderCommission(order))
   const parties = [{ type: 'shop', id: order.shop_id, amount: split.shop }]
   if (order.delivery_partner_id && split.rider > 0) parties.push({ type: 'rider', id: order.delivery_partner_id, amount: split.rider })
 

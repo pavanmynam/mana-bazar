@@ -26,6 +26,7 @@ import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fi
 import { NameSuggest, PhotoStrip } from './NameSuggest'
 import { importPhoto } from '../productInfo'
 import FastScan from './FastScan'
+import { useWallet, OwnerWallet } from './Wallet'
 import { PushAsk, SoundAsk } from './alerts'
 import { startRing, stopRing } from '../fx'
 import { LegalLinks } from './Legal'
@@ -128,7 +129,10 @@ export default function Owner({ user }) {
             <b>{shop.open ? 'OPEN' : 'CLOSED'}</b>
           </label>
         </div>
-        {shop.on && !shop.open && (
+        {shop.pauseAt && shop.pauseAt <= Date.now() ? (
+          <div className="warn">⛔ Mee Bazar commission baaki undi, anduke kotha orders aagipoyayi. Recharge cheyagane malli vastayi.
+            {' '}<button className="link" onClick={() => setTab('dashboard')}>👛 Wallet open cheyandi</button></div>
+        ) : shop.on && !shop.open && (
           <div className="note">🕒 Shop timings prakaram ippudu CLOSED{nextOpen(shop.hours) ? <> · <b>{nextOpen(shop.hours)}</b> ki open avutundi</> : null} ({todayText(shop.hours)}).
             {' '}<button className="link" onClick={() => setTab('shop')}>Timings marchandi</button></div>
         )}
@@ -722,7 +726,8 @@ function Dashboard({ db, orders, shop }) {
   const [payouts, setPayouts] = useState(null)
   useEffect(() => { fetchShopPayouts(shop.id).then(setPayouts) }, [shop.id])
   const list = inPeriod(orders, period)
-  const sum = summarize(list, db.settings.commission)
+  const wallet = useWallet(db, shop.id)
+  const sum = summarize(list, wallet.commissionOf)
   const shown = list.filter((o) => method === 'all' || (method === 'cash' ? o.payment === 'COD' : o.payment !== 'COD'))
   const [limit, sentinel, more] = useShowMore(20, `${period}|${method}`)
   const pay = payouts && !payouts.error ? payouts.rows.filter((p) => list.some((o) => o.id === p.order_id)) : null
@@ -737,6 +742,7 @@ function Dashboard({ db, orders, shop }) {
   const nameOf = (id) => (db.users.find((u) => u.id === id)?.name || 'Customer').split(' ')[0]
   return (
     <>
+      <OwnerWallet db={db} shop={shop} wallet={wallet} />
       <PeriodChips value={period} onChange={setPeriod} />
       <div className="stats">
         <Stat icon="🧾" label="Orders" value={sum.orders} />
@@ -746,7 +752,7 @@ function Dashboard({ db, orders, shop }) {
       </div>
       <div className="card bill">
         <div><span>Sales (delivered items)</span><span>{money(sum.itemSales)}</span></div>
-        <div><span>Mee Bazar commission ({db.settings.commission}%)</span><span>− {money(sum.commission)}</span></div>
+        <div><span>Mee Bazar commission</span><span>− {money(sum.charged)}</span></div>
         <div className="total"><span>Your Earnings</span><span>{money(sum.shopShare)}</span></div>
         <div><span>Paid online / UPI</span><span>{money(sum.online)}</span></div>
         <div><span>Paid in cash</span><span>{money(sum.cash)}</span></div>
@@ -769,7 +775,7 @@ function Dashboard({ db, orders, shop }) {
       {shown.length === 0 && <div className="empty">No orders in this period</div>}
       <div className="card tx-list">
         {shown.slice(0, limit).map((o) => {
-          const share = o.status === 'delivered' ? o.itemTotal - Math.round((o.itemTotal * db.settings.commission) / 100) : 0
+          const share = o.status === 'delivered' ? o.itemTotal - wallet.commissionOf(o).charged : 0
           const po = pay?.find((p) => p.order_id === o.id)
           return (
             <div key={o.id} className="tx-row">
