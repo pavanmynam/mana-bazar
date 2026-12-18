@@ -1811,19 +1811,6 @@ export function distanceKm(lat1, lng1, lat2, lng2) {
   const a = Math.sin(dLat / 2) ** 2 + Math.cos((lat1 * Math.PI) / 180) * Math.cos((lat2 * Math.PI) / 180) * Math.sin(dLng / 2) ** 2
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
-// Shop's own prep/pack time (shop.eta) plus a simple travel estimate from
-// distance (avg ~20 km/h local delivery speed), rounded to a 5-min slot.
-export function etaWithDistance(baseEta, km) {
-  if (km == null) return { min: baseEta, max: baseEta + 10 }
-  const travel = Math.round((km / 20) * 60)
-  const min = Math.ceil((baseEta + travel) / 5) * 5
-  return { min, max: min + 10 }
-}
-export function slotLabel(min) {
-  const d = new Date(Date.now() + min * 60000)
-  return d.toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' })
-}
-
 export const money = (n) => '₹' + Number(n || 0).toLocaleString('en-IN')
 export const timeAgo = (t) => {
   const m = Math.round((Date.now() - t) / 60000)
