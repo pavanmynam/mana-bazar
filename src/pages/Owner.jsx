@@ -24,7 +24,7 @@ import WeightRows from './WeightRows'
 import { gramsOf, isWeighed, sellsByWeight, weightPrice } from '../weights'
 import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
 import { NameSuggest, PhotoStrip } from './NameSuggest'
-import { importPhoto } from '../productInfo'
+import { importPhoto, masterFor } from '../productInfo'
 import FastScan from './FastScan'
 import { useWallet, OwnerWallet } from './Wallet'
 import { PushAsk, SoundAsk } from './alerts'
@@ -411,6 +411,13 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   const [findPhoto, setFindPhoto] = useState(false)
   const [masterId, setMasterId] = useState(null) // master item the form was filled from (teach its photo)
 
+  // The catalog already has a photo of an item with this very name: offer it, so nobody takes it again.
+  const [catalog, setCatalog] = useState([])
+  useEffect(() => { if (edit) masterFor(shop.category).then(setCatalog) }, [!edit, shop.category]) // eslint-disable-line react-hooks/exhaustive-deps
+  const typed = (edit?.name || '').trim().toLowerCase()
+  const inCatalog = typed ? catalog.find((m) => m.image && m.name.trim().toLowerCase() === typed) : null
+  const catalogPhoto = inCatalog && !(edit.images || []).includes(inCatalog.image) ? inCatalog : null
+
   // Copy a web photo into our storage and put it first in the form's photos.
   async function addWebPhoto(url, forId) {
     setPhotoBusy(true)
@@ -642,6 +649,11 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
         findPhoto
           ? <PhotoStrip q={edit.name} onPhoto={(u) => { setEdit((e) => ({ ...e, images: [u, ...(e.images || [])].slice(0, 3) })); setFindPhoto(false) }} />
           : <button type="button" className="btn sm" onClick={() => setFindPhoto(true)}>🔍 Find photo online</button>
+      )}
+      {catalogPhoto && (
+        <button type="button" className="btn block" onClick={() => { setEdit((e) => ({ ...e, images: [catalogPhoto.image, ...(e.images || [])].slice(0, 3) })); setFindPhoto(false) }} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <img src={catalogPhoto.image} alt="" width={44} height={44} style={{ objectFit: 'cover', borderRadius: 8 }} /> Catalog lo photo undi. Idi vadandi, malli teeyakkarledu
+        </button>
       )}
       <MultiPhotoPicker max={3} images={edit.images || []} onChange={(images) => setEdit((e2) => ({ ...e2, images }))} />
       {!potSizes.length && !wtNew && Number(edit.cost) > 0 && Number(edit.price) > 0 && (

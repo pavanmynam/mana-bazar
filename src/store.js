@@ -1154,10 +1154,25 @@ export async function adminSetSales(userId, on, target = 0) {
   return error ? fail(error) : null
 }
 
-// Shop owner's photo fills a master item that has no photo yet (first one wins).
-export async function offerMasterPhoto(masterId, url) {
+// Our own photo (taken in a shop) or one from the internet?
+export const isWebPhoto = (url) => /^https:\/\/[a-z]+\.wikimedia\.org\//.test(url || '')
+// BDM / admin: their camera photo may take the place of an internet photo in the catalog.
+export const isFieldStaff = () => myRole === 'sales' || myRole === 'admin'
+// Admin: photographed shop items that the catalog does not have yet.
+export async function photoSuggestions() {
+  const { data, error } = await supabase.rpc('admin_photo_suggestions')
+  if (error) { console.warn(error); return [] }
+  return data.map((r) => ({ category: r.category_id, name: r.name, unit: r.unit || '', mrp: r.price == null ? '' : Number(r.price), emoji: r.emoji || '📦', type: r.type || '', image: r.image, shop: r.shop }))
+}
+export async function skipSuggestion(x) {
+  const { error } = await supabase.from('master_skips').upsert({ category_id: x.category, name_key: x.name.trim().toLowerCase() }, { onConflict: 'category_id,name_key', ignoreDuplicates: true })
+  return error ? { error: fail(error) } : { ok: true }
+}
+// A shop's photo fills a master item that has no photo yet (first one wins).
+// real = taken by staff just now: it may also replace an internet photo.
+export async function offerMasterPhoto(masterId, url, real = false) {
   if (!masterId || !url) return
-  const { error } = await supabase.rpc('master_offer_photo', { p_master: masterId, p_url: url })
+  const { error } = await supabase.rpc('master_offer_photo', { p_master: masterId, p_url: url, p_real: real })
   if (error) console.warn(error)
 }
 
