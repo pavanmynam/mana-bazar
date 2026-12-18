@@ -5,6 +5,7 @@
 // a tap / search button, never on every keystroke.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { updateUser } from './store'
+import { PinSheet } from './pinMap'
 
 const KEY = 'manabazar_location_v1'
 const read = () => { try { return JSON.parse(localStorage.getItem(KEY)) } catch { return null } }
@@ -52,16 +53,29 @@ export async function searchPlaces(q) {
 }
 
 // Precise GPS fix (phones: real GPS; laptops: Wi-Fi/IP guess, can be far off).
+// Indoors an exact GPS fix can take very long: take it as soon as it is good (30 m),
+// or the best one after 8 seconds.
 export function gpsFix() {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) return reject(new Error('Location is not available on this device'))
-    navigator.geolocation.getCurrentPosition(
-      (p) => resolve({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }),
-      (e) => reject(new Error(e.code === 1
-        ? 'Location permission is blocked. Allow location for this site in your browser settings, or search your area below.'
-        : 'Could not get your location. Please search your area below.')),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    )
+    const geo = navigator.geolocation
+    let best = null, over = false, id = null, timer = null
+    const end = (done) => { if (over) return; over = true; clearTimeout(timer); if (id != null) geo.clearWatch(id); done() }
+    const no = (e) => reject(new Error(e?.code === 1
+      ? 'Location permission is blocked. Allow location for this site in your browser settings, or search your area below.'
+      : 'Could not get your location. Please search your area below.'))
+    const got = (p) => {
+      const f = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: Math.round(p.coords.accuracy) }
+      if (!best || f.accuracy < best.accuracy) best = f
+      return best
+    }
+    id = geo.watchPosition((p) => { if (got(p).accuracy <= 30) end(() => resolve(best)) }, (e) => { if (e.code === 1) end(() => no(e)) }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 })
+    if (over) geo.clearWatch(id)
+    timer = setTimeout(() => {
+      if (best) return end(() => resolve(best))
+      // No satellites in here: the quick network location.
+      geo.getCurrentPosition((p) => end(() => resolve(got(p))), (e) => end(() => no(e)), { enableHighAccuracy: false, timeout: 7000, maximumAge: 60000 })
+    }, 8000)
   })
 }
 
@@ -83,6 +97,7 @@ export function LocationSheet({ userId, onClose, required, note, onSaved, onPick
   const [msg, setMsg] = useState('')
   const [q, setQ] = useState('')
   const [results, setResults] = useState(null)
+  const [map, setMap] = useState(false)
   const [pending, setPending] = useState(null) // gps result waiting for confirmation when inaccurate
 
   async function useGps() {
@@ -139,6 +154,8 @@ export function LocationSheet({ userId, onClose, required, note, onSaved, onPick
             <b>📍 {r.label}</b><small>{r.detail}</small>
           </button>
         ))}
+        <button type="button" className="btn ghost block" onClick={() => setMap(true)}>🗺️ Set the place on the map</button>
+        {map && <PinSheet title="📍 Delivery location" start={current} search={q} onClose={() => setMap(false)} onPick={(p) => save({ ...p, source: 'search' })} />}
         <small className="muted osm">Map data © OpenStreetMap contributors</small>
       </div>
     </div>

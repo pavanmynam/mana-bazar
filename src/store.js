@@ -944,7 +944,22 @@ export async function updateShop(id, patch) {
   if ('upi_id' in row && !row.upi_id) row.upi_id = null
   const { error } = await supabase.from('shops').update(row).eq('id', id)
   report(error)
-  await refresh()
+  // Show the change at once; the full reload runs behind it. (Waiting for the reload
+  // made every photo, document and location save take seconds while adding a shop.)
+  if (!error) {
+    const time = (v) => (v ? Date.parse(v) : null)
+    const now = Object.fromEntries(Object.entries(patch).filter(([k]) => SHOP_FIELDS[k] && k !== 'open'))
+    if ('open' in patch) now.on = patch.open
+    for (const k of ['bdmEditUntil', 'selfDeliveryUntil']) if (k in now) now[k] = time(now[k])
+    db = { ...db, shops: db.shops.map((s) => {
+      if (s.id !== id) return s
+      const n = { ...s, ...now }
+      return { ...n, open: shopOpen(n.on, n.hours, n.pauseAt) }
+    }) }
+    patchCount++ // a reload that started before this save re-reads
+    emit()
+  }
+  refresh()
   return error ? fail(error) : null
 }
 
@@ -1261,7 +1276,7 @@ const randomName = (ext) => `${Date.now()}-${Math.random().toString(36).slice(2,
 export async function uploadPhoto(file) {
   if (!session.userId) return { error: 'Please login again' }
   if (file.size > 15 * 1024 * 1024) return { error: 'Photo is too big (max 15 MB)' }
-  const body = await shrinkImage(file)
+  const body = file.small ? file : await shrinkImage(file) // small: already cut to size on the crop screen
   const path = `${session.userId}/${randomName('jpg')}`
   const { error } = await supabase.storage.from('product-images').upload(path, body, { contentType: 'image/jpeg', upsert: false })
   if (error) return { error: fail(error) }
@@ -1274,7 +1289,7 @@ export async function uploadKycDoc(file, type, folderId) {
   if (!session.userId) return { error: 'Please login again' }
   if (file.size > 10 * 1024 * 1024) return { error: 'File is too big (max 10 MB)' }
   const isPdf = file.type === 'application/pdf'
-  const body = isPdf ? file : await shrinkImage(file, 1800, 0.85)
+  const body = isPdf ? file : await shrinkImage(file, 1600, 0.75) // still easy to read, about half the upload
   const path = `${folderId || session.userId}/${randomName(isPdf ? 'pdf' : 'jpg')}`
   const { error } = await supabase.storage.from('kyc-docs').upload(path, body, { contentType: isPdf ? 'application/pdf' : 'image/jpeg' })
   if (error) return { error: fail(error) }
@@ -1368,7 +1383,6 @@ export const addToWallet = (shopId, amount, note) => walletRpc('admin_wallet_add
 export const commissionReceived = (entryId, ok = true, amount = null) => walletRpc('admin_commission_received', { p_entry: entryId, p_ok: ok, p_amount: amount })
 export const setShopCommission = (shopId, percent) => walletRpc('admin_set_commission', { p_shop: shopId, p_percent: percent })
 // BDM: read (percent = null) or note the % the owner agreed to; admin decides.
-export const salesCommission = (shopId, percent = null) => walletRpc('sales_commission', { p_shop: shopId, p_percent: percent })
 export async function saveWalletSettings(p) {
   const { error } = await supabase.from('settings').update({ wallet_enabled: p.walletOn, wallet_free_days: p.walletFreeDays,
     wallet_due_limit: p.walletDueLimit, wallet_due_days: p.walletDueDays, wallet_bdm_sets: p.walletBdmSets }).eq('id', 1)

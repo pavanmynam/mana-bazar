@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CATEGORIES, fetchMaster, searchMaster, saveProductsBulk, repriceShoes, uploadPhoto, offerMasterPhoto, isFieldStaff, isWebPhoto } from '../store'
+import { cropPhoto } from '../crop'
 import PriceRule, { priceFromRule } from './PriceRule'
 import { PhotoStrip } from './NameSuggest'
 import SizeInput from './SizeInput'
@@ -154,13 +155,14 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
   }
 
   async function addPhoto(x, e) {
-    const file = e.target.files?.[0]
+    const raw = e.target.files?.[0]
     e.target.value = ''
+    const file = raw && await cropPhoto(raw)
     if (!file) return
     set(x.id, { busy: true })
     const r = await uploadPhoto(file)
     if (r.error) { set(x.id, { busy: false }); return alert(r.error) }
-    set(x.id, { image: r.url, busy: false })
+    set(x.id, { image: r.url, busy: false, own: true })
     offerMasterPhoto(x.id, r.url, true)
   }
 
@@ -343,13 +345,19 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
                       onSizes={(sizes) => set(x.id, { pot: { ...x.pot, sizes }, on: true })} />
                   )}
                 </div>
-                {isWebPhoto(x.image) && isFieldStaff() && (
+                {!x.on && isWebPhoto(x.image) && isFieldStaff() && (
                   <label className="btn sm" title="This is an internet photo. Take a real one for every shop." style={{ cursor: 'pointer', margin: 0 }}>
                     {x.busy ? '⏳' : '📷'}<input type="file" accept="image/*" onChange={(e) => addPhoto(x, e)} hidden />
                   </label>
                 )}
                 {!x.image && <button type="button" className="btn sm" onClick={() => set(x.id, { findPhoto: !x.findPhoto })} aria-label="Find photo online">🔍</button>}
               </div>
+              {x.on && (!x.image || x.own || isWebPhoto(x.image)) && (
+                <div className="pick-photo">
+                  <label className="btn">{x.busy ? '⏳' : '📷'} Camera<input type="file" accept="image/*" capture="environment" disabled={x.busy} onChange={(e) => addPhoto(x, e)} hidden /></label>
+                  <label className="btn">{x.busy ? '⏳' : '🖼️'} Upload photo<input type="file" accept="image/*" disabled={x.busy} onChange={(e) => addPhoto(x, e)} hidden /></label>
+                </div>
+              )}
               {!x.image && x.findPhoto && <PhotoStrip q={x.name} onPhoto={(u) => { set(x.id, { image: u, findPhoto: false }); offerMasterPhoto(x.id, u) }} />}
               {x.dup
                 ? <small className="muted">✔ Already in your shop</small>

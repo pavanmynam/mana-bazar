@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  money, fetchWallets, requestRecharge, decideRecharge, addToWallet, commissionReceived, setShopCommission, saveWalletSettings, salesCommission, upiPayLink, upiQrImage,
+  money, fetchWallets, requestRecharge, decideRecharge, addToWallet, commissionReceived, setShopCommission, saveWalletSettings, upiPayLink, upiQrImage,
 } from '../store'
 import { fmtDate } from './reports'
 import { Stat, useShowMore, ShowMore } from './ui'
@@ -68,9 +68,12 @@ export function OwnerWallet({ db, shop, wallet }) {
   const [open, setOpen] = useState(false)
   const [pay, setPay] = useState(false)
   const s = db.settings
+  // The owner sees nothing about commission until it is really taken:
+  // the wallet is on and a % is agreed with this shop, or the shop owes money.
+  const balance = wallet.wallets.get(shop.id)?.balance || 0
+  if (!(s.walletOn && wallet.agreedOf(shop.id) != null) && balance >= 0) return null
   if (wallet.err) return <div className="card"><b>👛 Wallet</b><br /><small className="error-text">{wallet.err}</small></div>
   if (!wallet.ready) return null
-  const balance = wallet.wallets.get(shop.id)?.balance || 0
   const pct = wallet.percentOf(shop.id)
   const freeTill = shop.createdAt + s.walletFreeDays * DAY
   const waiting = wallet.recharges.filter((r) => r.status === 'pending')
@@ -153,32 +156,6 @@ function Recharge({ db, shop, due, onClose, onDone }) {
         <button type="button" className="btn ghost" onClick={onClose}>Cancel</button>
         <button type="button" className="btn primary" disabled={busy || !link} onClick={paid}>{busy ? 'Sending…' : `✅ ${money(n)} pay chesanu`}</button>
       </div>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------- BDM
-// Note the % the owner agreed to. The admin sees it and sets the real one.
-export function SalesCommission({ shop }) {
-  const [now, setNow] = useState(null)
-  const [val, setVal] = useState('')
-  const [msg, setMsg] = useState('')
-  useEffect(() => { salesCommission(shop.id).then((r) => { if (r.data) setNow(r.data) }) }, [shop.id])
-  const n = Number(val)
-  const ok = val !== '' && n >= 0 && n <= 50
-  async function save() {
-    const r = await salesCommission(shop.id, n)
-    if (r.error) return setMsg(r.error)
-    setNow(r.data); setVal(''); setMsg(r.data.direct ? 'Saved ✓ Commission fix ayyindi' : 'Saved ✓ Admin ki vellindi')
-  }
-  return (
-    <div className="card form">
-      <b>🤝 Commission — owner entha istanannaru?</b>
-      {now && <div><small className="muted">Ippudu: <b>{now.percent == null ? 'inka fix avvaledu' : `${Number(now.percent)}%`}</b>{now.asked != null ? <> · Owner annadi: <b>{Number(now.asked)}%</b> (admin confirm cheyali)</> : ''}</small></div>}
-      <div className="chips">{[5, 8, 10, 12, 15].map((v) => <button type="button" key={v} className={val !== '' && n === v ? 'active' : ''} onClick={() => { setVal(String(v)); setMsg('') }}>{v}%</button>)}</div>
-      <label>Vere %<input type="number" min="0" max="50" step="0.5" value={val} onChange={(e) => { setVal(e.target.value); setMsg('') }} /></label>
-      {msg && <small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small>}
-      <button type="button" className="btn primary block" disabled={!ok} onClick={save}>Save</button>
     </div>
   )
 }
@@ -318,7 +295,6 @@ function WalletSwitch({ s }) {
         <label>Stop orders when due ₹ (0 = never)<input type="number" min="0" value={f.walletDueLimit} onChange={set('walletDueLimit')} /></label>
         <label>…or not paid for days (0 = never)<input type="number" min="0" value={f.walletDueDays} onChange={set('walletDueDays')} /></label>
       </div>
-      <label className="check-row"><input type="checkbox" checked={f.walletBdmSets} onChange={(e) => setF({ ...f, walletBdmSets: e.target.checked })} /> BDM can set the shop's % (no admin confirm)</label>
       <small className="muted">The days count only while ₹100 or more is due.</small>
       {msg && <small className={msg.includes('✓') ? 'muted' : 'error-text'}>{msg}</small>}
       <button className="btn" disabled={busy} onClick={() => save(s.walletOn)}>Save</button>

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { cropPhoto } from '../crop'
+import { ShopPlace } from '../pinMap'
 import { updateShop, uploadPhoto, uploadKycDoc, kycDocUrl, saveRiderKyc, CATEGORIES } from '../store'
 
 // Which licence each department needs (shown to the owner and the admin).
@@ -58,7 +60,7 @@ export function DocChecklist({ category, docs, busyType, onUpload, onNo, onUndo,
       </span>
     </div>
   ))
-  const Pick = ({ t }) => <DocSourceButtons busy={busyType === t} onPick={(e) => onUpload(e, t)} />
+  const Pick = ({ t }) => <DocSourceButtons busy={[].concat(busyType || []).includes(t)} onPick={(e) => onUpload(e, t)} />
   const extra = list.filter((d) => !d.none && !requiredDocs(category).includes(d.type) && !optionalDocs(category).includes(d.type))
   return (
     <div className="doc-list">
@@ -113,6 +115,11 @@ export function PhotoPicker({ url, onChange, label = 'Add photo', big }) {
   async function pick(e) {
     const file = e.target.files?.[0]
     e.target.value = ''
+    if (file) put(file)
+  }
+  // Crop first, then upload. Also for the photo that is already there (its url).
+  async function put(src) {
+    const file = await cropPhoto(src)
     if (!file) return
     setBusy(true)
     const r = await uploadPhoto(file)
@@ -130,6 +137,7 @@ export function PhotoPicker({ url, onChange, label = 'Add photo', big }) {
       <div className="photo-src">
         <label className="btn">📷 Camera<input type="file" accept="image/*" capture="environment" onChange={pick} hidden /></label>
         <label className="btn">🖼️ Gallery<input type="file" accept="image/*" onChange={pick} hidden /></label>
+        {url && <button type="button" className="btn" disabled={busy} onClick={() => put(url)}>✂️ Crop</button>}
       </div>
     </div>
   )
@@ -142,15 +150,27 @@ export function MultiPhotoPicker({ images, onChange, max = 3 }) {
     const files = [...(e.target.files || [])].slice(0, max - images.length)
     e.target.value = ''
     if (!files.length) return
-    setBusy(true)
     const urls = []
-    for (const f of files) {
+    const cut = []
+    for (const f of files) { const c = await cropPhoto(f); if (c) cut.push(c) }
+    if (!cut.length) return
+    setBusy(true)
+    for (const f of cut) {
       const r = await uploadPhoto(f)
       if (r.error) { alert(r.error); break }
       urls.push(r.url)
     }
     setBusy(false)
     onChange([...images, ...urls].slice(0, max))
+  }
+  async function recrop(u) {
+    const file = await cropPhoto(u)
+    if (!file) return
+    setBusy(true)
+    const r = await uploadPhoto(file)
+    setBusy(false)
+    if (r.error) return alert(r.error)
+    onChange(images.map((x) => (x === u ? r.url : x)))
   }
   const move = (i) => { const a = [...images]; const [x] = a.splice(i, 1); a.unshift(x); onChange(a) }
   return (
@@ -160,6 +180,7 @@ export function MultiPhotoPicker({ images, onChange, max = 3 }) {
           <img src={u} alt="" onClick={() => move(i)} title="Tap to make cover photo" />
           {i === 0 && <span className="mp-cover">Cover</span>}
           <button type="button" onClick={() => onChange(images.filter((x) => x !== u))} aria-label="Remove photo">✕</button>
+          <button type="button" className="mp-crop" disabled={busy} onClick={() => recrop(u)} aria-label="Crop photo">✂️</button>
         </div>
       ))}
       {images.length < max && (
@@ -230,6 +251,8 @@ export function ShopProfileEditor({ shop }) {
       <b>Shop photo</b>
       <small className="muted">A clear photo of the shop front with the name board. Customers see this.</small>
       <PhotoPicker big url={f.photoUrl} onChange={(u) => setF({ ...f, photoUrl: u })} label="Add shop photo" />
+
+      <ShopPlace lat={shop.lat} lng={shop.lng} address={shop.address} onChange={(p) => updateShop(shop.id, p)} />
 
       <label>Department<input value={(CATEGORIES.find((c) => c.id === shop.category) || {}).name || shop.category} disabled /></label>
       <label>About your shop

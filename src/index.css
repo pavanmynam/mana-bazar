@@ -1080,3 +1080,40 @@ a.share-wa { text-decoration: none; }
 .shoe-clash label { display: flex; gap: 10px; align-items: flex-start; margin: 0; font-weight: 500; }
 .shoe-clash input[type=radio] { width: 20px; height: 20px; margin: 2px 0 0; flex: none; }
 .shoe-clash label.model { display: grid; gap: 4px; font-weight: 700; }
+
+/* photo crop screen */
+.crop { position: fixed; inset: 0; z-index: 1100; background: #14121f; color: #fff; display: flex; flex-direction: column; padding: env(safe-area-inset-top) 0 calc(12px + env(safe-area-inset-bottom)); user-select: none; -webkit-user-select: none; }
+.crop-top { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; }
+.crop-top button { width: 40px; height: 40px; text-align: center; font-size: 18px; }
+.crop-mid { flex: 1; min-height: 0; display: grid; place-items: center; padding: 18px; container-type: size; }
+.crop-area { position: relative; touch-action: none; width: min(100cqw - 36px, (100cqh - 36px) * var(--ratio)); aspect-ratio: var(--ratio); }
+.crop-area canvas { width: 100%; height: 100%; display: block; }
+.crop-box { position: absolute; border: 2px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.4); cursor: move; touch-action: none; }
+.crop-box::before { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.35)) 0 33.3%/100% 1px no-repeat, linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.35)) 0 66.6%/100% 1px no-repeat, linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.35)) 33.3% 0/1px 100% no-repeat, linear-gradient(rgba(255,255,255,.35),rgba(255,255,255,.35)) 66.6% 0/1px 100% no-repeat; }
+.crop-area { overflow: visible; }
+.crop-area canvas { clip-path: inset(0); }
+.crop-box i { position: absolute; width: 44px; height: 44px; touch-action: none; display: grid; place-items: center; }
+.crop-box i::after { content: ''; width: 20px; height: 20px; border-radius: 50%; background: var(--sun); border: 3px solid #fff; box-sizing: border-box; }
+.crop-box .tl { left: -23px; top: -23px; } .crop-box .tr { right: -23px; top: -23px; }
+.crop-box .bl { left: -23px; bottom: -23px; } .crop-box .br { right: -23px; bottom: -23px; }
+.crop-hint { text-align: center; opacity: .8; padding: 4px 12px; }
+.crop-tools { display: flex; gap: 8px; justify-content: center; padding: 10px 12px; }
+.crop-tools button { padding: 9px 12px; border-radius: 10px; background: rgba(255,255,255,.12); font-size: 13px; font-weight: 600; }
+.crop-tools button.on { background: #fff; color: var(--brand); }
+.crop-end { display: flex; gap: 10px; padding: 0 16px; } .crop-end .btn { flex: 1; } .crop-end .ghost { color: var(--ink); }
+.mp-item button.mp-crop { top: auto; right: auto; bottom: -6px; left: -6px; width: 26px; height: 26px; background: #fff; border: 1px solid var(--line); font-size: 13px; text-align: center; padding: 0; }
+
+/* place by hand on the map */
+.pin-back { z-index: 960; }
+.pin-sheet { display: grid; gap: 10px; }
+.pin-map { position: relative; height: min(44vh, 360px); border-radius: 16px; overflow: hidden; isolation: isolate; background: var(--bg); }
+.pin-map > div { width: 100%; height: 100%; }
+.pin-map > span { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -92%); font-size: 38px; line-height: 1; z-index: 600; pointer-events: none; filter: drop-shadow(0 3px 3px rgba(0,0,0,.35)); }
+.shop-place { display: grid; gap: 6px; }
+.pick-photo { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.pick-photo .btn { flex: 1; text-align: center; cursor: pointer; padding: 7px 8px; font-size: 13px; border: 1px solid var(--line); background: var(--bg); margin: 0; }
+.shoe-photos .ph-src { display: flex; gap: 4px; } .shoe-photos .ph-src label { width: 29px; font-size: 15px; border: 1px solid var(--line); border-radius: 8px; padding: 3px 0; background: #fff; }
+.shoe-photos > div { display: grid; justify-items: center; gap: 3px; width: 62px; text-align: center; }
+.photo-src > .btn { margin: 0; }
+.pin-sheet .promo-row { margin: 0; } .pin-sheet .promo-row input { text-transform: none; }
+.loc-sheet > .btn.block { margin-top: 10px; }
