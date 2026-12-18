@@ -3,7 +3,7 @@ import { updateShop, uploadPhoto, uploadKycDoc, kycDocUrl, saveRiderKyc, CATEGOR
 
 // Which licence each department needs (shown to the owner and the admin).
 export function licenceFor(category) {
-  const food = ['restaurant', 'bakery', 'sweets', 'dairy', 'fruits', 'grocery', 'supermarket']
+  const food = ['restaurant', 'bakery', 'sweets', 'dairy', 'fruits', 'meat', 'grocery', 'supermarket']
   if (category === 'medical') return { key: 'drugLicense', label: 'Drug Licence number', doc: 'drug_licence' }
   if (food.includes(category)) return { key: 'fssai', label: 'FSSAI number', doc: 'fssai' }
   return { key: 'tradeLicense', label: 'Trade Licence number (optional)', doc: 'trade_licence' }

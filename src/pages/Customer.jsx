@@ -1,5 +1,5 @@
 import { groupFishSizes, fishSizesOf } from '../fish'
-import { weightsOf, oneCardPerItem, pickKey } from '../weights'
+import { sellsByWeight, weightsOf, oneCardPerItem, pickKey } from '../weights'
 import { CopyUpi } from './UpiQr'
 import { shopQr, isUpiId } from '../upi'
 import { todayText, nextOpen } from '../hours'
@@ -374,7 +374,7 @@ function ShopPage({ db, cart, shopId, back }) {
   if (!shop) return <><button className="back" onClick={back}>← Back</button><div className="empty">Shop not found</div></>
   const types = [...new Set(all.map((p) => p.type).filter(Boolean))]
   const query = q.trim().toLowerCase()
-  const byWeight = shop.category === 'fruits'
+  const byWeight = sellsByWeight(shop.category)
   const pickWeight = (p) => setPicks((m) => ({ ...m, [pickKey(p)]: p.id }))
   const matching = groupFishSizes(all.filter((p) => (!type || p.type === type) &&
     (!query || p.name.toLowerCase().includes(query) || (p.type || '').toLowerCase().includes(query) || (p.barcode && p.barcode === q.trim()))))
@@ -1365,7 +1365,7 @@ function QuickActions({ t, goTab, nearby }) {
 // Category name in the customer's language (Hindi names live in the app, not the database).
 const CAT_HI = {
   grocery: 'किराना', supermarket: 'सुपरमार्केट', clothing: 'कपड़े', footwear: 'जूते-चप्पल', electronics: 'इलेक्ट्रॉनिक्स', mobile: 'मोबाइल',
-  restaurant: 'रेस्टोरेंट', bakery: 'बेकरी', sweets: 'मिठाई', dairy: 'दूध-डेयरी', fruits: 'फल और सब्ज़ी', furniture: 'फर्नीचर',
+  restaurant: 'रेस्टोरेंट', bakery: 'बेकरी', sweets: 'मिठाई', dairy: 'दूध-डेयरी', fruits: 'फल और सब्ज़ी', meat: 'चिकन, मटन और मछली', furniture: 'फर्नीचर',
   hardware: 'हार्डवेयर', paints: 'पेंट्स', electrical: 'इलेक्ट्रिकल', plumbing: 'प्लंबिंग', building: 'स्टील, लोहा और सीमेंट',
   medical: 'मेडिकल', diagnostics: 'डायग्नोस्टिक्स', clinic: 'क्लिनिक', stationery: 'स्टेशनरी', books: 'किताबें', laundry: 'लॉन्ड्री', salon: 'सैलून',
   pets: 'पालतू सामान', sports: 'खेल और फिटनेस', toys: 'खिलौने और गेम्स', home_kitchen: 'घर और रसोई', opticals: 'चश्मे और ऑप्टिकल्स',

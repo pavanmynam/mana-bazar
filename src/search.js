@@ -125,6 +125,12 @@ Object.assign(ALIASES, {
   specs: 'opticals spectacle', spects: 'opticals spectacle', spectacles: 'opticals spectacle', kallajodu: 'opticals spectacle', kallajollu: 'opticals spectacle', kalladdalu: 'opticals spectacle', chashma: 'opticals spectacle', goggles: 'sunglasses goggles', 'cooling glass': 'sunglasses', 'cooling glasses': 'sunglasses',
   'కళ్ళజోడు': 'opticals spectacle', 'కళ్లజోడు': 'opticals spectacle', 'కళ్ళద్దాలు': 'opticals spectacle', 'కళ్లద్దాలు': 'opticals spectacle', 'కూలింగ్ గ్లాస్': 'sunglasses', 'చలువ కళ్ళద్దాలు': 'sunglasses',
   'चश्मा': 'opticals spectacle', 'चश्मे': 'opticals spectacle', 'धूप का चश्मा': 'sunglasses',
+  // chicken, mutton, fish
+  murgi: 'chicken', murga: 'chicken', maamsam: 'mutton', mamsam: 'mutton', gosht: 'mutton', machli: 'fish', chepalu: 'fish', royyalu: 'prawns', royya: 'prawns', jhinga: 'prawns', peetha: 'crab', peethalu: 'crab',
+  beja: 'bheja brain', bheja: 'bheja brain', boti: 'boti', talakaya: 'talakaya head', talakaaya: 'talakaya head', kaleja: 'liver', kaleji: 'liver', kheema: 'keema', kima: 'keema', paya: 'paya', gurda: 'kidney', gurde: 'kidney', kandanakaya: 'gizzard', natukodi: 'natu', 'natu kodi': 'natu', nattukodi: 'natu',
+  'నాటు కోడి': 'natu', 'నాటుకోడి': 'natu', 'కోడి': 'chicken', 'కోడి గుడ్లు': 'eggs', 'గుడ్డు': 'eggs', 'మాంసం': 'mutton', 'బోటి': 'boti', 'బేజా': 'bheja brain', 'భేజా': 'bheja brain', 'తలకాయ': 'talakaya head', 'కాళ్ళు': 'paya', 'కాళ్లు': 'paya', 'పాయా': 'paya',
+  'లివర్': 'liver', 'కలేజా': 'liver', 'కార్జం': 'liver', 'కీమా': 'keema', 'ఖీమా': 'keema', 'బోన్లెస్': 'boneless', 'బోన్‌లెస్': 'boneless', 'కందనకాయ': 'gizzard', 'చేపలు': 'fish', 'ఎండు చేపలు': 'dry fish', 'కొరమీను': 'korameenu', 'రొయ్యలు': 'prawns', 'పీతలు': 'crab',
+  'चिकन': 'chicken', 'मुर्गा': 'chicken', 'मटन': 'mutton', 'गोश्त': 'mutton', 'कीमा': 'keema', 'कलेजी': 'liver', 'मछली': 'fish', 'झींगा': 'prawns', 'भेजा': 'bheja brain',
   // home & kitchen
   kitchen: 'kitchen', cooker: 'pressure cooker', 'pressure cooker': 'pressure cooker', tawa: 'tawa', kadai: 'kadai', kadhai: 'kadai', pan: 'pan', bottle: 'bottle', tiffin: 'tiffin box', bucket: 'bucket', mop: 'mop', broom: 'broom',
   bartan: 'utensils', bartan_set: 'utensils', balti: 'bucket', jhadu: 'broom', pochha: 'mop',
