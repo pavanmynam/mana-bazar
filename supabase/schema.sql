@@ -3678,3 +3678,60 @@ do $$ declare o public.orders; begin
   end loop;
 end $$;
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------
+-- COMMISSION IS AGREED SHOP BY SHOP: a shop whose % nobody has set yet is never charged
+-- (settings.commission_percent is then only an estimate for admin).
+-- settings.wallet_bdm_sets = true: the BDM sets the agreed % directly; false: admin confirms it.
+-- RECEIVED BY HAND: an owner may send an order's commission while nothing is taken from the
+-- wallet. Admin marks that line 'received' with the amount that came; the owner sees "Clear".
+-- ---------------------------------------------------------------------
+alter table public.settings add column if not exists wallet_bdm_sets boolean not null default false;
+alter table public.wallet_entries drop constraint if exists wallet_entries_state_check;
+alter table public.wallet_entries add constraint wallet_entries_state_check check (state in ('free','charged','online','received'));
+create or replace function public.admin_commission_received(p_entry bigint, p_ok boolean default true, p_amount numeric default null) returns text
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_admin() then raise exception 'Admin only'; end if;
+  if p_amount <= 0 or p_amount > 50000 then raise exception 'Enter an amount up to ₹50,000'; end if;
+  update public.wallet_entries
+     set state = case when p_ok then 'received' else 'free' end,
+         commission = case when p_ok then coalesce(round(p_amount, 2), commission) else round(base * percent / 100, 2) end,
+         note = case when p_ok then to_char(now() at time zone 'Asia/Kolkata', 'DD Mon') end
+   where id = p_entry and kind = 'commission' and state = case when p_ok then 'free' else 'received' end;
+  return case when found then 'ok' else 'already' end;
+end $$;
+revoke execute on function public.admin_commission_received(bigint, boolean, numeric) from public, anon;
+grant execute on function public.admin_commission_received(bigint, boolean, numeric) to authenticated;
+create or replace function public.wallet_order_line(o public.orders, p_at timestamptz default now()) returns void
+language plpgsql security definer set search_path = public as $$
+declare cfg public.settings; pct numeric; agreed boolean; com numeric; st text; opened timestamptz;
+begin
+  perform public.wallet_recompute(o.shop_id); -- makes the wallet row and locks it
+  select * into cfg from public.settings where id = 1;
+  select coalesce(w.commission_percent, cfg.commission_percent), w.commission_percent is not null into pct, agreed from public.shop_wallets w where w.shop_id = o.shop_id;
+  select created_at into opened from public.shops where id = o.shop_id;
+  com := round(o.item_total * pct / 100, 2);
+  st := case when o.payment_method = 'razorpay' and o.payment_status = 'paid' then 'online'
+             when cfg.wallet_enabled and agreed and opened + make_interval(days => cfg.wallet_free_days) <= now() then 'charged'
+             else 'free' end;
+  insert into public.wallet_entries (shop_id, kind, amount, order_id, base, percent, commission, state, created_at)
+  values (o.shop_id, 'commission', case when st = 'charged' then -com else 0 end, o.id, o.item_total, pct, com, st, p_at)
+  on conflict (order_id) do nothing;
+  perform public.wallet_recompute(o.shop_id);
+end $$;
+create or replace function public.sales_commission(p_shop uuid, p_percent numeric default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare w public.shop_wallets; direct boolean := (select wallet_bdm_sets from public.settings where id = 1);
+begin
+  if not public.sales_can_edit(p_shop) then raise exception 'Not your shop'; end if;
+  if p_percent is not null then
+    if p_percent < 0 or p_percent > 50 then raise exception 'Commission 0 to 50%%'; end if;
+    insert into public.shop_wallets (shop_id, asked_percent, asked_by, asked_at) values (p_shop, p_percent, auth.uid(), now())
+    on conflict (shop_id) do update set asked_percent = excluded.asked_percent, asked_by = excluded.asked_by, asked_at = excluded.asked_at;
+    if direct then update public.shop_wallets set commission_percent = p_percent, asked_percent = null where shop_id = p_shop; end if;
+  end if;
+  select * into w from public.shop_wallets where shop_id = p_shop;
+  return jsonb_build_object('percent', w.commission_percent, 'asked', w.asked_percent, 'direct', direct);
+end $$;
+notify pgrst, 'reload schema';
