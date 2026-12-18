@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CATEGORIES, fetchMaster, searchMaster, saveProductsBulk, uploadPhoto, offerMasterPhoto } from '../store'
+import { CATEGORIES, fetchMaster, searchMaster, saveProductsBulk, uploadPhoto, offerMasterPhoto, isFieldStaff, isWebPhoto } from '../store'
 import PriceRule, { priceFromRule } from './PriceRule'
 import { PhotoStrip } from './NameSuggest'
 import SizeInput from './SizeInput'
@@ -156,7 +156,7 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
     const r = await uploadPhoto(file)
     if (r.error) { set(x.id, { busy: false }); return alert(r.error) }
     set(x.id, { image: r.url, busy: false })
-    offerMasterPhoto(x.id, r.url)
+    offerMasterPhoto(x.id, r.url, true)
   }
 
   // Why a ticked item can't be saved yet ('' = ready).
@@ -297,6 +297,7 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
             {err && <small className={err.startsWith('✅') ? 'pick-msg ok' : 'pick-msg'}>{err}</small>}
           </div>
 
+          <small className="muted" style={{ display: 'block', margin: '6px 0' }}>📷 Photo unna items ki malli photo teeyakkarledu, ade vastundi.{isFieldStaff() ? ' Photo leni vaatiki, pakkana 📷 unna vaatiki (internet photo) okkasari teeyandi — anni shops ki vastundi.' : ' Photo leni vaatiki matrame teeyandi.'}</small>
           {shown.map((x) => (
             <div key={x.id} id={'mp-' + x.id} className={'vscan-item pick-item' + (x.on ? ' on' : '') + (checked && x.on && problem(x) ? ' need' : '')}>
               <div className={'vscan-head' + (x.image ? '' : ' with-find')}>
@@ -325,6 +326,11 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
                       onSizes={(sizes) => set(x.id, { pot: { ...x.pot, sizes }, on: true })} />
                   )}
                 </div>
+                {isWebPhoto(x.image) && isFieldStaff() && (
+                  <label className="btn sm" title="This is an internet photo. Take a real one for every shop." style={{ cursor: 'pointer', margin: 0 }}>
+                    {x.busy ? '⏳' : '📷'}<input type="file" accept="image/*" onChange={(e) => addPhoto(x, e)} hidden />
+                  </label>
+                )}
                 {!x.image && <button type="button" className="btn sm" onClick={() => set(x.id, { findPhoto: !x.findPhoto })} aria-label="Find photo online">🔍</button>}
               </div>
               {!x.image && x.findPhoto && <PhotoStrip q={x.name} onPhoto={(u) => { set(x.id, { image: u, findPhoto: false }); offerMasterPhoto(x.id, u) }} />}

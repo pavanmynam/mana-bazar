@@ -3735,3 +3735,81 @@ begin
   return jsonb_build_object('percent', w.commission_percent, 'asked', w.asked_percent, 'direct', direct);
 end $$;
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------
+-- STAFF PHOTOS FEED THE MASTER CATALOG: a photo taken in one shop is used by every next shop.
+-- 1. Any shop product saved with our own photo fills the same-named master item that has none
+--    (loose goods only: elsewhere one brand's pack must not stand for every brand).
+-- 2. From the catalog picker, staff (BDM / admin) may replace an internet (Wikimedia) photo by a real one.
+-- 3. Items the catalog does not have wait for admin: admin_photo_suggestions().
+-- ---------------------------------------------------------------------
+create or replace function public.is_own_photo(u text) returns boolean language sql immutable set search_path = public as $$
+  select coalesce(u ~ '^https://[a-z0-9]+\.supabase\.co/storage/v1/object/public/product-images/', false)
+$$;
+create or replace function public.product_photo_to_master() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare u text := coalesce(new.images[1], new.image_url); cat text;
+begin
+  if not public.is_own_photo(u) or coalesce(new.barcode, '') <> '' then return null; end if;
+  select category_id into cat from public.shops where id = new.shop_id and not coalesce(is_sample, false);
+  if cat is null or cat not in ('fruits','meat','nursery','aquarium','sweets','bakery') then return null; end if;
+  update public.master_products set image_url = u
+   where category_id = cat and lower(name) = lower(btrim(new.name)) and image_url is null and barcode is null;
+  return null;
+exception when others then return null; -- a photo must never stop a product from being saved
+end $$;
+drop trigger if exists product_photo_to_master on public.products;
+create trigger product_photo_to_master after insert or update of images, image_url, name on public.products
+  for each row execute function public.product_photo_to_master();
+
+drop function if exists public.master_offer_photo(uuid, text);
+create or replace function public.master_offer_photo(p_master uuid, p_url text, p_real boolean default false)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if public.my_role() not in ('owner','admin','sales') or not public.is_own_photo(p_url) then return false; end if;
+  update public.master_products set image_url = p_url
+   where id = p_master and (image_url is null
+     or (p_real and public.my_role() in ('admin','sales') and image_url ~ '^https://[a-z]+\.wikimedia\.org/'));
+  get diagnostics n = row_count;
+  return n > 0;
+end $$;
+revoke execute on function public.master_offer_photo(uuid, text, boolean) from public, anon;
+grant execute on function public.master_offer_photo(uuid, text, boolean) to authenticated;
+
+create table if not exists public.master_skips (
+  category_id text not null references public.categories(id) on delete cascade, name_key text not null,
+  created_at timestamptz not null default now(), primary key (category_id, name_key)
+);
+alter table public.master_skips enable row level security;
+revoke all on public.master_skips from anon, authenticated;
+grant select, insert, delete on public.master_skips to authenticated;
+drop policy if exists master_skips_admin on public.master_skips;
+create policy master_skips_admin on public.master_skips for all to authenticated using ((select public.is_admin())) with check ((select public.is_admin()));
+create or replace function public.admin_photo_suggestions()
+returns table (category_id text, name text, unit text, price numeric, emoji text, type text, image text, shop text)
+language sql stable security definer set search_path = public as $$
+  select distinct on (s.category_id, lower(btrim(p.name))) s.category_id, btrim(p.name), p.unit, p.price, p.emoji, p.product_type, coalesce(p.images[1], p.image_url), s.name
+  from public.products p join public.shops s on s.id = p.shop_id
+  where (select public.is_admin()) and s.status = 'approved' and not coalesce(s.is_sample, false)
+    and public.is_own_photo(coalesce(p.images[1], p.image_url)) and coalesce(p.barcode, '') = ''
+    and not exists (select 1 from public.master_products m where m.category_id = s.category_id and lower(m.name) = lower(btrim(p.name)))
+    and not exists (select 1 from public.master_skips k where k.category_id = s.category_id and k.name_key = lower(btrim(p.name)))
+  order by s.category_id, lower(btrim(p.name)), p.updated_at desc
+  limit 300
+$$;
+revoke execute on function public.admin_photo_suggestions(), public.product_photo_to_master() from public, anon;
+grant execute on function public.admin_photo_suggestions() to authenticated;
+revoke execute on function public.product_photo_to_master() from authenticated;
+
+-- Photos taken before this existed.
+with own as (
+  select distinct on (s.category_id, lower(btrim(p.name))) s.category_id, lower(btrim(p.name)) k, coalesce(p.images[1], p.image_url) u
+  from public.products p join public.shops s on s.id = p.shop_id
+  where public.is_own_photo(coalesce(p.images[1], p.image_url)) and coalesce(p.barcode, '') = '' and not coalesce(s.is_sample, false)
+    and s.category_id in ('fruits','meat','nursery','aquarium','sweets','bakery')
+  order by 1, 2, p.updated_at desc
+)
+update public.master_products m set image_url = own.u from own
+ where m.category_id = own.category_id and lower(m.name) = own.k and m.image_url is null and m.barcode is null;
+notify pgrst, 'reload schema';

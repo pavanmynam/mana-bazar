@@ -1,7 +1,7 @@
 import SizeInput from './SizeInput'
 import { sizeIncomplete } from '../measure'
 import { useEffect, useMemo, useState } from 'react'
-import { CATEGORIES, fetchMaster, searchMaster, saveMaster, deleteMaster } from '../store'
+import { CATEGORIES, fetchMaster, searchMaster, saveMaster, deleteMaster, photoSuggestions, skipSuggestion } from '../store'
 import { PhotoPicker } from './ShopProfile'
 import { useShowMore, ShowMore } from './ui'
 
@@ -18,6 +18,14 @@ export default function AdminCatalog() {
   const [edit, setEdit] = useState(null)
   const [busy, setBusy] = useState(false)
   const [tick, setTick] = useState(0)
+  const [fresh, setFresh] = useState([]) // photographed in a shop, not in the catalog yet
+  const [showFresh, setShowFresh] = useState(false)
+  useEffect(() => { photoSuggestions().then(setFresh) }, [])
+  async function skip(x) {
+    const r = await skipSuggestion(x)
+    if (r.error) return alert(r.error)
+    setFresh((l) => l.filter((y) => y.category !== x.category || y.name !== x.name))
+  }
 
   useEffect(() => {
     let live = true
@@ -48,6 +56,7 @@ export default function AdminCatalog() {
     const r = await saveMaster(edit)
     setBusy(false)
     if (r.error) return alert(r.error)
+    if (edit.from) skip(edit.from) // done, also when the name was corrected
     setEdit(null); setTick((n) => n + 1)
   }
   async function remove(x) {
@@ -68,6 +77,20 @@ export default function AdminCatalog() {
         <button className="btn primary sm" onClick={() => setEdit(blank(cat))}>+ Add item</button>
       </div>
 
+      {fresh.length > 0 && <button type="button" className="btn block" onClick={() => setShowFresh(!showFresh)}>📷 Staff photos: {fresh.length} new items to check {showFresh ? '▴' : '▾'}</button>}
+      {showFresh && fresh.map((x) => (
+        <div key={x.category + x.name} className="card">
+          <div className="row" style={{ gap: 10, justifyContent: 'flex-start' }}>
+            <img src={x.image} alt="" width={64} height={64} loading="lazy" style={{ objectFit: 'cover', borderRadius: 10 }} />
+            <div><b>{x.name}</b><br /><small className="muted">{CATEGORIES.find((c) => c.id === x.category)?.name || x.category} · {x.unit} · ₹{x.mrp} · {x.shop}</small></div>
+          </div>
+          <div className="actions">
+            <button type="button" className="btn ghost sm" onClick={() => skip(x)}>✕ Not needed</button>
+            <button type="button" className="btn primary sm" onClick={() => { setCat(x.category); setEdit({ ...blank(x.category), name: x.name, unit: x.unit, mrp: x.mrp, emoji: x.emoji, type: x.type, image: x.image, from: x }); window.scrollTo({ top: 0, behavior: 'smooth' }) }}>✅ Check & add</button>
+          </div>
+        </div>
+      ))}
+
       {edit && (
         <form className="card form" onSubmit={save}>
           <h3>{edit.id ? 'Edit item' : 'New catalog item'}</h3>
@@ -75,7 +98,7 @@ export default function AdminCatalog() {
           {edit.image && <button type="button" className="btn ghost sm" onClick={() => setEdit({ ...edit, image: null })}>Remove photo</button>}
           <div className="grid2">
             <label>Name<input value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="e.g. Toned Milk" /></label>
-            <SizeInput key={edit.id || 'new'} value={edit.unit} onChange={(unit) => setEdit({ ...edit, unit })} />
+            <SizeInput key={edit.id || edit.from?.name || 'new'} value={edit.unit} onChange={(unit) => setEdit({ ...edit, unit })} />
             <label>Type
               <input list="mtypes" value={edit.type} onChange={(e) => setEdit({ ...edit, type: e.target.value })} placeholder="e.g. Milk" />
               <datalist id="mtypes">{types.map((t) => <option key={t} value={t} />)}</datalist>
