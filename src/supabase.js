@@ -48,7 +48,20 @@ try {
   }
 } catch { /* private mode / bad data: just log in again */ }
 
+// A read that gets no answer in 25 seconds is given up, so a weak signal can never leave the
+// app waiting for ever. Only reads: an order or payment that is slow must not be cut off.
+export function fetchWithLimit(input, init = {}, limit = 25000) {
+  const method = (init.method || input?.method || 'GET').toUpperCase()
+  if (method !== 'GET' && method !== 'HEAD') return fetch(input, init)
+  const ctl = new AbortController()
+  const stop = () => ctl.abort()
+  if (init.signal) { if (init.signal.aborted) stop(); else init.signal.addEventListener('abort', stop, { once: true }) }
+  const t = setTimeout(stop, limit)
+  return fetch(input, { ...init, signal: ctl.signal }).finally(() => { clearTimeout(t); init.signal?.removeEventListener('abort', stop) })
+}
+
 export const supabase = createClient(url, anonKey, {
+  global: { fetch: (input, init) => fetchWithLimit(input, init) },
   // Stay logged in on this phone until the user taps Logout (like Zepto):
   // the login is saved on the device and refreshed automatically.
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, storageKey: STORAGE_KEY },

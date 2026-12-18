@@ -3406,3 +3406,29 @@ drop trigger if exists customer_address_rules on public.customer_addresses;
 create trigger customer_address_rules before insert or update on public.customer_addresses
   for each row execute function public.customer_address_rules();
 notify pgrst, 'reload schema';
+
+-- ---------------------------------------------------------------------
+-- APP ERROR LOG: phones report crashes, freezes and failed loads (no names,
+-- numbers or addresses). Read by the admin and the daily health check.
+-- ---------------------------------------------------------------------
+create table if not exists public.app_errors (
+  id bigint generated always as identity primary key, at timestamptz not null default now(),
+  kind text not null, message text not null, page text, role text, version text, device text
+);
+create index if not exists app_errors_at on public.app_errors (at desc);
+alter table public.app_errors enable row level security;
+revoke all on public.app_errors from anon, authenticated;
+grant select on public.app_errors to authenticated;
+drop policy if exists app_errors_admin on public.app_errors;
+create policy app_errors_admin on public.app_errors for select to authenticated using ((select public.is_admin()));
+create or replace function public.log_app_error(p_kind text, p_message text, p_page text default null, p_role text default null, p_version text default null, p_device text default null)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_kind not in ('crash','error','freeze','load') then return; end if;
+  if (select count(*) from public.app_errors where at > now() - interval '1 minute') >= 60 then return; end if;
+  insert into public.app_errors (kind, message, page, role, version, device)
+  values (p_kind, left(regexp_replace(coalesce(p_message, ''), '[0-9]{7,}', '#', 'g'), 600), left(split_part(coalesce(p_page, ''), '?', 1), 60), left(p_role, 20), left(p_version, 12), left(p_device, 160));
+  if random() < 0.02 then delete from public.app_errors where at < now() - interval '30 days'; end if;
+end $$;
+revoke execute on function public.log_app_error(text, text, text, text, text, text) from public;
+grant execute on function public.log_app_error(text, text, text, text, text, text) to anon, authenticated;

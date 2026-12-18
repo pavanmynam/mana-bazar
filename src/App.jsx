@@ -8,7 +8,7 @@ import AreaPartner from './pages/AreaPartner'
 import Sales from './pages/Sales'
 import Legal, { legalSlugFromPath } from './pages/Legal'
 import { InstallBanner, isStandalone } from './install'
-import { lazy, Suspense } from 'react'
+import { Suspense, lazy, useEffect, useState } from 'react'
 import { Logo } from './christmas'
 import { ShareApp } from './share'
 import { InstallPopup } from './installPopup'
@@ -41,6 +41,18 @@ export default function App() {
   return <><MainApp /><InstallPopup /></>
 }
 
+// Start screen. On a very slow connection it offers a way out instead of waiting silently.
+function Opening() {
+  const [slow, setSlow] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 10000); return () => clearTimeout(t) }, [])
+  return (
+    <div className="auth">
+      <div className="auth-hero"><img className="logo-img-big" src="/logo.svg" alt="" /><h1>Mee Bazar</h1><p>Loading…</p></div>
+      {slow && <div className="card auth-card center"><p>ఇంటర్నెట్ నెమ్మదిగా ఉంది. Slow internet, still trying…</p><button className="btn primary block" onClick={() => window.location.reload()}>Try again</button></div>}
+    </div>
+  )
+}
+
 function MainApp() {
   tidyRolePath()
   const { db, session, ready, loadFailed } = useStore()
@@ -60,7 +72,7 @@ function MainApp() {
     )
   }
   if (!ready || (session.userId && !user)) {
-    return <div className="auth"><div className="auth-hero"><img className="logo-img-big" src="/logo.svg" alt="" /><h1>Mee Bazar</h1><p>Loading…</p></div></div>
+    return <Opening />
   }
   if (!user) return <Auth />
   // Logged in but opened another role's link (e.g. admin opening /delivery on

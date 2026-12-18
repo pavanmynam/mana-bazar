@@ -5,14 +5,16 @@ import App from './App.jsx'
 import { installFx } from './fx'
 import { setupInstall } from './install'
 import { setupUpdates, UpdateBar } from './update'
+import { Guard, setupGuard } from './guard'
 
+setupGuard()
 installFx()
 setupInstall()
 setupUpdates()
 
 createRoot(document.getElementById('root')).render(
   <StrictMode>
-    <App />
+    <Guard><App /></Guard>
     <UpdateBar />
   </StrictMode>,
 )
