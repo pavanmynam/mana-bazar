@@ -366,7 +366,7 @@ function ActiveDelivery({ o, db, pos }) {
       {o.note && <div className="rider-note">📝 <b>Customer note:</b> {o.note}</div>}
       <details>
         <summary>{o.items.reduce((n, i) => n + i.qty, 0)} items · {money(o.total)}</summary>
-        {o.items.map((i) => <div key={i.productId} className="row"><small>{i.name} × {i.qty}</small><small>{money(i.price * i.qty)}</small></div>)}
+        {o.items.map((i) => <div key={i.productId} className="row"><small>{i.name}{i.unit ? ` (${i.unit})` : ''} × {i.qty}</small><small>{money(i.price * i.qty)}</small></div>)}
       </details>
       {o.payment === 'COD' && o.status !== 'delivered' && (
         o.feeStatus === 'due' && o.deliveryFee > 0

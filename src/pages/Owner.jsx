@@ -21,6 +21,8 @@ import UpiQr from './UpiQr'
 import PotSizes from './PotSizes'
 import { POT_INCHES, isPotItem, isSizedItem, splitPotName, inchUnit, parseInch } from '../pots'
 import WeightRows from './WeightRows'
+import { isShoe, parseShoe, shoeRows, emptyShoe } from '../footwear'
+import ShoeOptions from './ShoeOptions'
 import { gramsOf, isWeighed, sellsByWeight, weightPrice } from '../weights'
 import { FISH_SIZES, FISH_PER, fishUnit, parseFishUnit, isFishItem } from '../fish'
 import { NameSuggest, PhotoStrip } from './NameSuggest'
@@ -180,7 +182,7 @@ function Orders({ db, orders, shop }) {
             <small className="muted">{timeAgo(o.createdAt)} · {o.payment === 'RAZORPAY' ? 'ONLINE' : o.payment}
               {o.payment === 'RAZORPAY' && (o.paymentStatus === 'paid' ? ' · ✅ Paid' : ' · ⏳ Waiting for customer payment')}
               {o.payment === 'UPI' && o.paymentStatus === 'paid' && ' · ✅ UPI received'}</small>
-            <ul className="items">{o.items.map((it) => <li key={it.productId}>{it.emoji} {it.name}{it.rx && <span className="rx-tag">℞</span>} × <b>{it.qty}</b> <span>{money(it.price * it.qty)}</span></li>)}</ul>
+            <ul className="items">{o.items.map((it) => <li key={it.productId}>{it.emoji} {it.name} {it.unit && <b className="it-unit">{it.unit}</b>}{it.rx && <span className="rx-tag">℞</span>} × <b>{it.qty}</b> <span>{money(it.price * it.qty)}</span></li>)}</ul>
             {o.prescriptionPath && (OTC_ONLY
               ? <small className="note">℞ Prescription order · open www.meebazar.shop to view the prescription before you accept</small>
               : <PrescriptionBox order={o} />)}
@@ -379,7 +381,7 @@ export const PRODUCT_TYPES = {
   electronics: ['TV & Audio', 'Kitchen Appliances', 'Home Appliances', 'Accessories'],
   mobile: ['Smartphones', 'Chargers & Cables', 'Earphones', 'Covers & Guards', 'Power Banks'],
   clothing: ['Men', 'Women', 'Kids', 'Ethnic', 'Innerwear'],
-  footwear: ['Men', 'Women', 'Kids', 'Sports', 'Slippers'],
+  footwear: ['Men', 'Women', 'Kids', 'Sports', 'Slippers', 'Socks', 'Care'],
   opticals: ['Frames', 'Sunglasses', 'Reading Glasses', 'Computer Glasses', 'Lenses', 'Accessories'],
   stationery: ['Notebooks', 'Pens & Pencils', 'Art & Craft', 'Office', 'School Kits'],
   books: ['Textbooks', 'Competitive Exams', 'Novels', 'Children', 'Telugu Books'],
@@ -441,7 +443,30 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   const wtList = Object.entries(wtSizes)
   const wtHave = (name, w) => products.some((p) => sameName(p, name) && gramsOf(p.unit) === gramsOf(w))
   const wtBase = (name) => products.find((p) => sameName(p, name) && gramsOf(p.unit))
-  const manySizes = potSizes.length > 1 || wtList.length > 1
+  // Shoes, slippers, socks: all colours and sizes are added at once (src/footwear.js).
+  const shoeNew = !!edit && !edit.id && isShoe(shop.category, edit.name)
+  const shoe = edit?.shoe || emptyShoe
+  const shoeHave = (unit) => products.some((p) => sameName(p, edit.name) && p.unit === unit)
+  const shoeList = shoeNew ? shoeRows(shoe, edit.price, edit.images || [], shoeHave) : []
+  const manySizes = potSizes.length > 1 || wtList.length > 1 || shoeList.length > 1
+
+  async function saveShoes() {
+    if (!Object.keys(shoe.sizes).length) return alert('Sizes nokkandi (size lekapothe "Small / Big" lo Free nokkandi) · సైజులు నొక్కండి')
+    if (!shoeList.length) return alert('Ee colours, sizes already mee shop lo unnayi')
+    if (shoeList.some((r) => !(r.price > 0))) return alert('Price type cheyandi · ధర పెట్టండి')
+    const one = shoeList.length === 1 // barcode belongs to one colour + size only
+    const code = one ? (edit.barcode || '').trim() : ''
+    if (code && products.some((p) => p.barcode === code)) return alert('Another product in your shop already has this barcode.')
+    setPotBusy(true)
+    const r = await saveProductsBulk(shop.id, shoeList.map((x) => ({
+      name: edit.name.trim(), unit: x.unit, emoji: edit.emoji === '📦' ? '👟' : edit.emoji, type: edit.type, description: edit.description, offer: edit.offer,
+      images: x.images, price: x.price, mrp: Math.max(Number(edit.mrp) || 0, x.price), barcode: code, stockQty: edit.stockQty, cost: edit.cost,
+    })))
+    setPotBusy(false)
+    if (r.error) return alert(r.error)
+    if (masterId && shoeList[0].images[0]) offerMasterPhoto(masterId, shoeList[0].images[0])
+    setEdit(null); setHint(''); setMasterId(null); setFindPhoto(false)
+  }
 
   async function saveWeights() {
     if (!edit.name.trim()) return alert('Name is required')
@@ -537,6 +562,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
     e.preventDefault()
     if (potBusy) return
     if (wtNew) return saveWeights()
+    if (shoeNew) return saveShoes()
     if (potSizes.length) return savePots()
     if (!edit.name || !edit.price) return alert('Name and price are required')
     if (sizeIncomplete(edit.unit)) return alert('Type the size number · సైజ్ number పెట్టండి')
@@ -594,10 +620,20 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
         {!!edit && !edit.id && sellsByWeight(shop.category) && !wtNew && (
           <div className="span2"><button type="button" className="btn sm" onClick={() => setEdit((e) => ({ ...e, wtSizes: { '1 kg': e.price || '' } }))}>⚖️ Kg / Grams lo ammandi</button></div>
         )}
+        {shoeNew && (
+          <div className="span2">
+            <ShoeOptions key={edit.at || 'new'} value={shoe} price={edit.price} have={shoeHave}
+              onChange={(v) => setEdit((e) => ({ ...e, shoe: typeof v === 'function' ? v(e.shoe || emptyShoe) : v }))} />
+          </div>
+        )}
+        {edit.id && parseShoe(edit.unit) && (
+          <div className="span2"><b>{edit.unit}</b><br />
+            <button type="button" className="btn sm" onClick={() => { setEdit({ ...empty, at: edit.id, name: edit.name, emoji: edit.emoji, type: edit.type, price: edit.price, mrp: edit.mrp, images: edit.images || [], description: edit.description || '', shoe: emptyShoe }); setMasterId(null); setHint('Inka unna colours, sizes nokki Save cheyandi. Mee shop lo unnavi malli add avvavu.') }}>➕ Inko colour / size add cheyandi</button></div>
+        )}
         <label>Icon (emoji)<input value={edit.emoji} onChange={(e) => setEdit({ ...edit, emoji: e.target.value })} maxLength={4} /></label>
         {!potNew && !wtNew && <label>Selling Price ₹<input type="number" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>}
         {!potSizes.length && wtList.length < 2 && <label>MRP ₹<input type="number" value={edit.mrp} onChange={(e) => setEdit({ ...edit, mrp: e.target.value })} /></label>}
-        {!wtNew && (!potNew || (!potSizes.length && !isPotItem(shop.category, edit.name))) && <div className="span2"><SizeInput key={edit.id || 'new'} value={edit.unit} price={edit.price} onChange={(unit) => setEdit({ ...edit, unit })} /></div>}
+        {!wtNew && !shoeNew && !(edit.id && parseShoe(edit.unit)) && (!potNew || (!potSizes.length && !isPotItem(shop.category, edit.name))) && <div className="span2"><SizeInput key={edit.id || 'new'} value={edit.unit} price={edit.price} onChange={(unit) => setEdit({ ...edit, unit })} /></div>}
         {edit.id && isWeighed(shop.category, edit.unit) && (
           <div className="span2"><button type="button" className="btn sm" onClick={moreWeights}>➕ Deenne inko kg / grams lo add cheyandi</button></div>
         )}
@@ -661,7 +697,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
       )}
       <div className="actions">
         <button type="button" className="btn ghost" onClick={() => { setEdit(null); setHint('') }}>Cancel</button>
-        <button className="btn primary" disabled={potBusy}>{potBusy ? 'Saving…' : manySizes ? `Save ${potSizes.length || wtList.length} sizes` : 'Save'}</button>
+        <button className="btn primary" disabled={potBusy}>{potBusy ? 'Saving…' : manySizes ? `Save ${shoeList.length ? `${shoeList.length} items` : `${potSizes.length || wtList.length} sizes`}` : 'Save'}</button>
       </div>
     </form>
   )

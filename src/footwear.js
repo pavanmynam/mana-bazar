@@ -1,0 +1,74 @@
+// Shoes, slippers and socks: one item comes in many colours and sizes.
+// Each colour + size is its own product (own stock, own price, the colour's own photo), so the
+// cart, orders and stock work as usual: "Sports Shoes" · unit "Black · Size 8" · ₹999.
+export const COLOURS = [
+  ['Black', 'నలుపు', '#1b1b1b'], ['White', 'తెలుపు', '#ffffff'], ['Brown', 'గోధుమ', '#7a4a24'], ['Tan', 'లేత గోధుమ', '#c98f4e'],
+  ['Grey', 'బూడిద', '#8d939c'], ['Navy', 'ముదురు నీలం', '#1c2a5c'], ['Blue', 'నీలం', '#2f6fe0'], ['Red', 'ఎరుపు', '#d8322f'],
+  ['Maroon', 'మెరూన్', '#7b1e2b'], ['Green', 'ఆకుపచ్చ', '#2e9e5b'], ['Yellow', 'పసుపు', '#f5c518'], ['Orange', 'ఆరెంజ్', '#f07f1b'],
+  ['Pink', 'గులాబీ', '#f08db5'], ['Purple', 'ఊదా', '#7c4fd0'], ['Beige', 'క్రీమ్', '#e8d9bd'], ['Gold', 'బంగారు', '#d4af37'],
+  ['Silver', 'వెండి', '#c4c9cf'], ['Multicolour', 'రంగురంగులు', 'conic-gradient(#d8322f,#f5c518,#2e9e5b,#2f6fe0,#7c4fd0,#d8322f)'],
+]
+export const colourCss = (name) => COLOURS.find(([c]) => c === name)?.[2] || '#ddd'
+export const SIZE_GROUPS = [
+  ['adult', 'Peddalu · 3-12', ['3', '4', '5', '6', '7', '8', '9', '10', '11', '12']],
+  ['kids', 'Pillalu · Kids', ['Kids 4', 'Kids 5', 'Kids 6', 'Kids 7', 'Kids 8', 'Kids 9', 'Kids 10', 'Kids 11', 'Kids 12', 'Kids 13', 'Kids 1', 'Kids 2']],
+  ['letters', 'Small / Big · Socks', ['Free', 'S', 'M', 'L', 'XL']],
+]
+const ORDER = [...SIZE_GROUPS[1][2], ...SIZE_GROUPS[0][2], ...SIZE_GROUPS[2][2]]
+const NOT_WORN = /\b(polish|laces?|insoles?|brush|shoe ?horn|cleaner|spray|cream|shiner|bag|rack|glue)\b/i
+
+// Worn items of a footwear shop are sold by colour and size; polish, laces… are not.
+export const isShoe = (category, name) => category === 'footwear' && String(name || '').trim().length > 1 && !NOT_WORN.test(name)
+export const shoeUnit = (colour, size) => {
+  const s = !size ? '1 pair' : size === 'Free' ? 'Free size' : `Size ${size}`
+  return colour ? `${colour} · ${s}` : s
+}
+// "Black · Size 8" -> { colour: 'Black', size: '8' }; null when it has neither (e.g. "1 pair").
+export function parseShoe(unit) {
+  const m = String(unit || '').trim().match(/^(?:([^·]+?) · )?(?:Size (\S.*)|(Free size)|1 pair)$/)
+  if (!m || (!m[1] && !m[2] && !m[3])) return null
+  return { colour: m[1] || '', size: m[3] ? 'Free' : m[2] || '' }
+}
+const rank = (s) => { const i = ORDER.indexOf(s); return i < 0 ? 900 + (Number(s) || 0) : i }
+export const sortSizes = (list) => [...list].sort((a, b) => rank(a) - rank(b))
+export const sizeText = (s) => (s === 'Free' ? 'Free size' : s)
+
+const key = (s) => String(s || '').trim().toLowerCase()
+// Every colour and size of the same item in the same shop.
+export function shoesOf(p, list) {
+  if (!parseShoe(p.unit)) return []
+  return list.filter((x) => x.shopId === p.shopId && key(x.name) === key(p.name) && parseShoe(x.unit))
+    .sort((a, b) => rank(parseShoe(a.unit).size) - rank(parseShoe(b.unit).size))
+}
+// The customer sees one card per item (the first one in stock), not one per size.
+export function oneCardPerShoe(list) {
+  const groups = new Map(), done = new Set(), out = []
+  const id = (p) => `${p.shopId}|${key(p.name)}`
+  for (const p of list) if (parseShoe(p.unit)) groups.set(id(p), [...(groups.get(id(p)) || []), p])
+  for (const p of list) {
+    const same = parseShoe(p.unit) ? shoesOf(p, groups.get(id(p))) : []
+    if (same.length < 2) { out.push(p); continue }
+    if (done.has(id(p))) continue
+    done.add(id(p))
+    out.push(same.find((x) => x.inStock && x.images?.[0]) || same.find((x) => x.inStock) || same[0])
+  }
+  return out
+}
+// "3 colours · size 6-10"
+export function shoeSummary(all) {
+  const on = all.map((x) => parseShoe(x.unit))
+  const colours = new Set(on.map((x) => x.colour).filter(Boolean)), sizes = sortSizes(new Set(on.map((x) => x.size).filter(Boolean)))
+  const range = sizes.length > 1 ? `size ${sizeText(sizes[0])} - ${sizeText(sizes[sizes.length - 1])}` : sizes.length ? (sizes[0] === 'Free' ? 'Free size' : `size ${sizes[0]}`) : ''
+  return [colours.size > 1 ? `${colours.size} colours` : [...colours][0], range].filter(Boolean).join(' · ')
+}
+
+// The form's choices. colours: { Black: photoUrl | '' }, sizes: { 8: price | '' } ('' = the common price).
+export const emptyShoe = { colours: {}, sizes: {} }
+// -> [{ unit, price, images }] for every colour x size that the shop does not have yet.
+export function shoeRows(v, price, images, have) {
+  const colours = Object.keys(v.colours), sizes = sortSizes(Object.keys(v.sizes))
+  return (colours.length ? colours : ['']).flatMap((c) => (sizes.length ? sizes : ['']).map((s) => {
+    const own = v.colours[c]
+    return { unit: shoeUnit(c, s), price: Number(v.sizes[s] || price), images: own ? [own, ...images.filter((u) => u !== own)].slice(0, 3) : images }
+  })).filter((r) => !have(r.unit))
+}
