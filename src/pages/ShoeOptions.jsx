@@ -83,7 +83,7 @@ export default function ShoeOptions({ name, value, price, onChange, plan, produc
           ))}
         </div>
       )}
-      <b>📏 Sizes <small className="muted">unnavi anni nokkandi · ఉన్న సైజులు అన్నీ నొక్కండి</small></b>
+      <b>📏 Sizes <small className="muted">teliste nokkandi, lekapothe vadileyandi · తెలిస్తే నొక్కండి</small></b>
       <div className="chips tabs-row">
         {SIZE_GROUPS.map(([g, label]) => <button type="button" key={g} className={g === group ? 'active' : ''} onClick={() => setGroup(g)}>{label}</button>)}
       </div>

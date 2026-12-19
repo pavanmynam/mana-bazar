@@ -450,7 +450,8 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   const wtHave = (name, w) => products.some((p) => sameName(p, name) && gramsOf(p.unit) === gramsOf(w))
   const wtBase = (name) => products.find((p) => sameName(p, name) && gramsOf(p.unit))
   // Shoes, slippers, socks: all colours and sizes are added at once (src/footwear.js).
-  const shoeNew = !!edit && !edit.id && isShoe(shop.category, edit.name)
+  // Shown from the start in a footwear shop, also before the name is typed.
+  const shoeNew = !!edit && !edit.id && shop.category === 'footwear' && (edit.name.trim().length < 2 || isShoe(shop.category, edit.name))
   const shoe = edit?.shoe || emptyShoe
   const shoeDo = shoeNew ? shoePlan(shoe, { name: edit.name, price: edit.price, images: edit.images || [] }, products) : null
   const shoeList = shoeDo ? [...shoeDo.add, ...shoeDo.update] : []
@@ -464,7 +465,8 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   const manySizes = potSizes.length > 1 || wtList.length > 1 || shoeList.length > 1 || phones.length > 1
 
   async function saveShoes() {
-    if (!Object.keys(shoe.sizes).length) return alert('Sizes nokkandi (size lekapothe "Small / Big" lo Free nokkandi) · సైజులు నొక్కండి')
+    if (!edit.name.trim()) return alert('Name type cheyandi · పేరు టైప్ చేయండి')
+    if (!Object.keys(shoe.sizes).length && !Object.keys(shoe.colours).length) return alert('Colour leda size nokkandi · రంగు లేదా సైజు నొక్కండి')
     if (shoeDo.ask) {
       document.getElementById('shoe-clash')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
       return alert(shoeDo.ask === 'model' ? 'Ee model peru already undi. Vere model name / number pettandi' : 'Ivi already mee shop lo unnayi. "Vere model" leda "Ade item, price marchu" okati nokkandi')
@@ -708,12 +710,9 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
               <label className="check-row"><input type="checkbox" checked={!!edit.allSame} onChange={(e) => setEdit({ ...edit, allSame: e.target.checked })} /> Ikkada marchina price, MRP, offer, stock ₹{editedNow.price} unna migatha {alike.length} models ki kuda pettu · మిగతా {alike.length} కి కూడా ఇదే మార్పు</label>
             )}</div>
         )}
-        {!edit.id && shop.category === 'footwear' && edit.name.trim().length < 2 && (
-          <small className="note span2">🎨 Paina name type cheyandi. Ventane ikkada Colours, Sizes options vastayi · పేరు టైప్ చేస్తే రంగులు, సైజులు వస్తాయి</small>
-        )}
         {plainShoe && (
           <div className="span2">
-            <button type="button" className="btn sm" onClick={() => { setEdit({ ...empty, at: edit.id, plainId: edit.id, name: edit.name, emoji: edit.emoji, type: edit.type, price: edit.price, mrp: edit.mrp, images: edit.images || [], description: edit.description || '', offer: edit.offer || '', stockQty: edit.stockQty ?? '', cost: edit.cost ?? '', shoe: emptyShoe }); setMasterId(null); setHint('Colours, sizes nokki Save cheyandi. Ee item ke colours, sizes vastayi.') }}>🎨 Colours, sizes add cheyandi · రంగులు, సైజులు</button>
+            <button type="button" className="btn primary block" onClick={() => { setEdit({ ...empty, at: edit.id, plainId: edit.id, name: edit.name, emoji: edit.emoji, type: edit.type, price: edit.price, mrp: edit.mrp, images: edit.images || [], description: edit.description || '', offer: edit.offer || '', stockQty: edit.stockQty ?? '', cost: edit.cost ?? '', shoe: emptyShoe }); setMasterId(null); setHint('Colours, sizes nokki Save cheyandi. Ee item ke colours, sizes vastayi.') }}>🎨 Colours, sizes add cheyandi · రంగులు, సైజులు</button>
           </div>
         )}
         {edit.id && parseShoe(edit.unit) && (
