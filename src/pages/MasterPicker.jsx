@@ -168,7 +168,7 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
 
   // Why a ticked item can't be saved yet ('' = ready).
   const problem = (x) => {
-    if (x.shoe) { const d = planOf(x); return !Object.keys(x.shoe.sizes).length || d.ask ? 'size' : [...d.add, ...d.update].every((r) => r.price > 0) ? '' : 'price' }
+    if (x.shoe) { const d = planOf(x); return (!Object.keys(x.shoe.sizes).length && !Object.keys(x.shoe.colours).length) || d.ask ? 'size' : [...d.add, ...d.update].every((r) => r.price > 0) ? '' : 'price' }
     if (x.fish) {
       const prices = Object.values(x.fish.sizes)
       if (!prices.length && haveFish(x, x.fish.per, '')) return 'size'
@@ -332,7 +332,7 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div onClick={() => !x.dup && set(x.id, { on: !x.on })}>
                     <b className="pick-name">{x.name}</b>
-                    <div><small className="pick-sub">{x.shoe && Object.keys(x.shoe.sizes).length ? shoeSummary(shoeRows(x.shoe, 1, [], () => false)) : x.shoe ? 'colours, sizes' : x.wt ? Object.keys(x.wt.sizes).join(', ') || x.unit : x.pot && Object.keys(x.pot.sizes).length ? Object.keys(x.pot.sizes).map((n) => `${n} inch`).join(', ') : x.unit}{x.type ? ` · ${x.type}` : ''}{x.shoe && x.added ? ' · ✔ in your shop, tick to add colours / sizes / another model' : (x.fish || x.pot) && x.added ? ' · ✔ in your shop, tick to add a size' : x.wt && x.added ? ' · ✔ in your shop, add kg / grams' : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
+                    <div><small className="pick-sub">{x.shoe && (Object.keys(x.shoe.sizes).length || Object.keys(x.shoe.colours).length) ? shoeSummary(shoeRows(x.shoe, 1, [], () => false)) : x.shoe ? 'colours, sizes' : x.wt ? Object.keys(x.wt.sizes).join(', ') || x.unit : x.pot && Object.keys(x.pot.sizes).length ? Object.keys(x.pot.sizes).map((n) => `${n} inch`).join(', ') : x.unit}{x.type ? ` · ${x.type}` : ''}{x.shoe && x.added ? ' · ✔ in your shop, tick to add colours / sizes / another model' : (x.fish || x.pot) && x.added ? ' · ✔ in your shop, tick to add a size' : x.wt && x.added ? ' · ✔ in your shop, add kg / grams' : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
                   </div>
                   {x.wt && (
                     <WeightRows name={x.name} sizes={x.wt.sizes} base={wtBase(x)} checked={checked && x.on} have={(w) => haveWt(x, w)}
@@ -377,7 +377,7 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
                   <>
                     <ShoeOptions name={x.name} value={x.shoe} price={x.price} plan={planOf(x)} products={existing}
                       onChange={(v) => setItems((list) => list.map((y) => (y.id === x.id ? { ...y, shoe: typeof v === 'function' ? v(y.shoe) : v } : y)))} />
-                    {checked && problem(x) === 'size' && <small className="error-text">{planOf(x).ask ? '“Vere model” leda “Ade item” okati nokkandi' : 'Sizes nokkandi (size lekapothe Free)'}</small>}
+                    {checked && problem(x) === 'size' && <small className="error-text">{planOf(x).ask ? '“Vere model” leda “Ade item” okati nokkandi' : 'Colour leda size nokkandi'}</small>}
                     <div className="vscan-grid size3">
                       <label className={'need' + (checked && problem(x) === 'price' ? ' miss' : '')}>Your price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.id, { price: e.target.value, ref: null })} /></label>
                       <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrpIn} onChange={(e) => set(x.id, { mrpIn: e.target.value, ref: null })} /></label>
