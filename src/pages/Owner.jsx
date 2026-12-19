@@ -409,6 +409,9 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   const [master, setMaster] = useState(starter && !db.products.some((p) => p.shopId === shop.id))
   const [fast, setFast] = useState(false)
   const [potBusy, setPotBusy] = useState(false)
+  const [netErr, setNetErr] = useState('') // weak internet: shown next to Save, the typed form stays
+  const formOpen = !!edit
+  useEffect(() => { if (!formOpen) setNetErr('') }, [formOpen])
   const [photoBusy, setPhotoBusy] = useState(false)
   const [findPhoto, setFindPhoto] = useState(false)
   const [masterId, setMasterId] = useState(null) // master item the form was filled from (teach its photo)
@@ -449,6 +452,8 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   const shoeDo = shoeNew ? shoePlan(shoe, { name: edit.name, price: edit.price, images: edit.images || [] }, products) : null
   const shoeList = shoeDo ? [...shoeDo.add, ...shoeDo.update] : []
   const alike = edit?.id && parseShoe(edit.unit) ? samePriced(products.find((p) => p.id === edit.id) || edit, products) : []
+  // A shoe saved without any colour or size ("1 pair"): they can still be added while editing it.
+  const plainShoe = !!edit?.id && isShoe(shop.category, edit.name) && !parseShoe(edit.unit)
   const manySizes = potSizes.length > 1 || wtList.length > 1 || shoeList.length > 1
 
   async function saveShoes() {
@@ -468,11 +473,21 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
       const typed = Object.fromEntries(['offer', 'description', 'stockQty', 'cost'].filter((k) => String(edit[k] ?? '').trim()).map((k) => [k, edit[k]]))
       r = await repriceShoes(shoeDo.update, { mrp: edit.mrp, ...typed })
     }
-    if (!r.error && shoeDo.add.length) r = await saveProductsBulk(shop.id, shoeDo.add.map((x) => ({
+    // The plain item itself becomes the first colour + size, so the customer does not see it twice.
+    let add = shoeDo.add
+    const plain = edit.plainId && products.find((p) => p.id === edit.plainId && !parseShoe(p.unit))
+    if (!r.error && plain && add.length) {
+      const x = add[0]
+      r = await saveProduct({ id: plain.id, name: shoeDo.name, unit: x.unit, type: edit.type, description: edit.description, offer: edit.offer, images: x.images,
+        price: x.price, mrp: Math.max(Number(edit.mrp) || 0, x.price), stockQty: edit.stockQty, cost: edit.cost }, true)
+      add = add.slice(1)
+    }
+    if (!r.error && add.length) r = await saveProductsBulk(shop.id, add.map((x) => ({
       name: shoeDo.name, unit: x.unit, emoji: edit.emoji === '📦' ? '👟' : edit.emoji, type: edit.type, description: edit.description, offer: edit.offer,
       images: x.images, price: x.price, mrp: Math.max(Number(edit.mrp) || 0, x.price), barcode: code, stockQty: edit.stockQty, cost: edit.cost,
     })))
     setPotBusy(false)
+    if (r.net) return setNetErr(r.error)
     if (r.error) return alert(r.error)
     if (masterId && shoeList[0].images[0]) offerMasterPhoto(masterId, shoeList[0].images[0])
     setEdit(null); setHint(''); setMasterId(null); setFindPhoto(false)
@@ -494,6 +509,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
       images: edit.images || [], price: Number(p), mrp: one && Number(edit.mrp) ? Number(edit.mrp) : Number(p), barcode: code, stockQty: one ? edit.stockQty : '', cost: one ? edit.cost : '',
     })))
     setPotBusy(false)
+    if (r.net) return setNetErr(r.error)
     if (r.error) return alert(r.error)
     if (masterId && (edit.images || [])[0]) offerMasterPhoto(masterId, edit.images[0])
     setEdit(null); setHint(''); setMasterId(null); setFindPhoto(false)
@@ -516,6 +532,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
       images: edit.images || [], price: Number(p), mrp: Number(p), barcode: code, stockQty: one ? edit.stockQty : '', cost: one ? edit.cost : '',
     })))
     setPotBusy(false)
+    if (r.net) return setNetErr(r.error)
     if (r.error) return alert(r.error)
     if (masterId && (edit.images || [])[0]) offerMasterPhoto(masterId, edit.images[0])
     setEdit(null); setHint(''); setMasterId(null); setFindPhoto(false)
@@ -571,6 +588,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   async function save(e) {
     e.preventDefault()
     if (potBusy) return
+    setNetErr('')
     if (wtNew) return saveWeights()
     if (shoeNew) return saveShoes()
     if (potSizes.length) return savePots()
@@ -579,7 +597,10 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
     const code = (edit.barcode || '').trim()
     if (code && products.some((p) => p.barcode === code && p.id !== edit.id)) return alert('Another product in your shop already has this barcode.')
     if (Number(edit.mrp) && Number(edit.mrp) < Number(edit.price)) return alert('MRP cannot be less than the selling price')
-    const r = await saveProduct({ ...edit, barcode: code, shopId: shop.id, price: Number(edit.price), mrp: Number(edit.mrp || edit.price) })
+    setPotBusy(true)
+    const r = await saveProduct({ ...edit, barcode: code, shopId: shop.id, price: Number(edit.price), mrp: Number(edit.mrp || edit.price) }, true)
+    setPotBusy(false)
+    if (r?.net) return setNetErr(r.error)
     if (r?.error) return
     const before = edit.id && products.find((p) => p.id === edit.id)
     for (const { ids, ...change } of before ? shareEdit(before, edit, products) : []) await updateProducts(ids, change)
@@ -643,6 +664,14 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
           <div className="span2">
             <ShoeOptions key={edit.at || 'new'} name={edit.name} value={shoe} price={edit.price} plan={shoeDo} products={products}
               onChange={(v) => setEdit((e) => ({ ...e, shoe: typeof v === 'function' ? v(e.shoe || emptyShoe) : v }))} />
+          </div>
+        )}
+        {!edit.id && shop.category === 'footwear' && edit.name.trim().length < 2 && (
+          <small className="note span2">🎨 Paina name type cheyandi. Ventane ikkada Colours, Sizes options vastayi · పేరు టైప్ చేస్తే రంగులు, సైజులు వస్తాయి</small>
+        )}
+        {plainShoe && (
+          <div className="span2">
+            <button type="button" className="btn sm" onClick={() => { setEdit({ ...empty, at: edit.id, plainId: edit.id, name: edit.name, emoji: edit.emoji, type: edit.type, price: edit.price, mrp: edit.mrp, images: edit.images || [], description: edit.description || '', offer: edit.offer || '', stockQty: edit.stockQty ?? '', cost: edit.cost ?? '', shoe: emptyShoe }); setMasterId(null); setHint('Colours, sizes nokki Save cheyandi. Ee item ke colours, sizes vastayi.') }}>🎨 Colours, sizes add cheyandi · రంగులు, సైజులు</button>
           </div>
         )}
         {edit.id && parseShoe(edit.unit) && (
@@ -718,9 +747,10 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
       {!potSizes.length && !wtNew && Number(edit.cost) > 0 && Number(edit.price) > 0 && (
         <small className="muted">Your margin: {money(Number(edit.price) - Number(edit.cost))} per unit ({Math.round(((Number(edit.price) - Number(edit.cost)) / Number(edit.price)) * 100)}%)</small>
       )}
+      {netErr && <div className="warn" role="alert">📶 {netErr}</div>}
       <div className="actions">
         <button type="button" className="btn ghost" onClick={() => { setEdit(null); setHint('') }}>Cancel</button>
-        <button className="btn primary" disabled={potBusy}>{potBusy ? 'Saving…' : manySizes ? `Save ${shoeList.length ? `${shoeList.length} items` : `${potSizes.length || wtList.length} sizes`}` : 'Save'}</button>
+        <button className="btn primary" disabled={potBusy}>{potBusy ? 'Saving…' : netErr ? '🔄 మళ్ళీ Save' : manySizes ? `Save ${shoeList.length ? `${shoeList.length} items` : `${potSizes.length || wtList.length} sizes`}` : 'Save'}</button>
       </div>
     </form>
   )

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { supabase, LOGIN_SLOT, fetchWithLimit } from './supabase'
 import { logProblem } from './guard'
+import { NET_MSG, SAVE_MSG, isNetError, withRetry, limited, newId } from './net'
 import { hoursOpen } from './hours'
 
 // Data layer backed by Supabase (real database, shared by every phone).
@@ -133,6 +134,7 @@ export function useStore() {
 function fail(error, fallback = 'Something went wrong, please try again') {
   console.error(error)
   if (error?.code === '23505' && /barcode/.test(error.message || '')) return 'Another product in your shop already has this barcode.'
+  if (isNetError(error)) return NET_MSG
   return (error && error.message) || fallback
 }
 function report(error) {
@@ -973,7 +975,52 @@ function showSaved(rows) {
   emit()
 }
 
-export async function saveProduct(p) {
+// New products get their id on the phone. When a reply is lost on a weak network, the
+// same id goes again, so one item can never be added twice. The ids are remembered
+// until the server answers, also when the person taps Save again.
+const pendingIds = new Map()
+function withIds(rows) {
+  const seen = {}
+  return rows.map((r) => {
+    const name = [r.shop_id, r.name.trim().toLowerCase(), r.unit, r.barcode || ''].join('|')
+    seen[name] = (seen[name] || 0) + 1
+    const key = `${name}|${seen[name]}`
+    if (!pendingIds.has(key)) pendingIds.set(key, newId())
+    return { key, row: { ...r, id: pendingIds.get(key) } }
+  })
+}
+async function insertProducts(list) {
+  const keyed = withIds(list)
+  const rows = keyed.map((k) => k.row)
+  const ids = rows.map((r) => r.id)
+  const r = await withRetry(async () => {
+    const first = await limited(supabase.from('products').insert(rows).select('*'))
+    if (first.error?.code !== '23505') return first
+    // Did an earlier try of these same rows reach the server?
+    const there = await limited(supabase.from('products').select('id').in('id', ids))
+    if (there.error) return there
+    if (!there.data.length) return first // a real clash (barcode)
+    const have = new Set(there.data.map((x) => x.id))
+    const data = []
+    for (const row of rows.filter((x) => have.has(x.id))) {
+      const u = await limited(supabase.from('products').update(row).eq('id', row.id).select('*'))
+      if (u.error) return u
+      data.push(...u.data)
+    }
+    const missing = rows.filter((x) => !have.has(x.id))
+    if (missing.length) {
+      const m = await limited(supabase.from('products').insert(missing).select('*'))
+      if (m.error) return m
+      data.push(...m.data)
+    }
+    return { data, error: null }
+  })
+  if (!isNetError(r.error)) keyed.forEach((k) => pendingIds.delete(k.key))
+  return { ...r, ids }
+}
+
+// quietNet: the caller shows the weak-internet message itself (with a retry button).
+export async function saveProduct(p, quietNet = false) {
   const row = {}
   if ('name' in p) row.name = p.name
   if ('price' in p) row.price = p.price
@@ -991,21 +1038,24 @@ export async function saveProduct(p) {
   let error, data, id = p.id
   if (p.id) {
     row.updated_at = new Date().toISOString()
-    ;({ data, error } = await supabase.from('products').update(row).eq('id', p.id).select('*').maybeSingle())
+    ;({ data, error } = await withRetry(() => limited(supabase.from('products').update(row).eq('id', p.id).select('*').maybeSingle())))
   } else {
-    ;({ data, error } = await supabase.from('products').insert({ ...row, shop_id: p.shopId }).select('*').single())
+    ;({ data, error } = await insertProducts([{ ...row, shop_id: p.shopId }]))
+    data = data?.[0]
     id = data?.id
   }
   if (!error && id && 'cost' in p) {
     const cost = p.cost === '' || p.cost == null ? null : Number(p.cost)
-    const r = cost == null
-      ? await supabase.from('product_costs').delete().eq('product_id', id)
-      : await supabase.from('product_costs').upsert({ product_id: id, cost_price: cost, updated_at: new Date().toISOString() })
+    const r = await withRetry(() => limited(cost == null
+      ? supabase.from('product_costs').delete().eq('product_id', id)
+      : supabase.from('product_costs').upsert({ product_id: id, cost_price: cost, updated_at: new Date().toISOString() })))
     if (r.error) console.error(r.error)
   }
-  report(error)
-  if (!error && data) { showSaved([data]); refresh() } else await refresh()
-  return error ? { error: fail(error) } : { ok: true, id }
+  const net = isNetError(error)
+  if (!(net && quietNet)) report(error)
+  if (!error && data) showSaved([data])
+  if (!error || net) refresh(); else await refresh()
+  return error ? { error: net ? SAVE_MSG : fail(error), net } : { ok: true, id }
 }
 
 // The same change for several products of one shop (all sizes of one shoe).
@@ -1058,23 +1108,27 @@ export async function saveProductsBulk(shopId, list) {
   }))
   let error = null
   const saved = []
+  const costOf = {}
   for (let i = 0; i < rows.length && !error; i += 200) {
     let data
-    ;({ data, error } = await supabase.from('products').insert(rows.slice(i, i + 200)).select('*'))
+    let ids
+    ;({ data, error, ids } = await insertProducts(rows.slice(i, i + 200)))
+    ids.forEach((id, n) => { costOf[id] = Number(list[i + n].cost) })
     saved.push(...(data || []))
   }
   if (!error) {
-    const costs = saved.map(({ id }, i) => ({ id, cost: Number(list[i]?.cost) })).filter((c) => c.cost > 0)
+    const costs = saved.map(({ id }) => ({ id, cost: costOf[id] })).filter((c) => c.cost > 0)
       .map((c) => ({ product_id: c.id, cost_price: c.cost, updated_at: new Date().toISOString() }))
     if (costs.length) {
-      const r = await supabase.from('product_costs').upsert(costs)
+      const r = await withRetry(() => limited(supabase.from('product_costs').upsert(costs)))
       if (r.error) console.error(r.error)
     }
   }
-  report(error)
+  // Every caller shows the error itself.
   if (saved.length) showSaved(saved)
   refresh()
-  return error ? { error: fail(error) } : { ok: true, count: rows.length }
+  const net = isNetError(error)
+  return error ? { error: net ? SAVE_MSG : fail(error), net } : { ok: true, count: rows.length }
 }
 
 // ---------- master catalog (Mee Bazar's list of common items per category) ----------
@@ -1270,6 +1324,13 @@ async function shrinkImage(file, max = 1200, quality = 0.82) {
     return blob || file
   } catch { return file }
 }
+// A lost reply: the file may already be there under this same (random) name. That is fine.
+async function putFile(bucket, path, body, contentType) {
+  return withRetry(async (i) => {
+    const r = await supabase.storage.from(bucket).upload(path, body, { contentType, upsert: false })
+    return i > 0 && r.error && (String(r.error.statusCode) === '409' || /already exists/i.test(r.error.message || '')) ? { error: null } : r
+  })
+}
 const randomName = (ext) => `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`
 
 // Public photo (shop photo, product photos). Returns { url } or { error }.
@@ -1278,8 +1339,8 @@ export async function uploadPhoto(file) {
   if (file.size > 15 * 1024 * 1024) return { error: 'Photo is too big (max 15 MB)' }
   const body = file.small ? file : await shrinkImage(file) // small: already cut to size on the crop screen
   const path = `${session.userId}/${randomName('jpg')}`
-  const { error } = await supabase.storage.from('product-images').upload(path, body, { contentType: 'image/jpeg', upsert: false })
-  if (error) return { error: fail(error) }
+  const { error } = await putFile('product-images', path, body, 'image/jpeg')
+  if (error) return { error: fail(error), net: isNetError(error) }
   return { url: supabase.storage.from('product-images').getPublicUrl(path).data.publicUrl }
 }
 
@@ -1291,7 +1352,7 @@ export async function uploadKycDoc(file, type, folderId) {
   const isPdf = file.type === 'application/pdf'
   const body = isPdf ? file : await shrinkImage(file, 1600, 0.75) // still easy to read, about half the upload
   const path = `${folderId || session.userId}/${randomName(isPdf ? 'pdf' : 'jpg')}`
-  const { error } = await supabase.storage.from('kyc-docs').upload(path, body, { contentType: isPdf ? 'application/pdf' : 'image/jpeg' })
+  const { error } = await putFile('kyc-docs', path, body, isPdf ? 'application/pdf' : 'image/jpeg')
   if (error) return { error: fail(error) }
   return { doc: { type, path, name: file.name, uploadedAt: new Date().toISOString() } }
 }
@@ -1303,7 +1364,7 @@ export async function uploadPrescription(file) {
   if (!isPdf && !/^image\//.test(file.type)) return { error: 'Please choose a photo or PDF of the prescription' }
   const body = isPdf ? file : await shrinkImage(file, 1800, 0.85)
   const path = `${session.userId}/${randomName(isPdf ? 'pdf' : 'jpg')}`
-  const { error } = await supabase.storage.from('prescriptions').upload(path, body, { contentType: isPdf ? 'application/pdf' : 'image/jpeg' })
+  const { error } = await putFile('prescriptions', path, body, isPdf ? 'application/pdf' : 'image/jpeg')
   if (error) return { error: fail(error) }
   return { path, name: file.name }
 }
