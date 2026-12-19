@@ -146,22 +146,27 @@ export function PhotoPicker({ url, onChange, label = 'Add photo', big }) {
 // Up to `max` photos; first one is the cover.
 export function MultiPhotoPicker({ images, onChange, max = 3 }) {
   const [busy, setBusy] = useState(false)
+  const [left, setLeft] = useState([]) // photos that did not go up (weak internet): one tap sends them again
   async function add(e) {
     const files = [...(e.target.files || [])].slice(0, max - images.length)
     e.target.value = ''
     if (!files.length) return
-    const urls = []
     const cut = []
     for (const f of files) { const c = await cropPhoto(f); if (c) cut.push(c) }
     if (!cut.length) return
-    setBusy(true)
-    for (const f of cut) {
+    await send(cut)
+  }
+  async function send(files) {
+    const urls = []
+    setBusy(true); setLeft([])
+    for (const [i, f] of files.entries()) {
       const r = await uploadPhoto(f)
+      if (r.net) { setLeft(files.slice(i)); break }
       if (r.error) { alert(r.error); break }
       urls.push(r.url)
     }
     setBusy(false)
-    onChange([...images, ...urls].slice(0, max))
+    if (urls.length) onChange([...images, ...urls].slice(0, max))
   }
   async function recrop(u) {
     const file = await cropPhoto(u)
@@ -183,6 +188,13 @@ export function MultiPhotoPicker({ images, onChange, max = 3 }) {
           <button type="button" className="mp-crop" disabled={busy} onClick={() => recrop(u)} aria-label="Crop photo">✂️</button>
         </div>
       ))}
+      {left.length > 0 && images.length < max && (
+        <div className="warn" role="alert" style={{ flexBasis: '100%' }}>
+          📶 నెట్ సరిగా లేదు, {left.length} photo upload అవ్వలేదు.{' '}
+          <button type="button" className="btn sm" onClick={() => send(left)}>🔄 మళ్ళీ పంపు (Retry)</button>{' '}
+          <button type="button" className="btn ghost sm" onClick={() => setLeft([])}>✕</button>
+        </div>
+      )}
       {images.length < max && (
         <>
           <label className="mp-add" title="Take photo with camera">
