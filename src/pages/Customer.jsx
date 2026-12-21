@@ -1,5 +1,6 @@
 import { groupFishSizes, fishSizesOf } from '../fish'
 import { sellsByWeight, weightsOf, oneCardPerItem, pickKey } from '../weights'
+import { parseModel, parseColour, pickText, modelsOf, oneCardPerModel, findPhones } from '../phones'
 import { parseShoe, shoesOf, oneCardPerShoe, shoeSummary, sortSizes, sizeText, colourCss } from '../footwear'
 import { CopyUpi } from './UpiQr'
 import { shopQr, isUpiId } from '../upi'
@@ -162,7 +163,8 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
   const openIds = useMemo(() => new Set(shops.filter((s) => farOn || !isFar(kmOf.get(s.id))).map((s) => s.id)), [shops, kmOf, farOn])
   const index = useMemo(() => buildIndex(db.products.filter((p) => openIds.has(p.shopId) && sellable(p)), shops, CATEGORIES), [db.products, shops, openIds])
   const barcodeHits = query ? db.products.filter((p) => p.barcode && p.barcode === query && openIds.has(p.shopId) && sellable(p)) : []
-  const matchingProducts = query ? [...barcodeHits, ...oneCardPerShoe(searchProducts(index, query).map((r) => r.p).filter((p) => !barcodeHits.includes(p)))] : []
+  const found = query ? searchProducts(index, query, { limit: 600 }).map((r) => r.p).filter((p) => !barcodeHits.includes(p)) : []
+  const matchingProducts = [...barcodeHits, ...oneCardPerModel(oneCardPerShoe(found)).slice(0, 200)]
   useEffect(() => { setShowAll(false) }, [query])
 
   const hitShops = new Set(matchingProducts.map((p) => p.shopId))
@@ -268,7 +270,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
             {ranked.length === 0 && farList.length === 0 && <div className="empty">{t.noItems} "{q}". {t.tryAgain}</div>}
             <div className="products">
               {shown.map(({ p, s, km: d }) => (
-                <SearchHit key={p.id} p={p} s={s} km={d} cart={cart} openShop={openShop} pickSize={shoesOf(p, db.products).length > 1} />
+                <SearchHit key={p.id} p={p} s={s} km={d} cart={cart} openShop={openShop} pickSize={shoesOf(p, db.products).length > 1} pickModel={modelsOf(p, found).length > 1} />
               ))}
             </div>
             {ranked.length > shown.length && <button className="btn ghost block" onClick={() => setShowAll(true)}>Show more items</button>}
@@ -331,7 +333,7 @@ function ShopCard({ s, t, lang, hits, openShop }) {
 // " · opens 4 PM" for a shop that is closed by its timings ('' when the owner switched it off).
 const opensAt = (s) => { const n = s.on ? nextOpen(s.hours) : ''; return n ? ` · opens ${n}` : '' }
 
-function SearchHit({ p, s, km, cart, openShop, pickSize }) {
+function SearchHit({ p, s, km, cart, openShop, pickSize, pickModel }) {
   const { add, t: ft } = useFar()
   const n = cart?.shopId === p.shopId ? cart.items.find((x) => x.productId === p.id)?.qty || 0 : 0
   return (
@@ -340,12 +342,13 @@ function SearchHit({ p, s, km, cart, openShop, pickSize }) {
       <div className="p-info">
         <span className={'hit-shop-top' + (s && !s.open ? ' closed' : '')}>🏪 {s?.name || 'Shop'}{km != null ? <em className={isFar(km) ? 'far-tag' : ''}> · 📍 {kmText(km)}{isFar(km) ? ` · ${ft.tag}` : ''}</em> : null}{s && !s.open ? <em> · Closed now</em> : null}</span>
         <b>{p.name}</b>
-        <small>{pickSize ? `${parseShoe(p.unit).colour} · size enchukondi`.replace(/^ · /, '') : p.unit}</small>
+        <small>{pickModel ? (parseColour(p.unit) ? 'Colour enchukondi' : 'Phone model enchukondi') : pickSize ? `${parseShoe(p.unit).colour} · size enchukondi`.replace(/^ · /, '') : p.unit}</small>
         {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
         <div><span className="price">{money(p.price)}</span>{p.mrp > p.price && <s>{money(p.mrp)}</s>}</div>
       </div>
       {!p.inStock ? <span className="oos-tag">Out of stock</span>
         : !s?.open ? null
+          : pickModel ? <button className="btn add">{parseColour(p.unit) ? 'Colour' : 'Model'} ▾</button>
           : pickSize ? <button className="btn add">Size ▾</button>
           : n === 0 ? <button className="btn add" onClick={(e) => { e.stopPropagation(); add(p, 1) }}>ADD</button>
             : (
@@ -379,8 +382,8 @@ function ShopPage({ db, cart, shopId, back }) {
   const byWeight = sellsByWeight(shop.category)
   const pickWeight = (p) => setPicks((m) => ({ ...m, [pickKey(p)]: p.id }))
   const matching = groupFishSizes(all.filter((p) => (!type || p.type === type) &&
-    (!query || p.name.toLowerCase().includes(query) || (p.type || '').toLowerCase().includes(query) || (p.barcode && p.barcode === q.trim()))))
-  const products = byWeight ? oneCardPerItem(matching, picks) : oneCardPerShoe(matching)
+    (!query || p.name.toLowerCase().includes(query) || (p.type || '').toLowerCase().includes(query) || (parseModel(p.unit) && findPhones(query, [`${p.name} ${parseModel(p.unit)}`]).length > 0) || (p.barcode && p.barcode === q.trim()))))
+  const products = byWeight ? oneCardPerItem(matching, picks) : oneCardPerModel(oneCardPerShoe(matching))
   const qty = (pid) => (cart?.shopId === shopId ? cart.items.find((x) => x.productId === pid)?.qty || 0 : 0)
   const c = CATEGORIES.find((x) => x.id === shop.category)
   // Show products grouped under their type, like sections in Zepto/Instamart.
@@ -454,28 +457,28 @@ function ShopPage({ db, cart, shopId, back }) {
                     <select className="wt-pick" value={p.id} aria-label={`${p.name} kg / grams`} onClick={(e) => e.stopPropagation()} onChange={(e) => pickWeight(matching.find((x) => x.id === e.target.value))}>
                       {weightsOf(p, matching).map((x) => <option key={x.id} value={x.id}>{x.unit} · {money(x.price)}{qty(x.id) ? ` · 🛒 ${qty(x.id)}` : ''}{x.inStock ? '' : ' · Out of stock'}</option>)}
                     </select>
-                  ) : <small>{shoesOf(p, matching).length > 1 ? shoeSummary(shoesOf(p, matching)) : p.unit}</small>}
+                  ) : <small>{modelsOf(p, matching).length > 1 ? `${modelsOf(p, matching).length} ${parseColour(p.unit) ? 'colours' : 'phone models'}` : shoesOf(p, matching).length > 1 ? shoeSummary(shoesOf(p, matching)) : p.unit}</small>}
                   {p.offer && <span className="offer-tag">🏷️ {p.offer}</span>}{p.rxRequired && <span className="rx-tag">℞ Prescription needed</span>}
                   <div>
                     <span className="price">{money(p.price)}</span>
                     {p.mrp > p.price && <><s>{money(p.mrp)}</s><span className="off">{Math.round((1 - p.price / p.mrp) * 100)}% off</span></>}
                   </div>
                 </div>
-                {shoesOf(p, matching).length > 1 ? (p.inStock ? (shop.open ? <button className="btn add">Size ▾</button> : closedTag) : <span className="oos-tag">Out of stock</span>) : addControls(p)}
+                {modelsOf(p, matching).length > 1 && p.inStock ? (shop.open ? <button className="btn add">{parseColour(p.unit) ? 'Colour' : 'Model'} ▾</button> : closedTag) : shoesOf(p, matching).length > 1 ? (p.inStock ? (shop.open ? <button className="btn add">Size ▾</button> : closedTag) : <span className="oos-tag">Out of stock</span>) : addControls(p)}
               </div>
             ))}
           </div>
         </section>
       ))}
       <ShowMore shown={shownCount} total={products.length} sentinel={sentinel} more={more} />
-      {detail && <ProductDetail p={db.products.find((x) => x.id === detail.id) || detail} all={all} byWeight={byWeight} onPick={(x) => { setDetail(x); if (byWeight) pickWeight(x) }} controls={addControls} onClose={() => setDetail(null)} />}
+      {detail && <ProductDetail oneModel={modelsOf(detail, matching).length === 1} p={db.products.find((x) => x.id === detail.id) || detail} all={all} byWeight={byWeight} onPick={(x) => { setDetail(x); if (byWeight) pickWeight(x) }} controls={addControls} onClose={() => setDetail(null)} />}
       <ShopReviews shopId={shopId} count={shop.ratingCount} />
       {cart?.shopId === shopId && <div style={{ height: 60 }} />}
     </>
   )
 }
 
-function ProductDetail({ p, all, byWeight, onPick, controls, onClose }) {
+function ProductDetail({ oneModel, p, all, byWeight, onPick, controls, onClose }) {
   const sizes = byWeight ? weightsOf(p, all) : fishSizesOf(p, all) // same item in other sizes
   const [i, setI] = useState(0)
   // Shoes: colour first, then size. Nothing can be added before a size is tapped, so a wrong size is never ordered.
@@ -490,6 +493,12 @@ function ProductDetail({ p, all, byWeight, onPick, controls, onClose }) {
     setI(0); setSized(sized && !!same?.inStock)
     onPick(same?.inStock ? same : l.find((x) => x.inStock) || l[0])
   }
+  // Covers and glass: the phone model must be tapped first, so a wrong one is never ordered.
+  const models = modelsOf(p, all), isColour = !!parseColour(p.unit)
+  const [modelOk, setModelOk] = useState(oneModel)
+  const [mq, setMq] = useState('')
+  const mustModel = models.length > 1 && !modelOk
+  const modelHits = mq.trim() ? models.filter((x) => findPhones(mq, [pickText(x.unit)]).length) : models
   const imgs = p.images || []
   return (
     <div className="sheet-backdrop" onClick={onClose}>
@@ -506,7 +515,7 @@ function ProductDetail({ p, all, byWeight, onPick, controls, onClose }) {
           </>
         ) : <div className="sheet-emoji">{p.emoji || '📦'}</div>}
         <h3>{p.name}</h3>
-        <p className="muted">{mustSize ? shoeSummary(ofColour) : p.unit}{p.type ? ` · ${p.type}` : ''}</p>
+        <p className="muted">{mustModel ? `${models.length} ${isColour ? 'colours' : 'phone models'}` : mustSize ? shoeSummary(ofColour) : p.unit}{p.type ? ` · ${p.type}` : ''}</p>
         {shoe && colours.length > 1 && (
           <><b>Colour · రంగు</b><div className="chips fish-pick" aria-label="Colours">
             {colours.map((c) => <button key={c} className={c === shoe.colour ? 'active' : ''} onClick={() => pickColour(c)}><i className="dot" style={{ background: colourCss(c) }} />{c || 'Other'}</button>)}
@@ -516,6 +525,14 @@ function ProductDetail({ p, all, byWeight, onPick, controls, onClose }) {
           <><b>Size · సైజు</b><div className="chips fish-pick" aria-label="Sizes">
             {ofColour.map((x) => <button key={x.id} disabled={!x.inStock} title={x.inStock ? '' : 'Out of stock'} className={!mustSize && x.id === p.id ? 'active' : ''} onClick={() => { setSized(true); onPick(x) }}>{sizeText(parseShoe(x.unit).size) || x.unit}</button>)}
           </div></>
+        )}
+        {models.length > 1 && (
+          <><b>{isColour ? 'Colour · రంగు' : 'Mee phone model · మీ ఫోన్ మోడల్'}</b>
+            {models.length > 8 && <div className="pot-own"><input value={mq} placeholder={isColour ? 'Search' : 'Model search: Vivo Y11…'} aria-label="Search phone model" onChange={(e) => setMq(e.target.value)} /></div>}
+            <div className="chips fish-pick model-list" aria-label="Phone models">
+              {modelHits.map((x) => <button key={x.id} disabled={!x.inStock} title={x.inStock ? '' : 'Out of stock'} className={!mustModel && x.id === p.id ? 'active' : ''} onClick={() => { setModelOk(true); setI(0); onPick(x) }}>{pickText(x.unit)}</button>)}
+              {!modelHits.length && <small className="muted">Ee model ee shop lo ledu</small>}
+            </div></>
         )}
         {sizes.length > 1 && (
           <div className="chips fish-pick" aria-label="Sizes">
@@ -528,7 +545,7 @@ function ProductDetail({ p, all, byWeight, onPick, controls, onClose }) {
             <span className="price big">{money(p.price)}</span>
             {p.mrp > p.price && <><s>{money(p.mrp)}</s><span className="off">{Math.round((1 - p.price / p.mrp) * 100)}% off</span></>}
           </div>
-          {mustSize && p.inStock ? <b className="error-text">Size select cheyandi · సైజు నొక్కండి</b> : controls(p)}
+          {mustModel && p.inStock ? <b className="error-text">{isColour ? 'Colour select cheyandi · రంగు నొక్కండి' : 'Phone model select cheyandi · మోడల్ నొక్కండి'}</b> : mustSize && p.inStock ? <b className="error-text">Size select cheyandi · సైజు నొక్కండి</b> : controls(p)}
         </div>
         {p.description && <p className="sheet-desc">{p.description}</p>}
         {p.stockQty != null && p.stockQty <= 5 && p.inStock && <small className="error-text">Only {p.stockQty} left</small>}

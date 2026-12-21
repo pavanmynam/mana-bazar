@@ -3,6 +3,8 @@
 // forms and small spelling mistakes. Results are ranked by match, then by
 // nearest open shop. Runs fully in the browser on the loaded catalogue.
 
+import { parseModel } from './phones.js'
+
 // Telugu / Tenglish / Hindi / short words → English words used in product names.
 // Keys are matched as whole words (or phrases); values are what we search for.
 const ALIASES = {
@@ -66,7 +68,7 @@ const ALIASES = {
   // fashion & mobile
   'చీర': 'saree', cheera: 'saree', sari: 'saree', 'చొక్కా': 'shirt', chokka: 'shirt', 'ప్యాంటు': 'trousers jeans', pant: 'trousers jeans', pants: 'trousers jeans',
   'చెప్పులు': 'chappal sandals slippers', cheppulu: 'chappal sandals slippers', chappal: 'chappal slippers', 'బూట్లు': 'shoes', shoe: 'shoes',
-  'ఫోన్': 'phone smartphone', mobile: 'smartphone phone', 'ఛార్జర్': 'charger', 'ఇయర్ఫోన్స్': 'earphones', earbuds: 'earbuds', 'కవర్': 'cover',
+  'ఫోన్': 'phone smartphone', mobile: 'smartphone phone', 'ఛార్జర్': 'charger', 'ఇయర్ఫోన్స్': 'earphones', earbuds: 'earbuds', 'ear pods': 'earbuds', earpods: 'earbuds', 'ear buds': 'earbuds', airpods: 'earbuds', 'కవర్': 'cover',
   tv: 'tv', 'టీవీ': 'tv', fridge: 'refrigerator', 'ఫ్రిజ్': 'refrigerator', 'మిక్సీ': 'mixer grinder', mixie: 'mixer grinder', mixi: 'mixer grinder',
   'కుక్కర్': 'pressure cooker', cooker: 'pressure cooker', iron: 'iron', 'ఇస్త్రీ': 'ironing iron', istri: 'ironing iron',
   // services & study
@@ -196,7 +198,7 @@ export function buildIndex(products, shops, categories) {
   return products.map((p) => {
     const s = shopById.get(p.shopId)
     const name = norm(p.name).split(' ')
-    const extra = norm(`${p.type} ${p.offer || ''}`).split(' ').filter(Boolean)
+    const extra = norm(`${p.type} ${p.offer || ''} ${parseModel(p.unit)}`).split(' ').filter(Boolean)
     const shop = norm(`${s?.name || ''} ${catName.get(s?.category) || ''}`).split(' ').filter(Boolean)
     return { p, name, extra, shop, compact: norm(p.name).replace(/ /g, '') + norm(p.type).replace(/ /g, '') }
   })

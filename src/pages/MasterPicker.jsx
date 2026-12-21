@@ -13,6 +13,12 @@ import { isWeighed, gramsOf, weightPrice } from '../weights'
 import { isPotItem, isSizedItem, splitPotName, inchUnit } from '../pots'
 import { isShoe, shoeRows, shoePlan, emptyShoe, shoeSummary } from '../footwear'
 import ShoeOptions from './ShoeOptions'
+import ModelOptions from './ModelOptions'
+import StorageOptions from './StorageOptions'
+import AccessoryOptions from './AccessoryOptions'
+import LookOptions from './LookOptions'
+import { isAccessory, rowItems, lookName } from '../accessories'
+import { ON_SALE, KEYPAD_TYPE, isModelItem, hasModel, shopModels, modelRows, modelKey, UNIVERSAL, isPhoneType, isSmartphone, storageUnit } from '../phones'
 import { fishUnit, parseFishUnit, isFishItem } from '../fish'
 
 // Shop owner: "Add from Mee Bazar catalog". Shows the master list of common
@@ -21,6 +27,8 @@ import { fishUnit, parseFishUnit, isFishItem } from '../fish'
 // checks the price (pre-filled with the usual MRP) and saves them all at once.
 // Items without a photo get a 📷 button — that photo also fills the master
 // list for every other shop.
+const BRAND_ORDER = [...ON_SALE.map(([b]) => b), KEYPAD_TYPE]
+const brandAt = (t) => { const i = BRAND_ORDER.indexOf(t); return i < 0 ? 99 : i }
 const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
 
 // Ticks and typed prices are also kept on the phone (per shop, 1 day), so a
@@ -81,7 +89,20 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
   // Shoes, slippers, socks: one catalog row adds many colours and sizes.
   const planOf = (x) => shoePlan(x.shoe, { name: x.name, price: x.price, images: x.image ? [x.image] : [] }, existing)
   const shoeRow = (m) => ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: false, added: potsInShop.has(norm(m.name)), busy: false, on: false, shoe: emptyShoe })
-  const toRow = (m) => isShoe(m.category, m.name) && !m.barcode && (!m.unit || m.unit === '1 pair') ? shoeRow(m) : isWeighed(m.category, m.unit) && !m.barcode ? wtRow(m) : isSizedItem(m.category, m.name, m.unit) ? potRow(m) : isFishItem(m.category, m.type, m.unit) ? ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: false, added: inShop.has(norm(m.name)),
+  // Covers and tempered glass: one catalog row adds many phone models.
+  const isPhone = (m) => isModelItem(m.category, m.name) && !m.barcode
+  const phoneRow = (m) => ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: false, added: potsInShop.has(norm(m.name)), busy: false, on: false, phone: {} })
+  // Smartphones: one catalog row adds each RAM / storage the shop has, each with its own price.
+  const isGb = (m) => isSmartphone(m.category, m.name, m.type) && isPhoneType(m.type) && !m.barcode
+  const gbUnits = (x, v) => (x.colours?.length ? x.colours.map((c) => `Colour ${c} · ${storageUnit(v)}`) : [storageUnit(v)])
+    .filter((u) => !existing.some((p) => modelKey(p.name) === modelKey(x.name) && modelKey(p.unit) === modelKey(u)))
+  const haveGb = (x, v) => !gbUnits(x, v).length
+  const gbRow = (m) => ({ ...m, price: '', mrpIn: '', dup: false, added: potsInShop.has(norm(m.name)), busy: false, on: false, gb: {} })
+  // Ear pods, chargers, cables…: one catalog row adds several brands, qualities and colours (src/accessories.js).
+  const isEar = (m) => isAccessory(m.category, m.name, m.type) && m.curated && !m.barcode
+  const earRow = (m) => ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: false, added: potsInShop.has(norm(m.name)), busy: false, on: false, ear: [] })
+  const haveItem = (n, u) => existing.some((p) => modelKey(p.name) === modelKey(n) && modelKey(p.unit) === modelKey(u))
+  const toRow = (m) => isEar(m) ? earRow(m) : isPhone(m) ? phoneRow(m) : isGb(m) ? gbRow(m) : isShoe(m.category, m.name) && !m.barcode && (!m.unit || m.unit === '1 pair') ? shoeRow(m) : isWeighed(m.category, m.unit) && !m.barcode ? wtRow(m) : isSizedItem(m.category, m.name, m.unit) ? potRow(m) : isFishItem(m.category, m.type, m.unit) ? ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: false, added: inShop.has(norm(m.name)),
     fish: { per: parseFishUnit(m.unit).per, sizes: {} }, busy: false, on: false }) : ({ ...m, price: m.mrp ?? '', mrpIn: m.mrp ?? '', dup: have.has(norm(m.name) + '|' + norm(m.unit)), busy: false, on: false })
 
   // First the common (curated) items of the category; the big catalog only through search.
@@ -94,10 +115,10 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
       if (!live) return
       setItems((old) => {
         // First load: bring back what was ticked before a reload (not what was saved meanwhile).
-        const before = old || (draft || []).map((x) => ({ ...x, busy: false, dup: !x.fish && !x.pot && !x.wt && !x.shoe && have.has(norm(x.name) + '|' + norm(x.unit)) })).map((x) => (x.dup ? { ...x, on: false } : x))
+        const before = old || (draft || []).map((x) => (!x.ear && isEar(x) ? { ...x, ear: [] } : !x.phone && isPhone(x) ? { ...x, phone: {}, unit: '1 pc' } : x)).map((x) => ({ ...x, busy: false, dup: !x.fish && !x.pot && !x.wt && !x.shoe && !x.phone && !x.gb && !x.ear && have.has(norm(x.name) + '|' + norm(x.unit)) })).map((x) => (x.dup ? { ...x, on: false } : x))
         const ids = new Set(before.map((x) => x.id))
         const fresh = list.filter((m) => m.active && !ids.has(m.id)).map(toRow)
-          .map((x) => ({ ...x, on: starter && !draft && !x.dup && !x.added && !x.shoe && cat === shop.category }))
+          .map((x) => ({ ...x, on: starter && !draft && !x.dup && !x.added && !x.shoe && !x.phone && !x.ear && !isPhoneType(x.type) && cat === shop.category }))
         return [...before, ...fresh]
       })
       setLoaded((l) => new Set(l).add(cat))
@@ -116,7 +137,7 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
   // The shop's products were reloaded (after a save, or coming back to the app):
   // only update "already in your shop" — never lose ticks and prices being typed.
   useEffect(() => {
-    setItems((list) => list && list.map((x) => (x.fish ? { ...x, added: inShop.has(norm(x.name)) } : x.pot || x.wt || x.shoe ? { ...x, added: potsInShop.has(norm(x.name)) }
+    setItems((list) => list && list.map((x) => (x.fish ? { ...x, added: inShop.has(norm(x.name)) } : x.pot || x.wt || x.shoe || x.phone || x.gb || x.ear ? { ...x, added: potsInShop.has(norm(x.name)) }
       : x.on ? x : { ...x, dup: have.has(norm(x.name) + '|' + norm(x.unit)) })))
   }, [have, inShop, potsInShop])
 
@@ -139,14 +160,19 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
     return () => { live = false; clearTimeout(t) }
   }, [fq, cat, !items]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const types = useMemo(() => [...new Set((items || []).filter((x) => x.curated && x.category === cat).map((x) => x.type).filter(Boolean))], [items, cat])
+  const types = useMemo(() => [...new Set((items || []).filter((x) => x.curated && x.category === cat).map((x) => x.type).filter(Boolean))].sort((a, b) => brandAt(a) - brandAt(b)), [items, cat])
+  // "All" shows the accessories first; the long list of phones comes after them.
+  const phonesLast = (l) => (l.some((x) => isPhoneType(x.type)) ? [...l.filter((x) => !isPhoneType(x.type)), ...l.filter((x) => isPhoneType(x.type))] : l)
   const byId = useMemo(() => new Map((items || []).map((x) => [x.id, x])), [items])
   const shown = hits && fq.length >= 2
     ? hits.map((id) => byId.get(id)).filter((x) => x && (!type || x.type === type))
-    : (items || []).filter((x) => ((x.curated && x.category === cat) || (x.on && (x.category === cat || !x.curated))) && (!type || x.type === type) && (!fq || norm(x.name).includes(fq)))
+    : phonesLast((items || []).filter((x) => ((x.curated && x.category === cat) || (x.on && (x.category === cat || !x.curated))) && (!type || x.type === type) && (!fq || norm(x.name).includes(fq))))
   const set = (id, patch) => setItems((list) => list.map((x) => (x.id === id ? { ...x, ...patch } : x)))
   const chosen = (items || []).filter((x) => x.on)
-  const tickable = shown.filter((x) => !x.dup && !((x.pot || x.wt || x.shoe) && x.added)) // in the shop already: only by hand, to add a size
+  // Models the shop has for other covers / glass, or just picked for another ticked item.
+  const minePhones = (x) => [...new Map([...shopModels(existing), ...chosen.filter((y) => y.phone && y.id !== x.id).flatMap((y) => Object.keys(y.phone))]
+    .filter((m) => m !== UNIVERSAL).map((m) => [modelKey(m), m])).values()]
+  const tickable = shown.filter((x) => !x.dup && !((x.pot || x.wt || x.shoe || x.phone || x.gb || x.ear) && x.added)) // in the shop already: only by hand, to add a size
   const allShownOn = tickable.length > 0 && tickable.every((x) => x.on)
 
   function tickAll() {
@@ -168,6 +194,13 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
 
   // Why a ticked item can't be saved yet ('' = ready).
   const problem = (x) => {
+    if (x.ear) {
+      const all = x.ear.flatMap((r) => rowItems(r, x.name, x.unit))
+      if (!all.length || new Set(all.map((i) => modelKey(`${i.name}|${i.unit}`))).size < all.length || all.some((i) => haveItem(i.name, i.unit))) return 'brand'
+      return !x.ear.every((r) => Number(r.price) > 0) ? 'price' : x.ear.some((r) => Number(r.mrp) > 0 && Number(r.mrp) < Number(r.price)) ? 'mrp' : ''
+    }
+    if (x.gb) return !Object.keys(x.gb).some((v) => !haveGb(x, v)) ? 'gb' : Object.values(x.gb).every((p) => Number(p) > 0) ? '' : 'price'
+    if (x.phone) return !Object.keys(x.phone).length || Object.keys(x.phone).some((m) => hasModel(existing, lookName(x.look, x.name), m)) ? 'model' : modelRows(x.phone, x.price).every((r) => r.price > 0) ? '' : 'price'
     if (x.shoe) { const d = planOf(x); return !Object.keys(x.shoe.sizes).length || d.ask ? 'size' : [...d.add, ...d.update].every((r) => r.price > 0) ? '' : 'price' }
     if (x.fish) {
       const prices = Object.values(x.fish.sizes)
@@ -203,10 +236,10 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
     const ready = chosen.filter((x) => !problem(x))
     const wait = chosen.filter((x) => problem(x))
     setChecked(true)
-    const need = { price: 0, size: 0, mrp: 0 }
+    const need = { price: 0, size: 0, mrp: 0, model: 0, gb: 0, brand: 0 }
     wait.forEach((x) => { need[problem(x)]++ })
-    const needText = [need.price && `${need.price} items ki price`, need.size && `${need.size} items ki size`, need.mrp && `${need.mrp} items lo MRP < price`].filter(Boolean).join(', ')
-    if (!ready.length) { setErr(`❗ ${needText} type cheyandi (red lo unnayi)`); showFirst(wait[0].id); return }
+    const needText = [need.price && `${need.price} items ki price`, need.size && `${need.size} items ki size`, need.brand && `${need.brand} items ki brand / model`, need.gb && `${need.gb} phones ki RAM / storage`, need.model && `${need.model} items ki phone model`, need.mrp && `${need.mrp} items lo MRP < price`].filter(Boolean).join(', ')
+    if (!ready.length) { setErr(`❗ ${needText} pettandi (red lo unnayi)`); showFirst(wait[0].id); return }
     setErr(''); setSaving(true)
     let changed = 0
     for (const x of ready.filter((y) => y.shoe)) {
@@ -218,6 +251,9 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
     }
     const list = ready.flatMap((x) => {
       if (x.shoe) return planOf(x).add.map((r) => ({ name: planOf(x).name, unit: r.unit, emoji: x.emoji, type: x.type, stockQty: x.stockQty, images: r.images, price: r.price, mrp: Math.max(Number(x.mrpIn) || 0, r.price) }))
+      if (x.ear) return x.ear.flatMap((r) => rowItems(r, x.name, x.unit).map((i) => ({ ...i, emoji: x.emoji, type: x.type, images: r.image || x.image ? [r.image || x.image] : [], price: Number(r.price), mrp: Math.max(Number(r.mrp) || 0, Number(r.price)) })))
+      if (x.gb) return Object.entries(x.gb).flatMap(([v, p]) => gbUnits(x, v).map((unit) => ({ name: x.name, unit, emoji: x.emoji, type: x.type, images: x.image ? [x.image] : [], price: Number(p), mrp: Number(p) })))
+      if (x.phone) return modelRows(x.phone, x.price).map((r) => ({ name: lookName(x.look, x.name), unit: r.unit, emoji: x.emoji, type: x.type, stockQty: x.stockQty, images: x.image ? [x.image] : [], price: r.price, mrp: Math.max(Number(x.mrpIn) || 0, r.price) }))
       if (x.fish) {
         const sizes = Object.entries(x.fish.sizes)
         return (sizes.length ? sizes : [['', x.price]]).map(([s, p]) => ({
@@ -252,9 +288,9 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
     setSaving(false)
     if (r.error) return setErr(r.error)
     const done = new Set(ready.map((x) => x.id))
-    setItems((list) => list.map((x) => (done.has(x.id) ? { ...x, on: false, dup: !x.fish && !x.pot && !x.wt && !x.shoe, added: true, ...(x.shoe ? { shoe: emptyShoe } : {}), ...(x.wt ? { wt: { sizes: {} } } : {}), ...(x.fish ? { fish: { ...x.fish, sizes: {} } } : {}), ...(x.pot ? { pot: { ...x.pot, sizes: {} } } : {}) } : x)))
+    setItems((list) => list.map((x) => (done.has(x.id) ? { ...x, on: false, dup: !x.fish && !x.pot && !x.wt && !x.shoe && !x.phone && !x.gb && !x.ear, added: true, ...(x.ear ? { ear: [] } : {}), ...(x.gb ? { gb: {}, colours: [] } : {}), ...(x.phone ? { phone: {}, look: {} } : {}), ...(x.shoe ? { shoe: emptyShoe } : {}), ...(x.wt ? { wt: { sizes: {} } } : {}), ...(x.fish ? { fish: { ...x.fish, sizes: {} } } : {}), ...(x.pot ? { pot: { ...x.pot, sizes: {} } } : {}) } : x)))
     if (wait.length) {
-      setErr(`✅ ${r.count} items save ayyayi. ❗ Inka ${needText} type chesi malli Save nokkandi (red lo unnayi)`)
+      setErr(`✅ ${r.count} items save ayyayi. ❗ Inka ${needText} petti malli Save nokkandi (red lo unnayi)`)
       showFirst(wait[0].id)
       return
     }
@@ -294,7 +330,7 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
           {types.length > 1 && (
             <div className="chips scroll">
               <button type="button" className={'chip' + (!type ? ' active' : '')} onClick={() => setType('')}>All</button>
-              {types.map((t) => <button type="button" key={t} className={'chip' + (type === t ? ' active' : '')} onClick={() => setType(t)}>{t}</button>)}
+              {types.map((t) => <button type="button" key={t} className={'chip' + (type === t ? ' active' : '')} onClick={() => setType(t)}>{isPhoneType(t) ? `📱 ${t}` : t}</button>)}
             </div>
           )}
           <PriceRule onApply={(pct) => setItems((list) => list.map((x) => {
@@ -332,7 +368,7 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div onClick={() => !x.dup && set(x.id, { on: !x.on })}>
                     <b className="pick-name">{x.name}</b>
-                    <div><small className="pick-sub">{x.shoe && Object.keys(x.shoe.sizes).length ? shoeSummary(shoeRows(x.shoe, 1, [], () => false)) : x.shoe ? 'colours, sizes' : x.wt ? Object.keys(x.wt.sizes).join(', ') || x.unit : x.pot && Object.keys(x.pot.sizes).length ? Object.keys(x.pot.sizes).map((n) => `${n} inch`).join(', ') : x.unit}{x.type ? ` · ${x.type}` : ''}{x.shoe && x.added ? ' · ✔ in your shop, tick to add colours / sizes / another model' : (x.fish || x.pot) && x.added ? ' · ✔ in your shop, tick to add a size' : x.wt && x.added ? ' · ✔ in your shop, add kg / grams' : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
+                    <div><small className="pick-sub">{x.ear ? (x.ear.length ? `${x.ear.length} brands / models` : 'brands') : x.gb ? (Object.keys(x.gb).map(storageUnit).join(', ') || 'RAM / storage') : x.phone ? (Object.keys(x.phone).length ? `${Object.keys(x.phone).length} models` : 'phone models') : x.shoe && Object.keys(x.shoe.sizes).length ? shoeSummary(shoeRows(x.shoe, 1, [], () => false)) : x.shoe ? 'colours, sizes' : x.wt ? Object.keys(x.wt.sizes).join(', ') || x.unit : x.pot && Object.keys(x.pot.sizes).length ? Object.keys(x.pot.sizes).map((n) => `${n} inch`).join(', ') : x.unit}{x.type ? ` · ${x.type}` : ''}{x.ear && x.added ? ' · ✔ in your shop, tick to add brands' : x.gb && x.added ? ' · ✔ in your shop, tick to add another storage' : x.phone && x.added ? ' · ✔ in your shop, tick to add models' : x.shoe && x.added ? ' · ✔ in your shop, tick to add colours / sizes / another model' : (x.fish || x.pot) && x.added ? ' · ✔ in your shop, tick to add a size' : x.wt && x.added ? ' · ✔ in your shop, add kg / grams' : ''}{!x.image ? ' · tap icon to add photo' : ''}</small></div>
                   </div>
                   {x.wt && (
                     <WeightRows name={x.name} sizes={x.wt.sizes} base={wtBase(x)} checked={checked && x.on} have={(w) => haveWt(x, w)}
@@ -373,6 +409,23 @@ export default function MasterPicker({ shop, existing, onClose, starter: starter
                       const sizes = Object.fromEntries(Object.entries(x.fish.sizes).filter(([s]) => !haveFish(x, per, s)))
                       set(x.id, { unit: fishUnit(per), fish: { per, sizes }, mrpIn: scalePrice(x.mrpIn, f), price: auto ? scalePrice(x.price, f) : x.price })
                     }} />
+                ) : x.on && x.ear ? (
+                  <AccessoryOptions item={x.name} unit={x.unit} rows={x.ear} have={haveItem} checked={checked}
+                    onChange={(f) => setItems((list) => list.map((y) => (y.id === x.id ? { ...y, ear: f(y.ear) } : y)))} />
+                ) : x.on && x.gb ? (
+                  <StorageOptions name={x.name} value={x.gb} have={(v) => haveGb(x, v)} checked={checked} onChange={(gb) => set(x.id, { gb })}
+                    colours={x.colours} onColours={(colours) => set(x.id, { colours })} />
+                ) : x.on && x.phone ? (
+                  <>
+                    <LookOptions item={x.name} look={x.look} onChange={(look) => set(x.id, { look })} />
+                    <ModelOptions name={x.name} models={x.phone} price={x.price} checked={checked} have={(m) => hasModel(existing, lookName(x.look, x.name), m)}
+                      mine={minePhones(x)} onChange={(phone) => set(x.id, { phone })} />
+                    <div className="vscan-grid size3">
+                      <label className={'need' + (checked && problem(x) === 'price' ? ' miss' : '')}>Your price ₹<input type="number" min="0" inputMode="decimal" value={x.price} onChange={(e) => set(x.id, { price: e.target.value, ref: null })} /></label>
+                      <label>MRP ₹<input type="number" min="0" inputMode="decimal" value={x.mrpIn} onChange={(e) => set(x.id, { mrpIn: e.target.value, ref: null })} /></label>
+                      <label>Okko model stock<input type="number" min="0" inputMode="numeric" value={x.stockQty ?? ''} onChange={(e) => set(x.id, { stockQty: e.target.value })} placeholder="stock" /></label>
+                    </div>
+                  </>
                 ) : x.on && x.shoe ? (
                   <>
                     <ShoeOptions name={x.name} value={x.shoe} price={x.price} plan={planOf(x)} products={existing}
