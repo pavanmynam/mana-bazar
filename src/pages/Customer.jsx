@@ -11,7 +11,7 @@ import { FullCart } from '../fullCart'
 import { ShareApp } from '../share'
 import { Quiet } from '../guard'
 import { orderEta, quoteEta } from '../eta'
-import { ChristmasBanner, ChristmasSky, isChristmas } from '../christmas'
+import { CategoryGrid, DeliveryLine, NAV_ICON, NearbyPicks, SearchIcon } from '../cleanHome'
 import { useState, useEffect, useMemo, useDeferredValue, useRef } from 'react'
 import { PushAsk, usePushAutoRenew } from './alerts'
 import {
@@ -86,7 +86,7 @@ export default function Customer({ user }) {
   return (
     <FarProvider here={here} shops={db.shops} lang={lang} openLocation={() => setLocOpen(true)}
       onNear={() => { setQ(''); setCat(null); go('home') }}>
-      <main className="page">{body}</main>
+      <main className={'page' + (tab === 'home' && !shopId && !trackId ? ' clean-home' : '')}>{body}</main>
       {locOpen && <DeliverySheet user={user} orders={db.orders} userId={user.id} onClose={() => setLocOpen(false)} />}
       {cartCount > 0 && tab !== 'cart' && (
         <button className="cart-bar" onClick={() => go('cart')}>
@@ -96,8 +96,8 @@ export default function Customer({ user }) {
         </button>
       )}
       <BottomNav tab={shopId || trackId ? '' : tab} setTab={go} items={[
-        ['home', '🏠', nav.home], ['cart', '🛒', `${nav.cart}${cartCount ? ` (${cartCount})` : ''}`], ['orders', '📦', nav.orders],
-        ['account', '💳', nav.account], ['profile', '👤', nav.profile],
+        ['home', NAV_ICON.home, nav.home], ['cart', NAV_ICON.cart, `${nav.cart}${cartCount ? ` (${cartCount})` : ''}`], ['orders', NAV_ICON.orders, nav.orders],
+        ['account', NAV_ICON.account, nav.account], ['profile', NAV_ICON.profile, nav.profile],
       ]} />
     </FarProvider>
   )
@@ -144,6 +144,11 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
     if (!here) setLocOpen(true)
     setTimeout(() => shopListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
+  // The shops of the chosen kind are lower on the page: bring them into view.
+  function pickCat(id) {
+    setCat(id)
+    if (id) setTimeout(() => shopListRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+  }
   useEffect(() => { if (nearbyAsk) { showNearby(); nearbyDone() } }, [nearbyAsk]) // eslint-disable-line react-hooks/exhaustive-deps
   const dq = useDeferredValue(q)
   const query = dq.trim()
@@ -160,6 +165,8 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
     // Items are loaded per shop: read the closest far shops so their items can be searched.
     ensureShopProducts(farShops.filter((s) => !cat || s.category === cat).slice(0, FAR_ITEM_SHOPS).map((s) => s.id)).finally(() => setFarLoading(false))
   }
+  // Nearest first, without the far ones: for the category order and the items row.
+  const nearShops = useMemo(() => shops.filter((s) => !isFar(kmOf.get(s.id))).sort((a, b) => (kmOf.get(a.id) ?? 999) - (kmOf.get(b.id) ?? 999)), [shops, kmOf])
   const openIds = useMemo(() => new Set(shops.filter((s) => farOn || !isFar(kmOf.get(s.id))).map((s) => s.id)), [shops, kmOf, farOn])
   const index = useMemo(() => buildIndex(db.products.filter((p) => openIds.has(p.shopId) && sellable(p)), shops, CATEGORIES), [db.products, shops, openIds])
   const barcodeHits = query ? db.products.filter((p) => p.barcode && p.barcode === query && openIds.has(p.shopId) && sellable(p)) : []
@@ -188,7 +195,6 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
 
   return (
     <>
-      {isChristmas() && <Quiet><ChristmasSky /></Quiet>}
       <LiveOrderCard db={db} user={user} t={t} openTrack={openTrack} />
       <div className="gm-hero">
         <div className="gm-top">
@@ -207,7 +213,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
         </div>
         <h2 className="gm-greet">{t.greet}<Quiet><NamasteIcon /></Quiet></h2>
         <div className="search">
-          <span>🔍</span>
+          <SearchIcon />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.search} />
           {q && <button onClick={() => setQ('')}>✕</button>}
           {voiceSupported() && <button className="mic-btn" onClick={() => setVoice(true)} aria-label="Voice search" title="Voice search">
@@ -224,30 +230,14 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       {locOpen && <DeliverySheet user={user} orders={db.orders} userId={user.id} onClose={() => setLocOpen(false)} />}
       {voice && <VoiceSheet onClose={() => setVoice(false)} onResult={(text) => { setVoice(false); setCat(null); setQ(text) }} pick={(alts) => bestSpoken(alts, index)} />}
 
-      {!query && !cat && isChristmas() && <Quiet><ChristmasBanner /></Quiet>}
-      {!query && !cat && (
-        <div className="banner">
-          <div>
-            <h3>Free delivery above {money(db.settings.freeDeliveryAbove)} within {db.settings.deliveryBaseKm} km</h3>
-            <p>Groceries, medicines, bakery & more from your local shops</p>
-          </div>
-          <span>🛵</span>
-        </div>
-      )}
-
       {/* While searching, the results come right under the search box; the
           category grid goes away until the search is cleared. */}
       {!query && (
         <>
+          <Quiet><NearbyPicks shops={nearShops} products={db.products} openShop={openShop} lang={lang} /></Quiet>
           <h3 className="section-title">{t.cats}</h3>
-          <div className="cats">
-            {CATEGORIES.map((c) => (
-              <button key={c.id} className={'cat' + (cat === c.id ? ' active' : '')} style={{ background: c.color }} onClick={() => setCat(cat === c.id ? null : c.id)}>
-                <span>{c.icon}</span>
-                <small>{catLabel(c, lang)}</small>
-              </button>
-            ))}
-          </div>
+          <CategoryGrid categories={CATEGORIES} shops={nearShops} cat={cat} setCat={pickCat} label={catLabel} lang={lang} />
+          <DeliveryLine settings={db.settings} lang={lang} />
         </>
       )}
       {query && cat && (
@@ -285,7 +275,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
       </h3>
       {list.length === 0 && !(query && farList.length > 0) && <div className="empty">{nearby && here && !cat && !query ? t.noNearby : here && !query ? ft.none : t.noShops}</div>}
       <div className="shop-list">
-        {list.slice(0, shopLimit).map((s) => <ShopCard key={s.id} s={s} t={t} lang={lang} hits={matchingProducts.filter((p) => p.shopId === s.id)} openShop={openShop} />)}
+        {list.slice(0, shopLimit).map((s) => <ShopCard key={s.id} s={s} t={t} lang={lang} hits={matchingProducts.filter((p) => p.shopId === s.id)} openShop={openShop} big={!query} />)}
       </div>
       <ShowMore shown={Math.min(shopLimit, list.length)} total={list.length} sentinel={shopSentinel} more={moreShops} />
 
@@ -294,7 +284,7 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
           <h3 className="section-title">🔭 {ft.title}<small> · {farList.length}</small></h3>
           <p className="muted far-hint">{ft.hint}</p>
           <div className="shop-list">
-            {farList.slice(0, 60).map((s) => <ShopCard key={s.id} s={s} t={t} lang={lang} hits={matchingProducts.filter((p) => p.shopId === s.id)} openShop={openShop} />)}
+            {farList.slice(0, 60).map((s) => <ShopCard key={s.id} s={s} t={t} lang={lang} hits={matchingProducts.filter((p) => p.shopId === s.id)} openShop={openShop} big={!query} />)}
           </div>
         </>
       )}
@@ -306,12 +296,12 @@ function Home({ db, user, cart, cat, setCat, q, setQ, openShop, lang = 'en', set
   )
 }
 
-function ShopCard({ s, t, lang, hits, openShop }) {
+function ShopCard({ s, t, lang, hits, openShop, big }) {
   const { t: ft } = useFar()
   const c = CATEGORIES.find((x) => x.id === s.category)
   const far = isFar(s.km)
   return (
-    <button className={'shop-card' + (s.open ? '' : ' closed')} onClick={() => openShop(s.id)}>
+    <button className={'shop-card' + (big ? ' big-photo' : '') + (s.open ? '' : ' closed')} onClick={() => openShop(s.id)}>
       <div className="shop-img" style={{ background: c?.color }}>{s.photoUrl ? <img src={s.photoUrl} alt="" loading="lazy" /> : s.icon}</div>
       <div className="shop-info">
         <b>{s.name}</b>
