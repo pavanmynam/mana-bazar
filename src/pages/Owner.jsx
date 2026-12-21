@@ -22,7 +22,8 @@ import PotSizes from './PotSizes'
 import { POT_INCHES, isPotItem, isSizedItem, splitPotName, inchUnit, parseInch } from '../pots'
 import WeightRows from './WeightRows'
 import ModelOptions from './ModelOptions'
-import { isModelItem, hasModel, shopModels, modelRows, parseModel, sameModelPrice, shareModelEdit } from '../phones'
+import { brandsFor, isAccessory, brandOf, withBrand } from '../accessories'
+import { isModelItem, hasModel, shopModels, modelRows, parseModel, sameModelPrice, shareModelEdit, isSmartphone, storageList, storageUnit } from '../phones'
 import { isShoe, parseShoe, shoePlan, samePriced, emptyShoe, shareEdit } from '../footwear'
 import ShoeOptions from './ShoeOptions'
 import { gramsOf, isWeighed, sellsByWeight, weightPrice } from '../weights'
@@ -736,6 +737,22 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
               {POT_INCHES.map((n) => <button type="button" key={n} className={parseInch(edit.unit) === n ? 'active' : ''} onClick={() => setEdit({ ...edit, unit: inchUnit(n) })}>{n} inch</button>)}
             </div>
             <button type="button" className="btn sm" onClick={() => { setEdit({ ...empty, at: edit.id, name: edit.name, emoji: edit.emoji, type: edit.type, images: edit.images || [], description: edit.description || '', potSizes: {} }); setMasterId(null); setHint('Inka unna inches nokki, okko daniki price pettandi.') }}>➕ Deenne inko inches lo add cheyandi</button>
+          </div>
+        )}
+        {isAccessory(shop.category, edit.name, edit.type) && (edit.name || '').trim().length > 3 && (
+          <div className="span2 fish-sizes">
+            <small>🏷️ Brand nokkandi, perulo vastundi · బ్రాండ్ నొక్కండి</small>
+            <div className="chips">
+              {brandsFor(edit.name).map((b) => <button type="button" key={b} className={brandOf(edit.name) === b ? 'active' : ''} onClick={() => setEdit({ ...edit, name: withBrand(edit.name, b) })}>{b}</button>)}
+            </div>
+          </div>
+        )}
+        {isSmartphone(shop.category, edit.name, edit.type) && (
+          <div className="span2 fish-sizes">
+            <small>💾 RAM / Storage — okko daniki vere price aithe vere vere ga save cheyandi</small>
+            <div className="chips">
+              {storageList(edit.name).map((v) => <button type="button" key={v} className={edit.unit === storageUnit(v) ? 'active' : ''} onClick={() => setEdit({ ...edit, unit: storageUnit(v) })}>{storageUnit(v)}</button>)}
+            </div>
           </div>
         )}
         <label>Type

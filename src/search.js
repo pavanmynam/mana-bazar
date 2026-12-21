@@ -68,7 +68,7 @@ const ALIASES = {
   // fashion & mobile
   'చీర': 'saree', cheera: 'saree', sari: 'saree', 'చొక్కా': 'shirt', chokka: 'shirt', 'ప్యాంటు': 'trousers jeans', pant: 'trousers jeans', pants: 'trousers jeans',
   'చెప్పులు': 'chappal sandals slippers', cheppulu: 'chappal sandals slippers', chappal: 'chappal slippers', 'బూట్లు': 'shoes', shoe: 'shoes',
-  'ఫోన్': 'phone smartphone', mobile: 'smartphone phone', 'ఛార్జర్': 'charger', 'ఇయర్ఫోన్స్': 'earphones', earbuds: 'earbuds', 'కవర్': 'cover',
+  'ఫోన్': 'phone smartphone', mobile: 'smartphone phone', 'ఛార్జర్': 'charger', 'ఇయర్ఫోన్స్': 'earphones', earbuds: 'earbuds', 'ear pods': 'earbuds', earpods: 'earbuds', 'ear buds': 'earbuds', airpods: 'earbuds', 'కవర్': 'cover',
   tv: 'tv', 'టీవీ': 'tv', fridge: 'refrigerator', 'ఫ్రిజ్': 'refrigerator', 'మిక్సీ': 'mixer grinder', mixie: 'mixer grinder', mixi: 'mixer grinder',
   'కుక్కర్': 'pressure cooker', cooker: 'pressure cooker', iron: 'iron', 'ఇస్త్రీ': 'ironing iron', istri: 'ironing iron',
   // services & study

@@ -1121,3 +1121,10 @@ a.share-wa { text-decoration: none; }
 .chips.model-list { max-height: 220px; overflow-y: auto; }
 .size-row .model-name { flex: 1; min-width: 0; font-weight: 600; }
 .shoe-opts .chips.scroll button { flex: 0 0 auto; }
+.acc-row { display: grid; gap: 7px; min-width: 0; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 12px; }
+.acc-row > *, .shoe-opts > * { min-width: 0; }
+.acc-row input { margin: 0; }
+.acc-head { display: flex; gap: 10px; align-items: center; }
+.acc-head b { flex: 1; }
+.acc-row .ear-photo { width: 48px; height: 48px; margin: 0; display: grid; place-items: center; border: 1px dashed var(--brand); border-radius: 10px; background: #fff; font-size: 20px; overflow: hidden; cursor: pointer; }
+.acc-row .ear-photo img { width: 100%; height: 100%; object-fit: cover; }
