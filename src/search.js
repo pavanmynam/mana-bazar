@@ -3,6 +3,8 @@
 // forms and small spelling mistakes. Results are ranked by match, then by
 // nearest open shop. Runs fully in the browser on the loaded catalogue.
 
+import { parseModel } from './phones.js'
+
 // Telugu / Tenglish / Hindi / short words → English words used in product names.
 // Keys are matched as whole words (or phrases); values are what we search for.
 const ALIASES = {
@@ -196,7 +198,7 @@ export function buildIndex(products, shops, categories) {
   return products.map((p) => {
     const s = shopById.get(p.shopId)
     const name = norm(p.name).split(' ')
-    const extra = norm(`${p.type} ${p.offer || ''}`).split(' ').filter(Boolean)
+    const extra = norm(`${p.type} ${p.offer || ''} ${parseModel(p.unit)}`).split(' ').filter(Boolean)
     const shop = norm(`${s?.name || ''} ${catName.get(s?.category) || ''}`).split(' ').filter(Boolean)
     return { p, name, extra, shop, compact: norm(p.name).replace(/ /g, '') + norm(p.type).replace(/ /g, '') }
   })

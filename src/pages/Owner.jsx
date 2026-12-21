@@ -21,6 +21,8 @@ import UpiQr from './UpiQr'
 import PotSizes from './PotSizes'
 import { POT_INCHES, isPotItem, isSizedItem, splitPotName, inchUnit, parseInch } from '../pots'
 import WeightRows from './WeightRows'
+import ModelOptions from './ModelOptions'
+import { isModelItem, hasModel, shopModels, modelRows, parseModel, sameModelPrice, shareModelEdit } from '../phones'
 import { isShoe, parseShoe, shoePlan, samePriced, emptyShoe, shareEdit } from '../footwear'
 import ShoeOptions from './ShoeOptions'
 import { gramsOf, isWeighed, sellsByWeight, weightPrice } from '../weights'
@@ -451,10 +453,14 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
   const shoe = edit?.shoe || emptyShoe
   const shoeDo = shoeNew ? shoePlan(shoe, { name: edit.name, price: edit.price, images: edit.images || [] }, products) : null
   const shoeList = shoeDo ? [...shoeDo.add, ...shoeDo.update] : []
-  const alike = edit?.id && parseShoe(edit.unit) ? samePriced(products.find((p) => p.id === edit.id) || edit, products) : []
+  // Covers and tempered glass: all phone models are added at once (src/phones.js).
+  const phoneNew = !!edit && !edit.id && isModelItem(shop.category, edit.name)
+  const phones = phoneNew ? modelRows(edit.phones || {}, edit.price) : []
+  const editedNow = edit?.id ? products.find((p) => p.id === edit.id) || edit : null
+  const alike = !editedNow ? [] : parseShoe(edit.unit) ? samePriced(editedNow, products) : parseModel(editedNow.unit) ? sameModelPrice(editedNow, products) : []
   // A shoe saved without any colour or size ("1 pair"): they can still be added while editing it.
   const plainShoe = !!edit?.id && isShoe(shop.category, edit.name) && !parseShoe(edit.unit)
-  const manySizes = potSizes.length > 1 || wtList.length > 1 || shoeList.length > 1
+  const manySizes = potSizes.length > 1 || wtList.length > 1 || shoeList.length > 1 || phones.length > 1
 
   async function saveShoes() {
     if (!Object.keys(shoe.sizes).length) return alert('Sizes nokkandi (size lekapothe "Small / Big" lo Free nokkandi) · సైజులు నొక్కండి')
@@ -490,6 +496,27 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
     if (r.net) return setNetErr(r.error)
     if (r.error) return alert(r.error)
     if (masterId && shoeList[0].images[0]) offerMasterPhoto(masterId, shoeList[0].images[0])
+    setEdit(null); setHint(''); setMasterId(null); setFindPhoto(false)
+  }
+
+  async function savePhones() {
+    if (!phones.length) return alert('Phone model nokkandi (anni phones ki saripothe "All phones" nokkandi) · ఫోన్ మోడల్ ఎంచుకోండి')
+    if (phones.some((r) => !(r.price > 0))) return alert('Price type cheyandi · ధర పెట్టండి')
+    const dup = phones.find((r) => hasModel(products, edit.name, parseModel(r.unit)))
+    if (dup) return alert(`${edit.name.trim()} ${dup.unit} already mee shop lo undi`)
+    const one = phones.length === 1 // barcode belongs to one model only
+    const code = one ? (edit.barcode || '').trim() : ''
+    if (code && products.some((p) => p.barcode === code)) return alert('Another product in your shop already has this barcode.')
+    if (one && Number(edit.mrp) && Number(edit.mrp) < phones[0].price) return alert('MRP cannot be less than the selling price')
+    setPotBusy(true)
+    const r = await saveProductsBulk(shop.id, phones.map((x) => ({
+      name: edit.name.trim(), unit: x.unit, emoji: edit.emoji === '📦' ? '📱' : edit.emoji, type: edit.type || 'Covers & Guards', description: edit.description, offer: edit.offer,
+      images: edit.images || [], price: x.price, mrp: Math.max(Number(edit.mrp) || 0, x.price), barcode: code, stockQty: edit.stockQty, cost: one ? edit.cost : '',
+    })))
+    setPotBusy(false)
+    if (r.net) return setNetErr(r.error)
+    if (r.error) return alert(r.error)
+    if (masterId && (edit.images || [])[0]) offerMasterPhoto(masterId, edit.images[0])
     setEdit(null); setHint(''); setMasterId(null); setFindPhoto(false)
   }
 
@@ -591,6 +618,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
     setNetErr('')
     if (wtNew) return saveWeights()
     if (shoeNew) return saveShoes()
+    if (phoneNew) return savePhones()
     if (potSizes.length) return savePots()
     if (!edit.name || !edit.price) return alert('Name and price are required')
     if (sizeIncomplete(edit.unit)) return alert('Type the size number · సైజ్ number పెట్టండి')
@@ -603,7 +631,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
     if (r?.net) return setNetErr(r.error)
     if (r?.error) return
     const before = edit.id && products.find((p) => p.id === edit.id)
-    for (const { ids, ...change } of before ? shareEdit(before, edit, products) : []) await updateProducts(ids, change)
+    for (const { ids, ...change } of before ? [...shareEdit(before, edit, products), ...shareModelEdit(before, edit, products)] : []) await updateProducts(ids, change)
     if (before && edit.allSame && alike.length) {
       const now = { price: Number(edit.price), mrp: Number(edit.mrp || edit.price), offer: edit.offer || '', stockQty: edit.stockQty ?? '', description: edit.description || '' }
       const was = { price: before.price, mrp: before.mrp, offer: before.offer || '', stockQty: before.stockQty ?? '', description: before.description || '' }
@@ -666,6 +694,19 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
               onChange={(v) => setEdit((e) => ({ ...e, shoe: typeof v === 'function' ? v(e.shoe || emptyShoe) : v }))} />
           </div>
         )}
+        {phoneNew && (
+          <div className="span2">
+            <ModelOptions key={edit.at || 'new'} name={edit.name} models={edit.phones || {}} price={edit.price} have={(m) => hasModel(products, edit.name, m)} mine={shopModels(products)}
+              onChange={(phones) => setEdit((e) => ({ ...e, phones }))} />
+          </div>
+        )}
+        {edit.id && isModelItem(shop.category, edit.name) && (
+          <div className="span2">{parseModel(edit.unit) && <><b>📱 {edit.unit}</b><br /></>}
+            <button type="button" className="btn sm" onClick={() => { setEdit({ ...empty, at: edit.id, name: edit.name, emoji: edit.emoji, type: edit.type, price: edit.price, mrp: edit.mrp, images: edit.images || [], description: edit.description || '', phones: {} }); setMasterId(null); setHint('Phone models nokki Save cheyandi.') }}>➕ Inko phone models add cheyandi</button>
+            {alike.length > 0 && (
+              <label className="check-row"><input type="checkbox" checked={!!edit.allSame} onChange={(e) => setEdit({ ...edit, allSame: e.target.checked })} /> Ikkada marchina price, MRP, offer, stock ₹{editedNow.price} unna migatha {alike.length} models ki kuda pettu · మిగతా {alike.length} కి కూడా ఇదే మార్పు</label>
+            )}</div>
+        )}
         {!edit.id && shop.category === 'footwear' && edit.name.trim().length < 2 && (
           <small className="note span2">🎨 Paina name type cheyandi. Ventane ikkada Colours, Sizes options vastayi · పేరు టైప్ చేస్తే రంగులు, సైజులు వస్తాయి</small>
         )}
@@ -684,7 +725,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
         <label>Icon (emoji)<input value={edit.emoji} onChange={(e) => setEdit({ ...edit, emoji: e.target.value })} maxLength={4} /></label>
         {!potNew && !wtNew && <label>Selling Price ₹<input type="number" value={edit.price} onChange={(e) => setEdit({ ...edit, price: e.target.value })} /></label>}
         {!potSizes.length && wtList.length < 2 && <label>MRP ₹<input type="number" value={edit.mrp} onChange={(e) => setEdit({ ...edit, mrp: e.target.value })} /></label>}
-        {!wtNew && !shoeNew && !(edit.id && parseShoe(edit.unit)) && (!potNew || (!potSizes.length && !isPotItem(shop.category, edit.name))) && <div className="span2"><SizeInput key={edit.id || 'new'} value={edit.unit} price={edit.price} onChange={(unit) => setEdit({ ...edit, unit })} /></div>}
+        {!wtNew && !shoeNew && !phoneNew && !(edit.id && parseShoe(edit.unit)) && (!potNew || (!potSizes.length && !isPotItem(shop.category, edit.name))) && <div className="span2"><SizeInput key={edit.id || 'new'} value={edit.unit} price={edit.price} onChange={(unit) => setEdit({ ...edit, unit })} /></div>}
         {edit.id && isWeighed(shop.category, edit.unit) && (
           <div className="span2"><button type="button" className="btn sm" onClick={moreWeights}>➕ Deenne inko kg / grams lo add cheyandi</button></div>
         )}
@@ -750,7 +791,7 @@ export function Products({ db, shop, starter = false, noVideo = false }) {
       {netErr && <div className="warn" role="alert">📶 {netErr}</div>}
       <div className="actions">
         <button type="button" className="btn ghost" onClick={() => { setEdit(null); setHint('') }}>Cancel</button>
-        <button className="btn primary" disabled={potBusy}>{potBusy ? 'Saving…' : netErr ? '🔄 మళ్ళీ Save' : manySizes ? `Save ${shoeList.length ? `${shoeList.length} items` : `${potSizes.length || wtList.length} sizes`}` : 'Save'}</button>
+        <button className="btn primary" disabled={potBusy}>{potBusy ? 'Saving…' : netErr ? '🔄 మళ్ళీ Save' : manySizes ? `Save ${shoeList.length ? `${shoeList.length} items` : phones.length ? `${phones.length} models` : `${potSizes.length || wtList.length} sizes`}` : 'Save'}</button>
       </div>
     </form>
   )

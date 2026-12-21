@@ -1117,3 +1117,7 @@ a.share-wa { text-decoration: none; }
 .photo-src > .btn { margin: 0; }
 .pin-sheet .promo-row { margin: 0; } .pin-sheet .promo-row input { text-transform: none; }
 .loc-sheet > .btn.block { margin-top: 10px; }
+/* phone models of covers / tempered glass */
+.chips.model-list { max-height: 220px; overflow-y: auto; }
+.size-row .model-name { flex: 1; min-width: 0; font-weight: 600; }
+.shoe-opts .chips.scroll button { flex: 0 0 auto; }
