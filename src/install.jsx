@@ -11,6 +11,8 @@ let deferred = null // Android/Chrome install prompt, kept until the user taps I
 const listeners = new Set()
 const notify = () => listeners.forEach((f) => f())
 
+// A phone that blocks cookies / site data throws on every read: that must never stop the app.
+const hiddenUntil = (key) => { try { return Number(localStorage.getItem(key) || 0) } catch { return 0 } }
 const markInstalled = () => { try { localStorage.setItem(`mb_installed_${roleFromPath()}`, '1') } catch { /* private mode */ } }
 
 // Shows the browser's own install question. true = the person said yes.
@@ -69,7 +71,7 @@ export function useInstallState() {
 export function InstallBanner({ role = 'customer', compact = false }) {
   const { canPrompt } = useInstallState()
   const key = 'mb_install_hide_' + role
-  const [hidden, setHidden] = useState(() => !installRequested && Number(localStorage.getItem(key) || 0) > Date.now())
+  const [hidden, setHidden] = useState(() => !installRequested && hiddenUntil(key) > Date.now())
   const [help, setHelp] = useState(installRequested)
   if (isStandalone() || isNativeApp() || hidden || installed) return null
 
@@ -78,7 +80,7 @@ export function InstallBanner({ role = 'customer', compact = false }) {
     setHelp(true)
   }
   function close() {
-    localStorage.setItem(key, String(Date.now() + 3 * 864e5)) // ask again after 3 days
+    try { localStorage.setItem(key, String(Date.now() + 3 * 864e5)) } catch { /* storage blocked */ } // ask again after 3 days
     setHidden(true)
   }
 
