@@ -7,24 +7,24 @@
   "scope": "/bdm",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#3B2A8C",
-  "theme_color": "#3B2A8C",
+  "background_color": "#0F8376",
+  "theme_color": "#0F8376",
   "lang": "te",
   "icons": [
     {
-      "src": "/icons/icon-192.png",
+      "src": "/icons/bdm-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/icon-512.png",
+      "src": "/icons/bdm-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/maskable-512.png",
+      "src": "/icons/bdm-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
