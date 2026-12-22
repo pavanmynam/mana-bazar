@@ -1,0 +1,76 @@
+/* Customer "our street" look (src/bazar.jsx) */
+.topbar.role-customer { background: #1D1352; }
+.gm-hero { background: linear-gradient(180deg, #1D1352, #35207C); }
+.gm-hero.decked { border-radius: 0; margin-bottom: 0; padding-bottom: 16px; }
+.gm-hero::after { opacity: .05; }
+.gm-hero .search { position: relative; border-radius: 18px; height: 54px; }
+.bz-hint { position: absolute; left: 46px; right: 60px; pointer-events: none; color: #6b6588; white-space: nowrap; overflow: hidden; font-size: 15px; }
+.gm-hero .search .bz-hint { font-size: 15px; }
+.bz-hint b { display: inline-block; color: #35207C; font-weight: 700; animation: bzWord .4s ease both; }
+@keyframes bzWord { from { opacity: 0; transform: translateY(12px); } }
+
+/* the coloured part under the search box, with a curved floor */
+.bz-deck { position: relative; z-index: 6; margin: 0 -16px 18px; padding: 0 0 26px; color: #fff; overflow: hidden;
+  background: radial-gradient(120% 60% at 50% 38%, #7A3A9E 0%, transparent 70%), linear-gradient(180deg, #35207C 0%, #4C2585 55%, #2A1868 100%); border-radius: 0 0 30px 30px; }
+
+.bz-stage { position: relative; max-width: 620px; margin: 0 auto; }
+.bz-awning { position: relative; z-index: 3; display: block; width: 100%; height: 34px; filter: drop-shadow(0 5px 5px rgba(15,8,50,.4)); }
+.bz-window { position: relative; aspect-ratio: 360 / 200; margin: -18px 10px 0; overflow: hidden; border: 5px solid #E9B93A; border-top: 0; border-radius: 0 0 12px 12px; background: #20144F; box-shadow: 0 10px 26px rgba(10,5,40,.45); }
+.bz-window .xm-banner { margin: 0; border-radius: 0; }
+.bz-window .xm-banner, .bz-scene { position: absolute; inset: 0; z-index: 0; }
+.bz-scene svg { display: block; width: 100%; height: 100%; }
+.bz-sign { font-family: 'Baloo 2', 'Inter', sans-serif; font-weight: 800; letter-spacing: .8px; fill: #FFD45C; }
+.bz-title { position: absolute; left: 12px; right: 12px; top: 11%; text-align: center; font-family: 'Baloo 2', 'Baloo Tammudu 2', sans-serif; font-size: clamp(15px, 4.7vw, 26px); line-height: 1.3; color: #fff; text-shadow: 0 1px 2px rgba(45,15,60,.8), 0 2px 10px rgba(45,15,60,.65); }
+.bz-bulb { animation: bzBulb 1.1s ease-in-out infinite alternate; }
+@keyframes bzBulb { from { opacity: .45; } }
+.bz-ride { transform: translate(180px, 176px); animation: bzRide 7.5s linear infinite; }
+@keyframes bzRide { from { transform: translate(-50px, 176px); } to { transform: translate(410px, 176px); } }
+.bz-stage.off * { animation-play-state: paused !important; }
+
+/* rolling shutter: steel slats, name painted on, gold bottom bar with a handle */
+.bz-shutter, .bz-slats, .shop-card .shop-img::after { background: repeating-linear-gradient(180deg, #8C84B8 0, #C9C4E2 2px, #B4AED3 6px, #8F87BC 10px, #625A93 12px); }
+.bz-shutter { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; transition: transform 1.05s cubic-bezier(.5,.05,.35,1); will-change: transform; }
+.bz-shutter:not(.up) { transition: transform .95s cubic-bezier(.45,0,.75,1); }
+.bz-shutter.up { transform: translateY(-101%); }
+.bz-paint { padding: 10px 26px 12px; border-radius: 16px; background: #2A1868; border: 3px solid #FFC93C; box-shadow: 0 3px 8px rgba(15,8,50,.45); margin-bottom: 6px; text-align: center; font-family: 'Baloo 2', 'Baloo Tammudu 2', sans-serif; color: #FFD45C; line-height: 1.2; }
+.bz-paint b { display: block; font-size: clamp(26px, 8.6vw, 50px); }
+.bz-paint small { color: #fff; font-size: clamp(13px, 3.8vw, 20px); font-weight: 800; letter-spacing: 5px; }
+.bz-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; background: linear-gradient(180deg, #FFDF85, #D79B17); box-shadow: 0 3px 6px rgba(15,8,50,.4); }
+.bz-bar i { position: absolute; left: 50%; bottom: 3px; width: 46px; height: 6px; margin-left: -23px; border-radius: 3px; background: #35207C; }
+
+/* tiles: one tall, four small */
+.bz-tiles { display: grid; grid-template-columns: 1.08fr 1fr 1fr; gap: 10px; padding: 18px 16px 0; max-width: 652px; margin: 0 auto; }
+.bz-tile { position: relative; overflow: hidden; min-height: 122px; padding: 11px 8px 0; display: flex; flex-direction: column; align-items: center; text-align: center; color: #fff; border-radius: 22px; background: linear-gradient(180deg, rgba(255,255,255,.17), rgba(255,255,255,.05)); border: 1px solid rgba(255,255,255,.2); transition: transform .15s; }
+.bz-tile:active { transform: scale(.96); }
+.bz-tile b { font-family: 'Baloo 2', 'Baloo Tammudu 2', sans-serif; font-size: 14px; line-height: 1.2; }
+.bz-tile small { margin-top: 5px; padding: 3px 8px; border-radius: 9px; background: #FFC93C; color: #20144F; font-size: 11.5px; font-weight: 700; line-height: 1.3; white-space: nowrap; }
+.bz-tile svg { width: min(82px, 92%); margin-top: auto; padding: 5px 0 8px; }
+.bz-tile:first-child { grid-row: span 2; background: linear-gradient(180deg, #FFCF4D, #F59A3A); border-color: #FFE3A0; color: #2A1868; padding-top: 18px; }
+.bz-tile:first-child b { font-size: 20px; }
+.bz-tile:first-child small { background: #2A1868; color: #fff; }
+.bz-tile:first-child svg { width: 112%; max-width: 190px; margin: auto 0; overflow: visible; }
+
+/* the free delivery line: slimmer, under the coloured part */
+.bz-deck ~ .banner { padding: 10px 16px; background: #fff; color: var(--ink); border: 1.5px solid #F3D789; }
+.bz-deck ~ .banner h3 { font-size: 16px; } .bz-deck ~ .banner p { color: #5c6070; font-size: 12.5px; } .bz-deck ~ .banner span { font-size: 32px; }
+
+/* shops: the shutter over the photo goes up when the shop is open, stays down when closed */
+.shop-card .shop-img { position: relative; overflow: hidden; }
+.shop-card .shop-img::after { content: ''; position: absolute; inset: 0; border-bottom: 4px solid #E9B93A; transform: translateY(-101%); animation: bzUp .8s .25s cubic-bezier(.5,.05,.35,1) backwards; }
+.shop-card.closed .shop-img::after { transform: translateY(-38%); animation: none; }
+@keyframes bzUp { from { transform: none; } }
+.bz-cover { position: relative; overflow: hidden; border-radius: 14px; margin-bottom: 10px; }
+.bz-cover .shop-cover { margin: 0; }
+.bz-slats { position: absolute; inset: 0; border-bottom: 9px solid #E9B93A; transform: translateY(-101%); animation: bzUp 1s .3s cubic-bezier(.5,.05,.35,1) backwards; }
+.bz-cover.shut .bz-slats { transform: translateY(-55%); animation: bzHalf .9s .3s ease backwards; }
+@keyframes bzHalf { from { transform: translateY(-101%); } }
+
+/* floating menu (customer only: the one that has line icons) */
+.bottom-nav:has(.bz-ico) { left: 12px; right: 12px; bottom: calc(10px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; padding: 6px; border-radius: 26px; background: #1D1352; box-shadow: 0 10px 28px rgba(20,10,60,.4); }
+.bottom-nav:has(.bz-ico) button { flex: 1 1 0; min-width: 0; padding: 6px 2px 5px; border-radius: 20px; color: #CFC8EE; transition: background .25s, color .25s; }
+.bottom-nav:has(.bz-ico) button span { display: block; height: 24px; filter: none; opacity: 1; }
+.bottom-nav:has(.bz-ico) button small { white-space: nowrap; }
+.bottom-nav:has(.bz-ico) button.active { background: #FFC93C; color: #20144F; }
+.bz-ico { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.app:has(.bz-ico) .cart-bar { bottom: calc(84px + env(safe-area-inset-bottom)); border-radius: 22px; background: #1b7f40; max-width: 496px; }
+.app:has(.bz-ico) .page { padding-bottom: 180px; }
