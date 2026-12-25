@@ -14,6 +14,8 @@ export const BUSINESS = {
   supportEmail: 'pavan.mynam@gmail.com',
 }
 const UPDATED = '27 November 2026'
+// Pages changed after that date.
+const UPDATED_PAGE = { terms: '25 December 2026' }
 
 export const LEGAL_PAGES = [
   ['privacy', 'Privacy Policy'], ['terms', 'Terms & Conditions'], ['refund', 'Cancellation & Refund'],
@@ -41,7 +43,7 @@ export default function Legal({ slug }) {
       {doc && (
         <>
           <h1>{doc.title}</h1>
-          <small className="muted">Last updated: {UPDATED}</small>
+          <small className="muted">Last updated: {UPDATED_PAGE[slug] || UPDATED}</small>
           {doc.intro && <p dangerouslySetInnerHTML={{ __html: doc.intro }} />}
           {doc.sections.map((s) => (
             <section key={s.h}>
